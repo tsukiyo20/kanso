@@ -63,6 +63,10 @@ pub struct AppState {
     pub opened: Signal<Option<Opened>>,
     /// Where the open book's chapter falls on the reader's pages.
     pub pagination: Signal<Pagination>,
+    /// Whether the chapter list is open.
+    pub contents: Signal<bool>,
+    /// The chapter list's scroll view, scrolled to the chapter in front.
+    pub contents_scroll: ElementRef,
     /// A message for the reader: an import that failed, or what is coming.
     pub notice: Signal<Option<SharedString>>,
     /// Where the library is saved, when there is a data directory.
@@ -88,6 +92,8 @@ impl AppState {
             library: signal(library),
             opened: signal(None),
             pagination: signal(Pagination::new()),
+            contents: signal(false),
+            contents_scroll: element_ref(),
             notice: signal(None),
             store,
         }
@@ -107,6 +113,7 @@ impl AppState {
     pub fn close(&self) {
         self.opened.set(None);
         self.pagination.update(|pagination| pagination.clear());
+        self.contents.set(false);
         self.screen.set(Screen::Library);
     }
 
@@ -209,6 +216,9 @@ impl AppState {
 
     /// Moves `delta` chapters through the open book.
     pub fn turn(&self, delta: isize) {
+        if self.contents.get_untracked() {
+            return;
+        }
         let Some(mut opened) = self.opened.get_untracked() else {
             return;
         };
@@ -234,7 +244,7 @@ impl AppState {
 
     /// Turns `delta` pages; at a chapter's edges, turns the chapter.
     pub fn turn_page(&self, delta: isize) {
-        if self.opened.get_untracked().is_none() {
+        if self.contents.get_untracked() || self.opened.get_untracked().is_none() {
             return;
         }
         let pagination = self.pagination.get_untracked();
@@ -274,6 +284,38 @@ impl AppState {
         }
     }
 
+    /// Shows the chapter list, or hides it.
+    pub fn toggle_contents(&self) {
+        let open = !self.contents.get_untracked();
+        self.contents.set(open);
+    }
+
+    /// Hides the chapter list.
+    pub fn close_contents(&self) {
+        if self.contents.get_untracked() {
+            self.contents.set(false);
+        }
+    }
+
+    /// Opens chapter `index` and hides the chapter list.
+    pub fn open_chapter(&self, index: usize) {
+        let Some(mut opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if index >= opened.chapters.len() {
+            return;
+        }
+        if index == opened.chapter {
+            self.close_contents();
+            return;
+        }
+        opened.chapter = index;
+        self.opened.set(Some(opened));
+        self.pagination.update(|pagination| pagination.restart());
+        self.contents.set(false);
+        self.remember_here();
+    }
+
     /// Binds the reader's keys, app-wide. Called once, when the app mounts.
     pub fn bind_keys(&self) {
         fn keys() -> KeyOptions {
@@ -293,6 +335,8 @@ impl AppState {
         on_key_with("mod+right", keys(), move |_| next.turn(1));
         let previous = self.clone();
         on_key_with("mod+left", keys(), move |_| previous.turn(-1));
+        let list = self.clone();
+        on_key_with("escape", keys(), move |_| list.close_contents());
     }
 
     /// Records where the reader is in the open book and saves the shelf.

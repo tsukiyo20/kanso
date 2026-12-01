@@ -60,6 +60,13 @@ changes how many pages a chapter has, but the offset still finds the page holdin
 reader's text. Turning forward into a chapter opens its first page; turning back opens its
 end, which the layout reports.
 
+## Finding a chapter
+
+The chapter list is a panel over the page. It is its own region: the page under it is not
+re-laid out when the list opens or closes, and the list is built when it shows. Its scroll
+view carries an `ElementRef`; when the panel first lays out, it scrolls to
+`chapter * rowHeight`, which is exact because rows have a fixed height.
+
 ## Deliberate choices
 
 **No TypeScript entry.** The app is Rust from end to end (`nsh.json`'s `"rust"` and
@@ -80,8 +87,6 @@ from the file. This is what makes books from different sources look like one lib
 
 ## Open questions
 
-- **Chapter list.** A book's chapters are only names and bodies; the reader needs a list
-  beside the page, with the chapter in front in view, to make a long book navigable.
 - **CJK typography.** Chinese prose wants a two-character first-line indent. That needs
   `text-indent` from the text engine; it was merged into NSH in December 2026 (see
   `docs/nsh-support.md`) and the reader adopts it with the release that carries it. Until

@@ -20,10 +20,11 @@ What works today:
   imported again replaces its entry instead of duplicating it.
 - The reader sets a chapter as pages: `←`/`→` and space turn pages, `⌘←`/`⌘→` turn
   chapters, and the page you stopped on is remembered through reopens and resizes.
+- A chapter list beside the page, with the chapter in front in view and a press to jump.
 
-Not there yet: the chapter list, covers on the shelf, comic pages, the Wenku8 source,
-the two-character first-line indent (merged into NSH, waiting for a release), vertical
-text and ruby.
+Not there yet: covers on the shelf, comic pages, the Wenku8 source, swipes, the
+two-character first-line indent (merged into NSH, waiting for a release), vertical text
+and ruby.
 
 ## Requirements
 

@@ -35,6 +35,8 @@ const TYPE_SIZE: f32 = 18.0;
 const LINE_HEIGHT: f32 = 34.0;
 /// The fewest lines a page holds, however short the window.
 const MIN_LINES: usize = 5;
+/// The height of one row of the chapter list.
+const ROW_HEIGHT: f32 = 34.0;
 
 /// How many lines a window `height` points tall holds.
 fn lines_per_page(height: f32) -> usize {
@@ -51,13 +53,16 @@ fn lines_per_page(height: f32) -> usize {
 pub fn reader(state: AppState) -> impl IntoElement {
     let back = state.clone();
     let body_state = state.clone();
-    let footer_state = state;
+    let footer_state = state.clone();
+    let overlay_state = state;
     view()
         .flex_1()
         .flex_col()
+        .relative()
         .child(top_bar(back))
         .child(body(body_state))
         .child(footer(footer_state))
+        .child(dynamic(move || contents_overlay(overlay_state.clone())))
 }
 
 /// The bar above the page: the way back, the book, the chapter.
@@ -67,6 +72,7 @@ fn top_bar(state: AppState) -> impl IntoElement {
     let title = state.clone();
     let counter = state.clone();
     let previous = state.clone();
+    let contents = state.clone();
     let next = state;
     view()
         .flex_row()
@@ -93,6 +99,7 @@ fn top_bar(state: AppState) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap(px(6.0))
+                .child(ghost_button("Contents", move || contents.toggle_contents()))
                 .child(ghost_button("‹", move || previous.turn(-1)))
                 .child(
                     text(move || {
@@ -230,6 +237,139 @@ fn folio(state: AppState) -> impl IntoElement {
             .text_size(px(11.0))
             .text_color(palette.faint),
         )
+}
+
+/// The chapter list: a panel over the page, scrolled to the chapter in front.
+fn contents_overlay(state: AppState) -> Vec<View> {
+    if !state.contents.get() {
+        return Vec::new();
+    }
+    let palette = palette();
+    let backdrop_state = state.clone();
+    let backdrop = view()
+        .absolute()
+        .inset_0()
+        .bg(rgb(0x000000))
+        .opacity(0.32)
+        .on_press(move || backdrop_state.close_contents());
+    let panel = view()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .bottom(px(0.0))
+        .w(px(330.0))
+        .bg(palette.card)
+        .border_r_1()
+        .border_color(palette.line)
+        .shadow_lg()
+        .flex_col()
+        .child(contents_header(state.clone()))
+        .child(contents_rows(state));
+    vec![backdrop, panel]
+}
+
+/// The panel's title, how many chapters there are, and the rule below.
+fn contents_header(state: AppState) -> impl IntoElement {
+    let palette = palette();
+    let close = state.clone();
+    let counter = state;
+    view()
+        .px(px(26.0))
+        .pt(px(22.0))
+        .pb(px(12.0))
+        .flex_col()
+        .gap(px(3.0))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    text("Contents")
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(ghost_button("✕", move || close.close_contents())),
+        )
+        .child(
+            text(move || {
+                counter.opened.get().map_or_else(String::new, |opened| {
+                    format!("{} chapters", opened.chapters.len())
+                })
+            })
+            .text_size(px(11.0))
+            .text_color(palette.faint),
+        )
+        .child(view().h(px(1.0)).w_full().mt(px(16.0)).bg(palette.line))
+}
+
+/// Every chapter, the one in front marked, scrolled into view.
+fn contents_rows(state: AppState) -> impl IntoElement {
+    let palette = palette();
+    let scroll_ref = state.contents_scroll;
+    let jumped = std::cell::Cell::new(false);
+    let at = state
+        .opened
+        .get_untracked()
+        .map_or(0.0, |opened| opened.chapter as f32 * ROW_HEIGHT);
+    let rows = match state.opened.get() {
+        Some(opened) => {
+            let current = opened.chapter;
+            opened
+                .chapters
+                .iter()
+                .enumerate()
+                .map(|(index, chapter)| {
+                    let pick = state.clone();
+                    let active = index == current;
+                    let title_color = if active { palette.accent } else { palette.ink };
+                    let row = view()
+                        .h(px(ROW_HEIGHT))
+                        .w_full()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.0))
+                        .px(px(26.0))
+                        .bg(if active { palette.shelf } else { palette.card })
+                        .on_press(move || pick.open_chapter(index))
+                        .child(
+                            text(format!("{}", index + 1))
+                                .text_size(px(11.0))
+                                .text_color(if active {
+                                    palette.accent
+                                } else {
+                                    palette.faint
+                                }),
+                        )
+                        .child(
+                            view().flex_1().child(
+                                text(chapter.title.clone())
+                                    .number_of_lines(1)
+                                    .text_size(px(13.0))
+                                    .text_color(title_color),
+                            ),
+                        );
+                    row
+                })
+                .collect::<Vec<View>>()
+        }
+        None => Vec::new(),
+    };
+    scroll()
+        .flex_1()
+        .element_ref(&scroll_ref)
+        .on_layout(move |_: &Bounds<Points>| {
+            if !jumped.replace(true) {
+                scroll_ref.scroll_to(
+                    Point {
+                        x: Points::ZERO,
+                        y: Points(at),
+                    },
+                    false,
+                );
+            }
+        })
+        .child(view().flex_col().w_full().child(rows))
 }
 
 /// The bottom bar: turning pages, and the keys that do it.

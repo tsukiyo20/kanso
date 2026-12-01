@@ -15,10 +15,10 @@ Done:
   and the page survives a resize by keeping the reader's text offset.
 - Progress restored to the page, not just the chapter.
 - Keyboard: `←`/`→` pages, `⌘←`/`⌘→` chapters, space for the next page.
+- A chapter list, with the current chapter in view.
 
 Next:
 
-- A chapter list, with the current chapter in view.
 - Gestures: a horizontal swipe or trackpad scroll turns the page.
 - A serif CJK face, subset, with its license recorded.
 - The two-character first-line indent, once the NSH release that carries `textIndent`
