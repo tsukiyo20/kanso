@@ -4,7 +4,17 @@
 //! without a render. The palette is small on purpose: a reader should not
 //! compete with what it shows.
 
-use nsh_core::element::{AdaptiveColor, Rgba, rgb};
+use nsh_core::prelude::*;
+
+/// The face novels are set in: a serif CJK subset shipped with the app.
+pub const BOOK: FontAsset = asset!("fonts/SukimaSerifSC-Regular.woff2");
+
+/// The reader's font list: the bundled face, and the system serif for the
+/// characters the subset leaves out.
+pub fn book_family() -> &'static str {
+    static FAMILY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    FAMILY.get_or_init(|| format!("{}, serif", BOOK.family))
+}
 
 /// A color for each appearance.
 const fn tone(light: u32, dark: u32) -> AdaptiveColor {
@@ -69,4 +79,15 @@ pub fn cover_tint(seed: &str) -> Rgba {
     }
     let index = (hash % COVER_TINTS.len() as u64) as usize;
     rgb(COVER_TINTS[index])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_book_face_is_the_family_the_reader_names() {
+        assert_eq!(BOOK.family, "Sukima Serif SC");
+        assert_eq!(book_family(), "Sukima Serif SC, serif");
+    }
 }

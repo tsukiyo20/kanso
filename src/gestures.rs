@@ -9,7 +9,7 @@
 
 use std::time::{Duration, Instant};
 
-use nsh_core::{Point, Points, WheelDelta};
+use nsh_core::WheelDelta;
 
 /// How many points of scrolling turn a page.
 const THRESHOLD: f32 = 48.0;
@@ -124,6 +124,7 @@ impl PageTurns {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nsh_core::{Point, Points};
 
     fn at(millis: u64) -> Instant {
         Instant::now() + Duration::from_millis(millis)

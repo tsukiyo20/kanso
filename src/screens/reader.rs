@@ -14,7 +14,7 @@ use nsh_core::prelude::*;
 use sukima_formats::ChapterBody;
 
 use crate::state::AppState;
-use crate::theme::palette;
+use crate::theme::{book_family, palette};
 use crate::widgets::button::ghost_button;
 
 /// The book's measure: how wide a page is, in points.
@@ -206,6 +206,7 @@ fn text_column(state: AppState, body: String) -> View {
     view().h(px(page_height)).w_full().overflow_hidden().child(
         view().w_full().translate_y(px(-offset)).child(
             text(body)
+                .font_family(book_family())
                 .text_size(px(TYPE_SIZE))
                 .line_height(px(LINE_HEIGHT))
                 .text_justify()
@@ -325,7 +326,7 @@ fn contents_rows(state: AppState) -> impl IntoElement {
                     let pick = state.clone();
                     let active = index == current;
                     let title_color = if active { palette.accent } else { palette.ink };
-                    let row = view()
+                    view()
                         .h(px(ROW_HEIGHT))
                         .w_full()
                         .flex_row()
@@ -350,8 +351,7 @@ fn contents_rows(state: AppState) -> impl IntoElement {
                                     .text_size(px(13.0))
                                     .text_color(title_color),
                             ),
-                        );
-                    row
+                        )
                 })
                 .collect::<Vec<View>>()
         }

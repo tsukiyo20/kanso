@@ -16,13 +16,13 @@ Done:
 - Progress restored to the page, not just the chapter.
 - Keyboard: `←`/`→` pages, `⌘←`/`⌘→` chapters, space for the next page.
 - A chapter list, with the current chapter in view.
+- A wheel or trackpad flick turns the page, one page per gesture.
+- A serif CJK book face, subset to GB 2312, shipped with its license.
 
 Next:
 
-- Gestures: a horizontal swipe or trackpad scroll turns the page.
-- A serif CJK face, subset, with its license recorded.
 - The two-character first-line indent, once the NSH release that carries `textIndent`
-  is out.
+  is out (merged upstream; 0.7.2 predates it).
 
 ## M2 — The shelf
 

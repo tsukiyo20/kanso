@@ -68,6 +68,17 @@ event has arrived for 140 ms, so the momentum after a flick turns nothing more a
 next flick counts again. The axis that moved further is the one meant: a horizontal flick
 across a trackpad works like a vertical one.
 
+## The book face
+
+Novels are set in a serif CJK face that ships with the app:
+`assets/fonts/SukimaSerifSC-Regular.woff2`, a GB 2312 subset of Noto Serif SC
+renamed and cut down by `scripts/subset-font.py` (its provenance and license are in
+`assets/fonts/README.md`). The `#[native_module]` function ships it with
+`registry.assets(assets!())`, so the engine registers it before the first frame;
+the reader names it and falls back to the system serif for the rare characters a
+GB 2312 subset lacks. The interface stays in the system sans: only the page is a
+book.
+
 ## Finding a chapter
 
 The chapter list is a panel over the page. It is its own region: the page under it is not
@@ -99,8 +110,6 @@ from the file. This is what makes books from different sources look like one lib
   `text-indent` from the text engine; it was merged into NSH in December 2026 (see
   `docs/nsh-support.md`) and the reader adopts it with the release that carries it. Until
   then the reader sets paragraphs flush left.
-- **Fonts.** A book face (serif CJK) should ship with the app. A full Noto Serif CJK is
-  ~9 MB, so the font is subset and its license recorded before it is committed.
 - **Covers.** EPUB and CBZ carry cover bytes; they need a cache directory and a file
   name derived from the book id.
 

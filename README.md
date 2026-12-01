@@ -8,8 +8,8 @@ two panels, between the pages of a day. Light comes through it.
 
 ## Status
 
-Early. The shelf, the importers and a paginated reader are in place. The chapter
-list, the comic reader and the Wenku8 source come next.
+Early. The shelf, the importers and a paginated reader with a chapter list are in
+place. Covers, the comic reader and the Wenku8 source come next.
 
 What works today:
 
@@ -18,13 +18,15 @@ What works today:
   file dialog, in the background.
 - The library is saved as JSON under the app's data directory, and a book that is
   imported again replaces its entry instead of duplicating it.
-- The reader sets a chapter as pages: `←`/`→` and space turn pages, `⌘←`/`⌘→` turn
-  chapters, and the page you stopped on is remembered through reopens and resizes.
+- The reader sets a chapter as pages: `←`/`→`, space or a trackpad flick turn pages,
+  `⌘←`/`⌘→` turn chapters, and the page you stopped on is remembered through reopens
+  and resizes.
 - A chapter list beside the page, with the chapter in front in view and a press to jump.
+- Novels are set in a serif CJK face that ships with the app (a GB 2312 subset of Noto
+  Serif SC; see `assets/fonts/README.md`).
 
-Not there yet: covers on the shelf, comic pages, the Wenku8 source, swipes, the
-two-character first-line indent (merged into NSH, waiting for a release), vertical text
-and ruby.
+Not there yet: covers on the shelf, comic pages, the Wenku8 source, the two-character
+first-line indent (merged into NSH, waiting for a release), vertical text and ruby.
 
 ## Requirements
 
