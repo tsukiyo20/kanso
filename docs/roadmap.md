@@ -9,12 +9,20 @@ Milestones are ordered by what a reader needs next, not by what is most impressi
 
 ## M1 — Reading a novel
 
-- **Pagination**: group the engine's lines into pages the window's height can hold; turn
-  pages with keys and gestures; keep a page index across resizes.
-- A chapter list, with the current chapter in view.
+Done:
+
+- **Pagination**: the engine's lines are grouped into pages the window's height can hold,
+  and the page survives a resize by keeping the reader's text offset.
 - Progress restored to the page, not just the chapter.
 - Keyboard: `←`/`→` pages, `⌘←`/`⌘→` chapters, space for the next page.
+
+Next:
+
+- A chapter list, with the current chapter in view.
+- Gestures: a horizontal swipe or trackpad scroll turns the page.
 - A serif CJK face, subset, with its license recorded.
+- The two-character first-line indent, once the NSH release that carries `textIndent`
+  is out.
 
 ## M2 — The shelf
 

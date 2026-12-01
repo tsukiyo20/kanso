@@ -5,11 +5,15 @@
 //! work that would block (reading a file, downloading a chapter) runs on a
 //! background thread and writes back through the same signals.
 
+use std::rc::Rc;
+
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 use sukima_core::{Book, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms};
 use sukima_formats::{Chapter, ChapterBody, ImportedBook};
 use sukima_store::LibraryFile;
+
+use crate::pagination::Pagination;
 
 /// Which screen is in front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,7 +30,7 @@ pub struct Opened {
     /// The book's metadata.
     pub book: Book,
     /// Its chapters, in reading order.
-    pub chapters: Vec<Chapter>,
+    pub chapters: Rc<Vec<Chapter>>,
     /// The chapter in front, counted from zero.
     pub chapter: usize,
 }
@@ -37,7 +41,7 @@ impl Opened {
         let chapter = chapter.min(imported.chapters.len().saturating_sub(1));
         Self {
             book: imported.book,
-            chapters: imported.chapters,
+            chapters: Rc::new(imported.chapters),
             chapter,
         }
     }
@@ -57,6 +61,8 @@ pub struct AppState {
     pub library: Signal<Library>,
     /// The book being read, when its chapters are loaded.
     pub opened: Signal<Option<Opened>>,
+    /// Where the open book's chapter falls on the reader's pages.
+    pub pagination: Signal<Pagination>,
     /// A message for the reader: an import that failed, or what is coming.
     pub notice: Signal<Option<SharedString>>,
     /// Where the library is saved, when there is a data directory.
@@ -81,6 +87,7 @@ impl AppState {
             screen: signal(Screen::Library),
             library: signal(library),
             opened: signal(None),
+            pagination: signal(Pagination::new()),
             notice: signal(None),
             store,
         }
@@ -99,6 +106,7 @@ impl AppState {
     /// Shows the shelf.
     pub fn close(&self) {
         self.opened.set(None);
+        self.pagination.update(|pagination| pagination.clear());
         self.screen.set(Screen::Library);
     }
 
@@ -107,16 +115,23 @@ impl AppState {
         let Some(book) = self.library.get_untracked().get(&id).cloned() else {
             return;
         };
-        let chapter = self
-            .library
-            .get_untracked()
-            .progress(&id)
-            .map_or(0, |progress| progress.chapter);
+        let progress = self.library.get_untracked().progress(&id).copied();
+        let chapter = progress.map_or(0, |progress| progress.chapter);
+        let offset = match progress.map(|progress| progress.position) {
+            Some(Position::Text { utf16_offset }) => {
+                u32::try_from(utf16_offset).unwrap_or(u32::MAX)
+            }
+            _ => 0,
+        };
 
         let mut library = self.library.get_untracked();
         library.touch(&id, now_ms());
         self.library.set(library);
 
+        // The chapter is laid out after the file is read; until then the
+        // pagination only remembers where to open.
+        self.pagination
+            .update(|pagination| pagination.open_at(offset));
         self.opened.set(None);
         self.screen.set(Screen::Reader);
         self.save();
@@ -128,14 +143,27 @@ impl AppState {
         };
         let label = book.title.clone();
         let state = self.clone();
-        spawn(async move {
-            match blocking(move || sukima_formats::import(&path)).await {
-                Ok(Ok(imported)) => state.opened.set(Some(Opened::new(imported, chapter))),
-                Ok(Err(error)) => state
-                    .notice
-                    .set(Some(format!("Could not open {label}: {error}").into())),
-                Err(error) => state.notice.set(Some(format!("{label}: {error}").into())),
-            }
+        // Under a detached owner: the task outlives the press that made it
+        // (an owner's tasks end with it, and the library's view goes when
+        // the reader shows).
+        Owner::detached().run(move || {
+            spawn(async move {
+                match blocking(move || sukima_formats::import(&path)).await {
+                    Ok(Ok(imported)) => {
+                        state.opened.set(Some(Opened::new(imported, chapter)));
+                    }
+                    Ok(Err(error)) => {
+                        log::warn!("sukima: import failed: {error}");
+                        state
+                            .notice
+                            .set(Some(format!("Could not open {label}: {error}").into()));
+                    }
+                    Err(error) => {
+                        log::warn!("sukima: task failed: {error}");
+                        state.notice.set(Some(format!("{label}: {error}").into()));
+                    }
+                }
+            });
         });
     }
 
@@ -148,30 +176,34 @@ impl AppState {
                 .button_label("Import"),
         );
         let state = self.clone();
-        spawn(async move {
-            let paths = match picked.await {
-                Ok(Some(paths)) => paths,
-                Ok(None) => return,
-                Err(error) => {
-                    state
-                        .notice
-                        .set(Some(format!("No file dialog: {error}").into()));
-                    return;
-                }
-            };
-            for path in paths {
-                let label = path.display().to_string();
-                match blocking(move || sukima_formats::import(&path)).await {
-                    Ok(Ok(imported)) => {
-                        let mut library = state.library.get_untracked();
-                        library.upsert(imported.book);
-                        state.library.set(library);
-                        state.save();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let paths = match picked.await {
+                    Ok(Some(paths)) => paths,
+                    Ok(None) => return,
+                    Err(error) => {
+                        state
+                            .notice
+                            .set(Some(format!("No file dialog: {error}").into()));
+                        return;
                     }
-                    Ok(Err(error)) => state.notice.set(Some(format!("{label}: {error}").into())),
-                    Err(error) => state.notice.set(Some(format!("{label}: {error}").into())),
+                };
+                for path in paths {
+                    let label = path.display().to_string();
+                    match blocking(move || sukima_formats::import(&path)).await {
+                        Ok(Ok(imported)) => {
+                            let mut library = state.library.get_untracked();
+                            library.upsert(imported.book);
+                            state.library.set(library);
+                            state.save();
+                        }
+                        Ok(Err(error)) => {
+                            state.notice.set(Some(format!("{label}: {error}").into()))
+                        }
+                        Err(error) => state.notice.set(Some(format!("{label}: {error}").into())),
+                    }
                 }
-            }
+            });
         });
     }
 
@@ -186,23 +218,108 @@ impl AppState {
             return;
         }
         opened.chapter = next;
-        let book = opened.book.id.clone();
         self.opened.set(Some(opened));
-        self.remember(&book, next);
+
+        // Forwards the new chapter starts at its first page; backwards it
+        // is read from its end, which the layout reports.
+        self.pagination.update(|pagination| {
+            if delta < 0 {
+                pagination.open_at_end();
+            } else {
+                pagination.restart();
+            }
+        });
+        self.remember_here();
     }
 
-    /// Records the reader's place in `book` and saves the shelf.
-    fn remember(&self, book: &BookId, chapter: usize) {
+    /// Turns `delta` pages; at a chapter's edges, turns the chapter.
+    pub fn turn_page(&self, delta: isize) {
+        if self.opened.get_untracked().is_none() {
+            return;
+        }
+        let pagination = self.pagination.get_untracked();
+        if pagination.is_pending() || pagination.lines().is_empty() {
+            return;
+        }
+        let mut next = pagination;
+        if next.turn(delta) {
+            self.pagination.set(next);
+            self.remember_here();
+        } else {
+            self.turn(delta.signum());
+        }
+    }
+
+    /// Replaces the page's lines with the text engine's last layout.
+    pub fn set_lines(&self, lines: Vec<u32>) {
+        let mut pagination = self.pagination.get_untracked();
+        let before = (pagination.page(), pagination.start());
+        pagination.set_lines(lines);
+        let after = (pagination.page(), pagination.start());
+        self.pagination.set(pagination);
+        if after != before {
+            self.remember_here();
+        }
+    }
+
+    /// Sets how many lines a page holds, now that the window is measured.
+    pub fn set_per_page(&self, per_page: usize) {
+        let mut pagination = self.pagination.get_untracked();
+        let before = (pagination.page(), pagination.start());
+        pagination.set_per_page(per_page);
+        let after = (pagination.page(), pagination.start());
+        self.pagination.set(pagination);
+        if after != before {
+            self.remember_here();
+        }
+    }
+
+    /// Binds the reader's keys, app-wide. Called once, when the app mounts.
+    pub fn bind_keys(&self) {
+        fn keys() -> KeyOptions {
+            KeyOptions {
+                scope: KeyScope::App,
+                ..KeyOptions::default()
+            }
+        }
+
+        let next = self.clone();
+        on_key_with("right", keys(), move |_| next.turn_page(1));
+        let next = self.clone();
+        on_key_with("space", keys(), move |_| next.turn_page(1));
+        let previous = self.clone();
+        on_key_with("left", keys(), move |_| previous.turn_page(-1));
+        let next = self.clone();
+        on_key_with("mod+right", keys(), move |_| next.turn(1));
+        let previous = self.clone();
+        on_key_with("mod+left", keys(), move |_| previous.turn(-1));
+    }
+
+    /// Records where the reader is in the open book and saves the shelf.
+    fn remember_here(&self) {
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
-        let position = match opened.chapters.get(chapter).map(|chapter| &chapter.body) {
+        let chapter = opened.chapter;
+        let position = match opened.current().map(|chapter| &chapter.body) {
             Some(ChapterBody::Images(_)) => Position::Page { index: 0 },
-            _ => Position::Text { utf16_offset: 0 },
+            _ => Position::Text {
+                utf16_offset: self.pagination.get_untracked().start() as usize,
+            },
         };
+        if let Some(progress) = self
+            .library
+            .get_untracked()
+            .progress(&opened.book.id)
+            .copied()
+            && progress.chapter == chapter
+            && progress.position == position
+        {
+            return;
+        }
         let mut library = self.library.get_untracked();
         if library.set_progress(
-            book,
+            &opened.book.id,
             ReadingProgress {
                 chapter,
                 position,

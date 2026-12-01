@@ -37,9 +37,28 @@ are read one at a time: a decoded volume would not fit in memory beside the libr
    format, parse it, return `ImportedBook` (metadata, chapters, optional cover bytes).
 3. The library is saved with `sukima-store` and the shelf signal is set.
 4. Opening a book re-reads the file in the background and sets `Opened` on the reader
-   signal. Reading progress restores the chapter.
+   signal. Reading progress restores the page: the saved UTF-16 offset finds the page
+   that holds it once the chapter is laid out.
 
 Parsing never blocks the UI, and a failed import becomes a notice instead of a panic.
+Tasks that outlive the press that started them (opening a book, the file dialog) are
+spawned under a detached owner: a task ends with the owner it was made under, and the
+library's view goes away when the reader shows.
+
+## Pagination
+
+The text engine lays a whole chapter out as one column of lines, and a page is a window
+onto it. The reader measures the height the window leaves, keeps
+`floor((height - chrome) / lineHeight)` lines per page, clips the column to exactly that
+many lines and moves it behind the window by `page * pageHeight`. Page boundaries are
+whole lines: a page never cuts a line in half.
+
+`src/pagination.rs` keeps the line starts the engine reports (`onTextLayout`), and answers
+which page a UTF-16 offset is on and where a page starts. The reader's place is the offset
+of the page's first line, not the page number: a narrower window re-breaks the lines and
+changes how many pages a chapter has, but the offset still finds the page holding the
+reader's text. Turning forward into a chapter opens its first page; turning back opens its
+end, which the layout reports.
 
 ## Deliberate choices
 
@@ -61,9 +80,8 @@ from the file. This is what makes books from different sources look like one lib
 
 ## Open questions
 
-- **Pagination.** The reader currently scrolls a chapter. Page-by-page layout needs the
-  engine's line boxes (`onTextLayout`) grouped by page height, then a page index that
-  survives resizes. This is the next design step.
+- **Chapter list.** A book's chapters are only names and bodies; the reader needs a list
+  beside the page, with the chapter in front in view, to make a long book navigable.
 - **CJK typography.** Chinese prose wants a two-character first-line indent. That needs
   `text-indent` from the text engine; it was merged into NSH in December 2026 (see
   `docs/nsh-support.md`) and the reader adopts it with the release that carries it. Until
@@ -80,4 +98,5 @@ from the file. This is what makes books from different sources look like one lib
   with fixtures built in the tests.
 - `sukima-store`: save/load, atomic replace, corrupt input.
 - `sukima-wenku8`: page parsers against captured HTML.
-- The app itself: `nsh test` once the root's TSX test is added.
+- The app's pagination (`src/pagination.rs`): page counts, offsets, reflow and the
+  chapter's ends, without a window.

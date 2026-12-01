@@ -4,6 +4,7 @@
 //! runtime. [`App`] is the root component, mounted by `nsh run` and
 //! `nsh package` on every platform, and by `src/main.rs` for `cargo run`.
 
+mod pagination;
 mod screens;
 mod state;
 mod theme;
@@ -23,6 +24,7 @@ fn native(registry: &mut Registry) {
 #[component]
 pub fn App() -> impl IntoElement {
     let app = state::AppState::new();
+    app.bind_keys();
     let screen = app.screen;
     let library = app.clone();
     let reader = app;

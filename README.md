@@ -8,8 +8,8 @@ two panels, between the pages of a day. Light comes through it.
 
 ## Status
 
-Early. The skeleton is in place: the shelf, the importers and the reader's shell.
-Pagination, the comic reader and the Wenku8 source come next.
+Early. The shelf, the importers and a paginated reader are in place. The chapter
+list, the comic reader and the Wenku8 source come next.
 
 What works today:
 
@@ -18,11 +18,12 @@ What works today:
   file dialog, in the background.
 - The library is saved as JSON under the app's data directory, and a book that is
   imported again replaces its entry instead of duplicating it.
-- The reader shows a chapter with a book's measure, line height and justification,
-  and remembers the chapter you stopped at.
+- The reader sets a chapter as pages: `←`/`→` and space turn pages, `⌘←`/`⌘→` turn
+  chapters, and the page you stopped on is remembered through reopens and resizes.
 
-Not there yet: page-by-page pagination, covers on the shelf, comic pages, the
-Wenku8 source, vertical text and ruby.
+Not there yet: the chapter list, covers on the shelf, comic pages, the Wenku8 source,
+the two-character first-line indent (merged into NSH, waiting for a release), vertical
+text and ruby.
 
 ## Requirements
 
