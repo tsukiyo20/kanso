@@ -5,10 +5,14 @@
 //! the library and replace it in one rename, so a crash mid-save leaves the
 //! previous library rather than a truncated one.
 
+mod covers;
+
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sukima_core::{Error, Library, Result};
+
+pub use covers::CoverCache;
 
 /// The format version of the file, so a later version can migrate it.
 const VERSION: u32 = 1;
