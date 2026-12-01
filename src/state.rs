@@ -5,14 +5,18 @@
 //! work that would block (reading a file, downloading a chapter) runs on a
 //! background thread and writes back through the same signals.
 
+use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
+use nsh_core::WheelDelta;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 use sukima_core::{Book, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms};
 use sukima_formats::{Chapter, ChapterBody, ImportedBook};
 use sukima_store::LibraryFile;
 
+use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
 
 /// Which screen is in front.
@@ -69,6 +73,8 @@ pub struct AppState {
     pub contents_scroll: ElementRef,
     /// A message for the reader: an import that failed, or what is coming.
     pub notice: Signal<Option<SharedString>>,
+    /// The wheel deltas since the last page turn.
+    paging: Rc<Cell<PageTurns>>,
     /// Where the library is saved, when there is a data directory.
     store: Option<LibraryFile>,
 }
@@ -95,6 +101,7 @@ impl AppState {
             contents: signal(false),
             contents_scroll: element_ref(),
             notice: signal(None),
+            paging: Rc::new(Cell::new(PageTurns::new())),
             store,
         }
     }
@@ -257,6 +264,14 @@ impl AppState {
             self.remember_here();
         } else {
             self.turn(delta.signum());
+        }
+    }
+
+    /// Turns a page for a wheel or trackpad flick, when it is big enough.
+    pub fn wheel(&self, delta: WheelDelta) {
+        let pages = self.paging.get().wheel(delta, Instant::now());
+        if pages != 0 {
+            self.turn_page(pages);
         }
     }
 

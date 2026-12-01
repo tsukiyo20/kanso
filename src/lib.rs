@@ -4,6 +4,7 @@
 //! runtime. [`App`] is the root component, mounted by `nsh run` and
 //! `nsh package` on every platform, and by `src/main.rs` for `cargo run`.
 
+mod gestures;
 mod pagination;
 mod screens;
 mod state;

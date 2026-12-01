@@ -117,12 +117,14 @@ fn top_bar(state: AppState) -> impl IntoElement {
 /// The page on the desk, centered in what the window leaves.
 fn body(state: AppState) -> impl IntoElement {
     let measured = state.clone();
+    let wheeled = state.clone();
     let page_state = state;
     view()
         .flex_1()
         .w_full()
         .items_center()
         .justify_center()
+        .on_wheel(move |event: &WheelEvent| wheeled.wheel(event.delta))
         .on_layout(move |bounds: &Bounds<Points>| {
             measured.set_per_page(lines_per_page(bounds.size.height.0));
         })
@@ -391,7 +393,7 @@ fn footer(state: AppState) -> impl IntoElement {
                 .child(
                     text(move || {
                         format!(
-                            "{} {} pages · {} {} chapters · space next page",
+                            "{} {} pages · {} {} chapters · space or scroll",
                             key_label("left"),
                             key_label("right"),
                             key_label("mod+left"),

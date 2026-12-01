@@ -60,6 +60,14 @@ changes how many pages a chapter has, but the offset still finds the page holdin
 reader's text. Turning forward into a chapter opens its first page; turning back opens its
 end, which the layout reports.
 
+## Gestures
+
+A wheel or a two-finger flick turns the page: `src/gestures.rs` adds the events of one
+stream up and turns a single page when they pass a threshold. The stream ends when no
+event has arrived for 140 ms, so the momentum after a flick turns nothing more and the
+next flick counts again. The axis that moved further is the one meant: a horizontal flick
+across a trackpad works like a vertical one.
+
 ## Finding a chapter
 
 The chapter list is a panel over the page. It is its own region: the page under it is not
