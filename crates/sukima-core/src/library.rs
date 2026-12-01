@@ -72,6 +72,18 @@ impl Library {
         self.books.remove(id)
     }
 
+    /// Records the cover `id` has on disk, answering whether the book is in
+    /// the library.
+    pub fn set_cover(&mut self, id: &BookId, cover: Option<std::path::PathBuf>) -> bool {
+        match self.books.get_mut(id) {
+            Some(book) => {
+                book.cover = cover;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Records that `id` was opened at `now` (Unix milliseconds), answering
     /// whether the book is in the library.
     pub fn touch(&mut self, id: &BookId, now: i64) -> bool {
@@ -189,6 +201,18 @@ mod tests {
 
         library.books.get_mut(&"a".into()).unwrap().touch(9);
         assert_eq!(library.continue_reading().unwrap().id.as_str(), "a");
+    }
+
+    #[test]
+    fn a_cover_needs_a_book() {
+        let mut library = Library::new();
+        library.upsert(book("a", "A", 1));
+        assert!(library.set_cover(&"a".into(), Some("/covers/a.jpg".into())));
+        assert_eq!(
+            library.get(&"a".into()).unwrap().cover.as_deref(),
+            Some(std::path::Path::new("/covers/a.jpg"))
+        );
+        assert!(!library.set_cover(&"missing".into(), None));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! A book on the shelf: its cover, its title, its author.
 
+use std::path::PathBuf;
+
 use nsh_core::prelude::*;
 use sukima_core::Book;
 
@@ -18,6 +20,7 @@ pub fn book_card(state: AppState, book: Book) -> impl IntoElement {
         .unwrap_or_default();
     let format = book.format.label();
     let byline = book.byline().to_owned();
+    let cover = book.cover.clone();
     let id = book.id;
     let title = book.title;
 
@@ -45,27 +48,7 @@ pub fn book_card(state: AppState, book: Book) -> impl IntoElement {
                         .h_full()
                         // The spine, a shade darker than the cover.
                         .child(view().w(px(9.0)).h_full().bg(rgb(0x000000)).opacity(0.16))
-                        .child(
-                            view()
-                                .flex_1()
-                                .h_full()
-                                .bg(tint)
-                                .items_center()
-                                .justify_center()
-                                .gap(px(10.0))
-                                .child(
-                                    text(initial)
-                                        .text_size(px(56.0))
-                                        .font_weight(FontWeight::LIGHT)
-                                        .text_color(rgb(0xfff8ef)),
-                                )
-                                .child(
-                                    text(format)
-                                        .text_size(px(10.0))
-                                        .text_color(rgb(0xfff8ef))
-                                        .opacity(0.72),
-                                ),
-                        ),
+                        .child(cover_art(cover, tint, initial, format)),
                 ),
         )
         .child(
@@ -80,4 +63,34 @@ pub fn book_card(state: AppState, book: Book) -> impl IntoElement {
                 .text_size(px(12.0))
                 .text_color(palette.muted),
         )
+}
+
+/// The book's own cover, or a typographic one when the file brought none.
+fn cover_art(cover: Option<PathBuf>, tint: Rgba, initial: String, format: &'static str) -> View {
+    let art = view().flex_1().h_full();
+    match cover {
+        Some(path) => art.child(
+            image(path.to_string_lossy().into_owned())
+                .w_full()
+                .h_full()
+                .object_fit(ResizeMode::Cover),
+        ),
+        None => art
+            .bg(tint)
+            .items_center()
+            .justify_center()
+            .gap(px(10.0))
+            .child(
+                text(initial)
+                    .text_size(px(56.0))
+                    .font_weight(FontWeight::LIGHT)
+                    .text_color(rgb(0xfff8ef)),
+            )
+            .child(
+                text(format)
+                    .text_size(px(10.0))
+                    .text_color(rgb(0xfff8ef))
+                    .opacity(0.72),
+            ),
+    }
 }

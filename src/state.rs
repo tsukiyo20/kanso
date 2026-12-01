@@ -13,8 +13,8 @@ use nsh_core::WheelDelta;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 use sukima_core::{Book, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms};
-use sukima_formats::{Chapter, ChapterBody, ImportedBook};
-use sukima_store::LibraryFile;
+use sukima_formats::{Chapter, ChapterBody, CoverImage, ImportedBook};
+use sukima_store::{CoverCache, LibraryFile};
 
 use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
@@ -77,12 +77,18 @@ pub struct AppState {
     paging: Rc<Cell<PageTurns>>,
     /// Where the library is saved, when there is a data directory.
     store: Option<LibraryFile>,
+    /// Where book covers are kept, beside the library.
+    covers: Option<CoverCache>,
 }
 
 impl AppState {
     /// The state, with the library loaded from the data directory.
     pub fn new() -> Self {
-        let store = data_dir().map(|directory| LibraryFile::new(directory.join("library.json")));
+        let directory = data_dir();
+        let store = directory
+            .as_ref()
+            .map(|directory| LibraryFile::new(directory.join("library.json")));
+        let covers = directory.map(|directory| CoverCache::new(directory.join("covers")));
         let library = store
             .as_ref()
             .and_then(|file| match file.load() {
@@ -103,6 +109,7 @@ impl AppState {
             notice: signal(None),
             paging: Rc::new(Cell::new(PageTurns::new())),
             store,
+            covers,
         }
     }
 
@@ -164,6 +171,23 @@ impl AppState {
             spawn(async move {
                 match blocking(move || sukima_formats::import(&path)).await {
                     Ok(Ok(imported)) => {
+                        // A library entry from before covers were kept gets
+                        // its cover the first time the book is opened.
+                        let id = imported.book.id.clone();
+                        let missing = state
+                            .library
+                            .get_untracked()
+                            .get(&id)
+                            .is_some_and(|book| book.cover.is_none());
+                        if missing
+                            && let Some(cover) = imported.cover.as_ref()
+                            && let Some(path) = state.store_cover(&id, cover)
+                        {
+                            let mut library = state.library.get_untracked();
+                            library.set_cover(&id, Some(path));
+                            state.library.set(library);
+                            state.save();
+                        }
                         state.opened.set(Some(Opened::new(imported, chapter)));
                     }
                     Ok(Err(error)) => {
@@ -205,7 +229,10 @@ impl AppState {
                 for path in paths {
                     let label = path.display().to_string();
                     match blocking(move || sukima_formats::import(&path)).await {
-                        Ok(Ok(imported)) => {
+                        Ok(Ok(mut imported)) => {
+                            if let Some(cover) = imported.cover.as_ref() {
+                                imported.book.cover = state.store_cover(&imported.book.id, cover);
+                            }
                             let mut library = state.library.get_untracked();
                             library.upsert(imported.book);
                             state.library.set(library);
@@ -387,6 +414,18 @@ impl AppState {
         ) {
             self.library.set(library);
             self.save();
+        }
+    }
+
+    /// Writes a book's cover beside the library and answers its path.
+    fn store_cover(&self, id: &BookId, cover: &CoverImage) -> Option<std::path::PathBuf> {
+        let covers = self.covers.as_ref()?;
+        match covers.store(id, &cover.media_type, &cover.bytes) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                log::warn!("covers: {error}");
+                None
+            }
         }
     }
 
