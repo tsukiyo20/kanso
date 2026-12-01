@@ -71,6 +71,12 @@ pub struct AppState {
     pub contents: Signal<bool>,
     /// The chapter list's scroll view, scrolled to the chapter in front.
     pub contents_scroll: ElementRef,
+    /// What the shelf's search field holds.
+    pub search: Signal<String>,
+    /// The shelf's search field, so a key can put the cursor in it.
+    pub search_field: ElementRef,
+    /// The order the shelf is in.
+    pub sort: Signal<Sort>,
     /// A message for the reader: an import that failed, or what is coming.
     pub notice: Signal<Option<SharedString>>,
     /// The wheel deltas since the last page turn.
@@ -106,6 +112,9 @@ impl AppState {
             pagination: signal(Pagination::new()),
             contents: signal(false),
             contents_scroll: element_ref(),
+            search: signal(String::new()),
+            search_field: element_ref(),
+            sort: signal(Sort::RecentlyOpened),
             notice: signal(None),
             paging: Rc::new(Cell::new(PageTurns::new())),
             store,
@@ -113,14 +122,23 @@ impl AppState {
         }
     }
 
-    /// The shelf, most recently opened first.
-    pub fn books(&self) -> Vec<Book> {
+    /// The shelf's books: those matching the search, in the chosen order.
+    pub fn visible_books(&self) -> Vec<Book> {
+        let query = self.search.get();
         self.library
             .get()
-            .sorted(Sort::RecentlyOpened)
+            .sorted(self.sort.get())
             .into_iter()
+            .filter(|book| matches(book, &query))
             .cloned()
             .collect()
+    }
+
+    /// The book the reader was last in, and how far, when one was started.
+    pub fn continue_reading(&self) -> Option<(Book, ReadingProgress)> {
+        let library = self.library.get();
+        let (book, progress) = library.in_progress().into_iter().next()?;
+        Some((book.clone(), *progress))
     }
 
     /// Shows the shelf.
@@ -358,6 +376,11 @@ impl AppState {
         self.remember_here();
     }
 
+    /// Puts the cursor in the shelf's search field.
+    pub fn focus_search(&self) {
+        self.search_field.focus();
+    }
+
     /// Binds the reader's keys, app-wide. Called once, when the app mounts.
     pub fn bind_keys(&self) {
         fn keys() -> KeyOptions {
@@ -378,7 +401,14 @@ impl AppState {
         let previous = self.clone();
         on_key_with("mod+left", keys(), move |_| previous.turn(-1));
         let list = self.clone();
-        on_key_with("escape", keys(), move |_| list.close_contents());
+        on_key_with("escape", keys(), move |_| {
+            list.close_contents();
+            if !list.search.get_untracked().is_empty() {
+                list.search.set(String::new());
+            }
+        });
+        let search = self.clone();
+        on_key_with("mod+f", keys(), move |_| search.focus_search());
     }
 
     /// Records where the reader is in the open book and saves the shelf.
@@ -437,5 +467,56 @@ impl AppState {
         if let Err(error) = store.save(&self.library.get_untracked()) {
             log::warn!("library: {error}");
         }
+    }
+}
+
+/// Whether `book` is what the search field asks for: a title or an author
+/// that contains the query, case aside.
+fn matches(book: &Book, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty()
+        || book.title.to_lowercase().contains(&query)
+        || book
+            .author
+            .as_deref()
+            .is_some_and(|author| author.to_lowercase().contains(&query))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sukima_core::BookFormat;
+
+    fn book(title: &str, author: Option<&str>) -> Book {
+        let book = Book::new(
+            title,
+            title,
+            BookFormat::Text,
+            BookSource::Local {
+                path: "/tmp/a.txt".into(),
+            },
+            0,
+        );
+        match author {
+            Some(author) => book.with_author(author),
+            None => book,
+        }
+    }
+
+    #[test]
+    fn a_search_matches_titles_and_authors() {
+        let book = book("纸上的灯", Some("Sukima"));
+        assert!(matches(&book, ""));
+        assert!(matches(&book, "   "));
+        assert!(matches(&book, "纸上"));
+        assert!(matches(&book, "sukima"), "authors are searched case aside");
+        assert!(!matches(&book, "长夜"));
+    }
+
+    #[test]
+    fn every_space_in_a_query_counts() {
+        let book = book("The Long Night", Some("A. Writer"));
+        assert!(matches(&book, "long "));
+        assert!(!matches(&book, "long  night"), "two spaces are not one");
     }
 }

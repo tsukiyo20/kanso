@@ -68,6 +68,28 @@ event has arrived for 140 ms, so the momentum after a flick turns nothing more a
 next flick counts again. The axis that moved further is the one meant: a horizontal flick
 across a trackpad works like a vertical one.
 
+## The shelf
+
+The shelf offers what to continue, then the books themselves, standing in rows on
+boards. Covers come out of the books: EPUB's `cover-image` (or its `cover` meta item)
+and a CBZ's first page are written to `covers/` beside the library when a book is
+imported, named by a hash of the book's id, and the book keeps that path. A book without
+art gets its stable tint and its first character. The file is written atomically and an
+older cover of another format is removed, so an import that changes a cover does not
+confuse a lookup.
+
+The books lean into the room with `rotate_y` and a perspective; hovering one lifts it
+and turns it to face the reader. Each row sits on a board drawn at the height of the
+covers. Behind the rows a shader draws a warm light that follows the pointer: the
+element's `on_mouse_move` normalizes the position into a `vec2f` uniform, and the WGSL
+glow redraws only when the pointer moves. `src/screens/library.rs` computes how many
+books fit a row from the measured width and re-chunks on resize.
+
+Search matches titles and authors, case aside; the sort is recent (last opened), added
+or title. Both are signals, so the shelf's results rebuild as they change while the
+search field itself stays put and keeps the cursor. `⌘F` puts the cursor in it and
+`Escape` clears it.
+
 ## The book face
 
 Novels are set in a serif CJK face that ships with the app:

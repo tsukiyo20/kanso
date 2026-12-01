@@ -111,6 +111,17 @@ impl Library {
         self.progress.get(id)
     }
 
+    /// The books that were started, the newest place first.
+    pub fn in_progress(&self) -> Vec<(&Book, &ReadingProgress)> {
+        let mut started: Vec<(&Book, &ReadingProgress)> = self
+            .progress
+            .iter()
+            .filter_map(|(id, progress)| self.books.get(id).map(|book| (book, progress)))
+            .collect();
+        started.sort_by_key(|(_, progress)| std::cmp::Reverse(progress.updated_at));
+        started
+    }
+
     /// The books in `sort`'s order.
     pub fn sorted(&self, sort: Sort) -> Vec<&Book> {
         let mut books: Vec<&Book> = self.books.values().collect();
@@ -189,6 +200,24 @@ mod tests {
             .map(|book| book.id.as_str())
             .collect();
         assert_eq!(ids, ["a", "c", "b"]);
+    }
+
+    #[test]
+    fn in_progress_lists_started_books_newest_first() {
+        let mut library = Library::new();
+        assert!(library.in_progress().is_empty());
+        library.upsert(book("a", "A", 1));
+        library.upsert(book("b", "B", 2));
+        library.upsert(book("c", "C", 3));
+        library.set_progress(&"a".into(), ReadingProgress::text(0, 10, 5));
+        library.set_progress(&"b".into(), ReadingProgress::text(1, 0, 9));
+
+        let ids: Vec<&str> = library
+            .in_progress()
+            .iter()
+            .map(|(book, _)| book.id.as_str())
+            .collect();
+        assert_eq!(ids, ["b", "a"]);
     }
 
     #[test]

@@ -1,15 +1,29 @@
-//! A book on the shelf: its cover, its title, its author.
-
-use std::path::PathBuf;
+//! A book standing on the shelf: its cover, turned a little into the room.
 
 use nsh_core::prelude::*;
 use sukima_core::Book;
 
 use crate::state::AppState;
 use crate::theme::{cover_tint, palette};
+use crate::widgets::cover::book_cover;
+
+/// How wide one book stands.
+pub const BOOK_WIDTH: f32 = 132.0;
+/// How tall its cover is.
+pub const BOOK_HEIGHT: f32 = 196.0;
+/// The gap between two books.
+pub const BOOK_GAP: f32 = 18.0;
+/// The shelf board under the books.
+pub const BOARD_HEIGHT: f32 = 7.0;
+/// The space between the board and the book's name.
+pub const CAPTION_GAP: f32 = 11.0;
 
 /// One book, as the shelf shows it.
-pub fn book_card(state: AppState, book: Book) -> impl IntoElement {
+///
+/// `index` decides which way the book leans: a shelf of books all at the
+/// same angle looks printed, so they alternate. Hovering a book lifts it
+/// off the shelf and turns it to face the reader.
+pub fn book_card(state: AppState, book: Book, index: usize) -> View {
     let palette = palette();
     let tint = cover_tint(&book.title);
     let initial = book
@@ -20,77 +34,60 @@ pub fn book_card(state: AppState, book: Book) -> impl IntoElement {
         .unwrap_or_default();
     let format = book.format.label();
     let byline = book.byline().to_owned();
+    let title = book.title.clone();
     let cover = book.cover.clone();
-    let id = book.id;
-    let title = book.title;
+    let label = progress_label(&state, &book, &byline);
+    let id = book.id.clone();
+    let angle = if index.is_multiple_of(2) { -5.0 } else { -2.5 };
 
     view()
-        .w(px(148.0))
+        .w(px(BOOK_WIDTH))
         .flex_col()
-        .gap(px(9.0))
         .child(
             view()
                 .w_full()
-                .h(px(202.0))
-                .rounded(px(4.0))
-                .overflow_hidden()
-                .border_1()
-                .border_color(palette.line)
-                .shadow_lg()
+                .h(px(BOOK_HEIGHT))
+                .relative()
+                .perspective(px(1100.0))
+                .rotate_y(deg(angle))
                 .transition_transform()
-                .hover(|style| style.translate_y(px(-6.0)))
-                .active(|style| style.translate_y(px(-2.0)))
+                .hover(|style| style.rotate_y(deg(0.0)).translate_y(px(-10.0)))
+                .active(|style| style.translate_y(px(-4.0)))
+                .rounded(px(3.0))
+                .overflow_hidden()
+                .shadow_lg()
                 .on_press(move || state.open(id.clone()))
+                .child(book_cover(cover, tint, initial, Some(format))),
+        )
+        .child(
+            view()
+                .mt(px(BOARD_HEIGHT + CAPTION_GAP))
+                .w_full()
+                .flex_col()
+                .gap(px(2.0))
                 .child(
-                    view()
-                        .flex_row()
-                        .w_full()
-                        .h_full()
-                        // The spine, a shade darker than the cover.
-                        .child(view().w(px(9.0)).h_full().bg(rgb(0x000000)).opacity(0.16))
-                        .child(cover_art(cover, tint, initial, format)),
+                    text(title)
+                        .number_of_lines(1)
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    text(label)
+                        .number_of_lines(1)
+                        .text_size(px(11.0))
+                        .text_color(palette.muted),
                 ),
-        )
-        .child(
-            text(title)
-                .number_of_lines(1)
-                .text_size(px(14.0))
-                .font_weight(FontWeight::MEDIUM),
-        )
-        .child(
-            text(byline)
-                .number_of_lines(1)
-                .text_size(px(12.0))
-                .text_color(palette.muted),
         )
 }
 
-/// The book's own cover, or a typographic one when the file brought none.
-fn cover_art(cover: Option<PathBuf>, tint: Rgba, initial: String, format: &'static str) -> View {
-    let art = view().flex_1().h_full();
-    match cover {
-        Some(path) => art.child(
-            image(path.to_string_lossy().into_owned())
-                .w_full()
-                .h_full()
-                .object_fit(ResizeMode::Cover),
-        ),
-        None => art
-            .bg(tint)
-            .items_center()
-            .justify_center()
-            .gap(px(10.0))
-            .child(
-                text(initial)
-                    .text_size(px(56.0))
-                    .font_weight(FontWeight::LIGHT)
-                    .text_color(rgb(0xfff8ef)),
-            )
-            .child(
-                text(format)
-                    .text_size(px(10.0))
-                    .text_color(rgb(0xfff8ef))
-                    .opacity(0.72),
-            ),
+/// What the shelf says under a book: how far the reader got, else the
+/// author (or the format, for a book without one).
+fn progress_label(state: &AppState, book: &Book, byline: &str) -> String {
+    let Some(progress) = state.library.get().progress(&book.id).copied() else {
+        return byline.to_owned();
+    };
+    if book.chapter_count == 0 {
+        return byline.to_owned();
     }
+    format!("{} / {} chapters", progress.chapter + 1, book.chapter_count)
 }

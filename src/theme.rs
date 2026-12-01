@@ -64,6 +64,14 @@ pub fn palette() -> &'static Palette {
     &PALETTE
 }
 
+/// A color that draws nothing, where a color of the palette is expected.
+pub fn clear() -> AdaptiveColor {
+    AdaptiveColor {
+        light: transparent_black(),
+        dark: transparent_black(),
+    }
+}
+
 /// Cover tints for books without cover art, dark enough for light type.
 const COVER_TINTS: [u32; 8] = [
     0x8c4a3f, 0x3f5566, 0x6b5a3f, 0x44604d, 0x5a4a6b, 0x7a5a4a, 0x4a5a6b, 0x6b4a55,

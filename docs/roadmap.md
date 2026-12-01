@@ -24,12 +24,12 @@ Next:
 - The two-character first-line indent, once the NSH release that carries `textIndent`
   is out (merged upstream; 0.7.2 predates it).
 
-## M2 — The shelf
+## M2 — The shelf (done)
 
 - Covers extracted from EPUB and CBZ and cached; typographic covers otherwise.
-- The 2.5D shelf: spines in a row, a slight turn, a book lifting toward the pointer, with
-  NSH transforms and a shader light.
-- Search and sort; a continue-reading row.
+- The 2.5D shelf: books in rows on boards, a slight turn, a book lifting toward the
+  pointer, with NSH transforms and a shader light that follows the pointer.
+- Search and sort; a continue-reading row, with the reader's progress in it.
 
 ## M3 — Comics
 
