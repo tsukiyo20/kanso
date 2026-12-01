@@ -89,15 +89,16 @@ fn continue_reading(state: AppState) -> View {
     };
     let palette = palette();
     let fraction = progress_fraction(&book, progress.chapter);
-    let label = if book.chapter_count == 0 {
-        format!("{} · {}", book.byline(), format_label(&book))
-    } else {
+    let counted = book.chapter_count > 0;
+    let label = if counted {
         format!(
             "{} of {} chapters · {}",
             progress.chapter + 1,
             book.chapter_count,
             book.byline()
         )
+    } else {
+        book.byline().to_owned()
     };
     let id = book.id.clone();
     let open = state;
@@ -143,12 +144,19 @@ fn continue_reading(state: AppState) -> View {
                     ),
             )
             .child(view().flex_1())
-            .child(progress_bar(fraction))
-            .child(
+            .child(if counted {
+                progress_bar(fraction)
+            } else {
+                view()
+            })
+            .child(if counted {
                 text(format!("{percent}%"))
                     .text_size(px(12.0))
-                    .text_color(palette.faint),
-            ),
+                    .text_color(palette.faint)
+                    .into_element()
+            } else {
+                view().into_element()
+            }),
     )
 }
 
@@ -205,11 +213,6 @@ fn progress_fraction(book: &Book, chapter: usize) -> f32 {
         return 0.0;
     }
     ((chapter + 1) as f32 / book.chapter_count as f32).clamp(0.0, 1.0)
-}
-
-/// The format's name in a sentence ("CBZ").
-fn format_label(book: &Book) -> &'static str {
-    book.format.label()
 }
 
 /// What the shelf shows above the books: how many, how ordered, and the

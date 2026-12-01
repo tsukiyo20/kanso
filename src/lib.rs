@@ -4,6 +4,7 @@
 //! runtime. [`App`] is the root component, mounted by `nsh run` and
 //! `nsh package` on every platform, and by `src/main.rs` for `cargo run`.
 
+mod comic;
 mod gestures;
 mod pagination;
 mod screens;
@@ -38,6 +39,8 @@ pub fn App() -> impl IntoElement {
         let reader_state = reader.clone();
         view()
             .flex_1()
+            .w_full()
+            .h_full()
             .flex_col()
             .bg(move || theme::palette().paper)
             .text_color(move || theme::palette().ink)

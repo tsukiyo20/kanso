@@ -8,9 +8,9 @@ two panels, between the pages of a day. Light comes through it.
 
 ## Status
 
-Early. The shelf — covers, search, sort, a continue-reading band — the importers and a
-paginated reader with a chapter list are in place. The comic reader and the Wenku8
-source come next.
+Early. The shelf — covers, search, sort, a continue-reading band — the importers, a
+paginated reader with a chapter list, and a comic reader are in place. The Wenku8 source
+comes next.
 
 What works today:
 
@@ -27,11 +27,14 @@ What works today:
   set on boards, turned a little, lifting under the pointer, lit by a shader light.
 - Search by title or author (`⌘F`), three orders, and a continue-reading band with the
   page you left off on.
+- Comics: one page, a spread (left to right or right to left) or a vertical strip;
+  pages decoded off the main thread with the next spread ready; zoom with `+`/`−` or a
+  pinch, pan by dragging or with two fingers.
 - Novels are set in a serif CJK face that ships with the app (a GB 2312 subset of Noto
   Serif SC; see `assets/fonts/README.md`).
 
-Not there yet: comic pages, the Wenku8 source, the two-character first-line indent
-(merged into NSH, waiting for a release), vertical text and ruby.
+Not there yet: the Wenku8 source, the two-character first-line indent (merged into NSH,
+waiting for a release), vertical text and ruby.
 
 ## Requirements
 

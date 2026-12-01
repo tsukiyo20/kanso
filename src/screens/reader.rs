@@ -57,6 +57,8 @@ pub fn reader(state: AppState) -> impl IntoElement {
     let overlay_state = state;
     view()
         .flex_1()
+        .w_full()
+        .h_full()
         .flex_col()
         .relative()
         .child(top_bar(back))
@@ -128,11 +130,26 @@ fn body(state: AppState) -> impl IntoElement {
         .on_layout(move |bounds: &Bounds<Points>| {
             measured.set_per_page(lines_per_page(bounds.size.height.0));
         })
-        .child(dynamic(move || page(page_state.clone())))
+        .child(dynamic(move || {
+            let comic = page_state
+                .opened
+                .get()
+                .and_then(|opened| {
+                    opened
+                        .current()
+                        .map(|chapter| matches!(chapter.body, ChapterBody::Images(_)))
+                })
+                .unwrap_or(false);
+            if comic {
+                crate::screens::comic::stage(page_state.clone())
+            } else {
+                page(page_state.clone())
+            }
+        }))
 }
 
 /// The page: a chapter line, the text, and its folio.
-fn page(state: AppState) -> impl IntoElement {
+fn page(state: AppState) -> View {
     let palette = palette();
     let opened = state.opened.get();
     let sheet = view()
@@ -378,6 +395,7 @@ fn contents_rows(state: AppState) -> impl IntoElement {
 fn footer(state: AppState) -> impl IntoElement {
     let palette = palette();
     let previous = state.clone();
+    let middle = state.clone();
     let next = state;
     view()
         .flex_col()
@@ -390,19 +408,27 @@ fn footer(state: AppState) -> impl IntoElement {
                 .px(px(28.0))
                 .py(px(8.0))
                 .child(ghost_button("‹ Page", move || previous.turn_page(-1)))
-                .child(
-                    text(move || {
-                        format!(
-                            "{} {} pages · {} {} chapters · space or scroll",
-                            key_label("left"),
-                            key_label("right"),
-                            key_label("mod+left"),
-                            key_label("mod+right"),
-                        )
-                    })
-                    .text_size(px(11.0))
-                    .text_color(palette.faint),
-                )
+                .child(dynamic(move || footer_hint(middle.clone())))
                 .child(ghost_button("Page ›", move || next.turn_page(1))),
         )
+}
+
+/// What the foot says: the comic's controls, or the reader's keys.
+fn footer_hint(state: AppState) -> View {
+    let _ = state.comic.get();
+    if state.current_is_comic() {
+        return crate::screens::comic::controls(state);
+    }
+    let palette = palette();
+    view().child(
+        text(format!(
+            "{} {} pages · {} {} chapters · space or scroll",
+            key_label("left"),
+            key_label("right"),
+            key_label("mod+left"),
+            key_label("mod+right"),
+        ))
+        .text_size(px(11.0))
+        .text_color(palette.faint),
+    )
 }

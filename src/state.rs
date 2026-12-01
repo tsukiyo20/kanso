@@ -5,17 +5,21 @@
 //! work that would block (reading a file, downloading a chapter) runs on a
 //! background thread and writes back through the same signals.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 use nsh_core::WheelDelta;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 use sukima_core::{Book, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms};
-use sukima_formats::{Chapter, ChapterBody, CoverImage, ImportedBook};
+use sukima_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook};
 use sukima_store::{CoverCache, LibraryFile};
 
+use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
 
@@ -71,6 +75,16 @@ pub struct AppState {
     pub contents: Signal<bool>,
     /// The chapter list's scroll view, scrolled to the chapter in front.
     pub contents_scroll: ElementRef,
+    /// How the open comic is shown and where the reader is in it.
+    pub comic: Signal<Comic>,
+    /// The decoded pages of the current comic view.
+    pub comic_view: Signal<Option<ComicPages>>,
+    /// The page sizes of the open comic chapter, for the strip.
+    pub strip_sizes: Signal<Option<Sizes>>,
+    /// Counts changes to the strip's decoded pages.
+    pub comic_epoch: Signal<u64>,
+    /// The strip's scroll view, scrolled to the page the reader is on.
+    pub strip_scroll: ElementRef,
     /// What the shelf's search field holds.
     pub search: Signal<String>,
     /// The shelf's search field, so a key can put the cursor in it.
@@ -81,6 +95,22 @@ pub struct AppState {
     pub notice: Signal<Option<SharedString>>,
     /// The wheel deltas since the last page turn.
     paging: Rc<Cell<PageTurns>>,
+    /// The decoded pages kept for turning back.
+    comic_cache: Rc<RefCell<PageCache>>,
+    /// The pages the strip is showing.
+    strip_pages: Rc<RefCell<BTreeMap<usize, Page>>>,
+    /// The page the strip is at, which the reader's progress records.
+    strip_page: Rc<Cell<usize>>,
+    /// Whether the strip has been scrolled to the reader's page.
+    strip_jumped: Rc<Cell<bool>>,
+    /// The entries being decoded now.
+    comic_inflight: Rc<RefCell<HashSet<String>>>,
+    /// The current comic view's token: a late page is dropped.
+    comic_token: Rc<Cell<u64>>,
+    /// The size the comic stage last laid out at.
+    pub comic_size: Signal<(f32, f32)>,
+    /// A drag that pans a zoomed page: where it started and the pan then.
+    comic_drag: Rc<Cell<Option<Drag>>>,
     /// Where the library is saved, when there is a data directory.
     store: Option<LibraryFile>,
     /// Where book covers are kept, beside the library.
@@ -116,7 +146,20 @@ impl AppState {
             search_field: element_ref(),
             sort: signal(Sort::RecentlyOpened),
             notice: signal(None),
+            comic: signal(Comic::default()),
+            comic_view: signal(None),
+            strip_sizes: signal(None),
+            comic_epoch: signal(0),
+            strip_scroll: element_ref(),
             paging: Rc::new(Cell::new(PageTurns::new())),
+            comic_cache: Rc::new(RefCell::new(PageCache::default())),
+            strip_pages: Rc::new(RefCell::new(BTreeMap::new())),
+            strip_page: Rc::new(Cell::new(0)),
+            strip_jumped: Rc::new(Cell::new(false)),
+            comic_inflight: Rc::new(RefCell::new(HashSet::new())),
+            comic_token: Rc::new(Cell::new(0)),
+            comic_size: signal((0.0, 0.0)),
+            comic_drag: Rc::new(Cell::new(None)),
             store,
             covers,
         }
@@ -145,6 +188,8 @@ impl AppState {
     pub fn close(&self) {
         self.opened.set(None);
         self.pagination.update(|pagination| pagination.clear());
+        self.clear_comic();
+        self.comic_cache.borrow_mut().clear();
         self.contents.set(false);
         self.screen.set(Screen::Library);
     }
@@ -156,11 +201,12 @@ impl AppState {
         };
         let progress = self.library.get_untracked().progress(&id).copied();
         let chapter = progress.map_or(0, |progress| progress.chapter);
-        let offset = match progress.map(|progress| progress.position) {
+        let (offset, comic_page) = match progress.map(|progress| progress.position) {
             Some(Position::Text { utf16_offset }) => {
-                u32::try_from(utf16_offset).unwrap_or(u32::MAX)
+                (u32::try_from(utf16_offset).unwrap_or(u32::MAX), 0)
             }
-            _ => 0,
+            Some(Position::Page { index }) => (0, index),
+            None => (0, 0),
         };
 
         let mut library = self.library.get_untracked();
@@ -171,6 +217,12 @@ impl AppState {
         // pagination only remembers where to open.
         self.pagination
             .update(|pagination| pagination.open_at(offset));
+        self.comic.update(|comic| {
+            comic.page = comic_page;
+            comic.zoom = 1.0;
+            comic.pan = (0.0, 0.0);
+        });
+        self.clear_comic();
         self.opened.set(None);
         self.screen.set(Screen::Reader);
         self.save();
@@ -207,6 +259,9 @@ impl AppState {
                             state.save();
                         }
                         state.opened.set(Some(Opened::new(imported, chapter)));
+                        if state.current_is_comic() {
+                            state.show_comic();
+                        }
                     }
                     Ok(Err(error)) => {
                         log::warn!("sukima: import failed: {error}");
@@ -284,6 +339,27 @@ impl AppState {
 
         // Forwards the new chapter starts at its first page; backwards it
         // is read from its end, which the layout reports.
+        if self.current_is_comic() {
+            self.clear_comic();
+            if let Some(ChapterBody::Images(pages)) = self
+                .opened
+                .get_untracked()
+                .and_then(|opened| opened.current().map(|chapter| chapter.body.clone()))
+            {
+                let total = pages.len();
+                let mut comic = self.comic.get_untracked();
+                let page = if delta < 0 {
+                    comic.last_start(total)
+                } else {
+                    0
+                };
+                comic.open_at(page, total);
+                self.comic.set(comic);
+            }
+            self.show_comic();
+            self.remember_here();
+            return;
+        }
         self.pagination.update(|pagination| {
             if delta < 0 {
                 pagination.open_at_end();
@@ -297,6 +373,10 @@ impl AppState {
     /// Turns `delta` pages; at a chapter's edges, turns the chapter.
     pub fn turn_page(&self, delta: isize) {
         if self.contents.get_untracked() || self.opened.get_untracked().is_none() {
+            return;
+        }
+        if self.current_is_comic() {
+            self.turn_comic(delta);
             return;
         }
         let pagination = self.pagination.get_untracked();
@@ -314,6 +394,17 @@ impl AppState {
 
     /// Turns a page for a wheel or trackpad flick, when it is big enough.
     pub fn wheel(&self, delta: WheelDelta) {
+        if self.current_is_comic()
+            && self.comic.get_untracked().zoom > 1.0
+            && !self.contents.get_untracked()
+        {
+            let (x, y) = match delta {
+                WheelDelta::Points(point) => (point.x.0, point.y.0),
+                WheelDelta::Lines(point) => (point.x * 34.0, point.y * 34.0),
+            };
+            self.pan_comic(-x, -y);
+            return;
+        }
         let pages = self.paging.get().wheel(delta, Instant::now());
         if pages != 0 {
             self.turn_page(pages);
@@ -371,8 +462,22 @@ impl AppState {
         }
         opened.chapter = index;
         self.opened.set(Some(opened));
-        self.pagination.update(|pagination| pagination.restart());
         self.contents.set(false);
+        if self.current_is_comic() {
+            self.clear_comic();
+            if let Some(ChapterBody::Images(pages)) = self
+                .opened
+                .get_untracked()
+                .and_then(|opened| opened.current().map(|chapter| chapter.body.clone()))
+            {
+                let total = pages.len();
+                self.comic.update(|comic| comic.open_at(0, total));
+            }
+            self.show_comic();
+            self.remember_here();
+            return;
+        }
+        self.pagination.update(|pagination| pagination.restart());
         self.remember_here();
     }
 
@@ -409,6 +514,461 @@ impl AppState {
         });
         let search = self.clone();
         on_key_with("mod+f", keys(), move |_| search.focus_search());
+
+        for (name, mode) in [
+            ("1", ComicMode::Single),
+            ("2", ComicMode::Spread),
+            ("3", ComicMode::Strip),
+        ] {
+            let state = self.clone();
+            on_key_with(name, keys(), move |_| {
+                if state.current_is_comic() {
+                    state.set_comic_mode(mode);
+                }
+            });
+        }
+        let direction = self.clone();
+        on_key_with("r", keys(), move |_| {
+            if direction.current_is_comic() {
+                direction.flip_comic_direction();
+            }
+        });
+        let zoom_in = self.clone();
+        on_key_with("plus", keys(), move |_| {
+            if zoom_in.current_is_comic() {
+                zoom_in.zoom_comic(1.25);
+            }
+        });
+        let zoom_out = self.clone();
+        on_key_with("minus", keys(), move |_| {
+            if zoom_out.current_is_comic() {
+                zoom_out.zoom_comic(0.8);
+            }
+        });
+        let zoom_reset = self.clone();
+        on_key_with("0", keys(), move |_| {
+            if zoom_reset.current_is_comic() {
+                zoom_reset.set_comic_zoom(1.0);
+            }
+        });
+    }
+
+    /// Whether the chapter in front is comic pages.
+    pub fn current_is_comic(&self) -> bool {
+        self.opened
+            .get()
+            .and_then(|opened| {
+                opened
+                    .current()
+                    .map(|chapter| matches!(chapter.body, ChapterBody::Images(_)))
+            })
+            .unwrap_or(false)
+    }
+
+    /// The size the comic stage last laid out at.
+    pub fn comic_viewport(&self) -> (f32, f32) {
+        self.comic_size.get()
+    }
+
+    /// Records the comic stage's size, for fitting pages.
+    pub fn set_comic_viewport(&self, size: (f32, f32)) {
+        if self.comic_size.get_untracked() != size {
+            self.comic_size.set(size);
+        }
+    }
+
+    /// Loads and shows the comic pages the reader's place calls for.
+    pub fn show_comic(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(ChapterBody::Images(pages)) = opened.current().map(|chapter| chapter.body.clone())
+        else {
+            return;
+        };
+        let Some(path) = opened.book.source.path().cloned() else {
+            return;
+        };
+        let total = pages.len();
+        let mut comic = self.comic.get_untracked();
+        comic.open_at(comic.page, total);
+        if self.comic.get_untracked() != comic {
+            self.comic.set(comic);
+        }
+        if comic.mode == ComicMode::Strip {
+            self.prepare_strip(path, &pages);
+            return;
+        }
+
+        let token = self.next_comic_token();
+        let wanted = comic_pages(&comic, &pages, total);
+        self.load_comic_pages(path.clone(), wanted, total, token, true);
+
+        // The next view is decoded behind this one, so a turn is instant.
+        if let Some(page) = comic.step(1, total) {
+            let ahead = Comic { page, ..comic };
+            let wanted = comic_pages(&ahead, &pages, total);
+            self.load_comic_pages(path, wanted, total, token, false);
+        }
+    }
+
+    /// Turns `delta` views through a comic, at the chapter's ends turning
+    /// the chapter.
+    pub fn turn_comic(&self, delta: isize) {
+        if self.contents.get_untracked() {
+            return;
+        }
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(ChapterBody::Images(pages)) = opened.current().map(|chapter| chapter.body.clone())
+        else {
+            return;
+        };
+        let total = pages.len();
+        let comic = self.comic.get_untracked();
+        match comic.step(delta, total) {
+            Some(page) => {
+                self.comic.update(|comic| comic.page = page);
+                if comic.mode == ComicMode::Strip {
+                    // The strip is already laid out: move it rather than
+                    // show another view of the same pages.
+                    self.scroll_strip_to(page);
+                    self.strip_page.set(page);
+                } else {
+                    self.show_comic();
+                }
+                self.remember_here();
+            }
+            None => self.turn(delta.signum()),
+        }
+    }
+
+    /// Scrolls the strip so `page` is at its top.
+    fn scroll_strip_to(&self, page: usize) {
+        let width = crate::comic::strip_width(self.comic_viewport().0);
+        let Some(sizes) = self.strip_sizes.get_untracked() else {
+            return;
+        };
+        let layout = crate::comic::strip_layout(sizes.as_slice(), width, crate::comic::STRIP_GAP);
+        if let Some(top) = layout.tops.get(page) {
+            self.strip_scroll.scroll_to(
+                Point {
+                    x: Points::ZERO,
+                    y: Points(*top),
+                },
+                false,
+            );
+        }
+    }
+
+    /// Zooms the comic page in or out by `factor`.
+    pub fn zoom_comic(&self, factor: f32) {
+        self.comic.update(|comic| comic.zoom_by(factor));
+    }
+
+    /// Sets the comic's zoom, 1 being the fitted page.
+    pub fn set_comic_zoom(&self, zoom: f32) {
+        self.comic.update(|comic| comic.zoom_to(zoom));
+    }
+
+    /// Pans a zoomed comic page by `delta` points.
+    pub fn pan_comic(&self, delta_x: f32, delta_y: f32) {
+        self.comic.update(|comic| {
+            comic.pan.0 += delta_x;
+            comic.pan.1 += delta_y;
+        });
+    }
+
+    /// Starts dragging a zoomed page at `position`.
+    pub fn begin_comic_drag(&self, position: (f32, f32)) {
+        let pan = self.comic.get_untracked().pan;
+        self.comic_drag.set(Some(Drag {
+            from: position,
+            pan,
+        }));
+    }
+
+    /// Drags a zoomed page to `position`.
+    pub fn drag_comic(&self, position: (f32, f32)) {
+        if let Some(drag) = self.comic_drag.get() {
+            self.comic.update(|comic| {
+                comic.pan = (
+                    drag.pan.0 + position.0 - drag.from.0,
+                    drag.pan.1 + position.1 - drag.from.1,
+                );
+            });
+        }
+    }
+
+    /// Ends a pan.
+    pub fn end_comic_drag(&self) {
+        self.comic_drag.set(None);
+    }
+
+    /// Shows the comic as `mode` shows it.
+    pub fn set_comic_mode(&self, mode: ComicMode) {
+        self.comic.update(|comic| {
+            comic.mode = mode;
+            comic.pan = (0.0, 0.0);
+        });
+        self.clear_comic();
+        self.show_comic();
+        self.remember_here();
+    }
+
+    /// Flips the direction a spread reads.
+    pub fn flip_comic_direction(&self) {
+        self.comic.update(|comic| {
+            comic.direction = comic.direction.flipped();
+        });
+    }
+
+    /// Scrolls the strip and decodes the pages it shows.
+    ///
+    /// The reader's place in the strip is the page at its top; it is saved
+    /// as the strip moves, so closing the book keeps it.
+    pub fn strip_scrolled(&self, offset: f32, size: (f32, f32)) {
+        let Some(sizes) = self.strip_sizes.get_untracked() else {
+            return;
+        };
+        let layout = crate::comic::strip_layout(sizes.as_slice(), size.0, crate::comic::STRIP_GAP);
+        let visible = layout.visible(offset, size.1);
+        if let Some(&first) = visible.first()
+            && self.strip_page.get() != first
+        {
+            self.strip_page.set(first);
+            self.remember_here();
+        }
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(ChapterBody::Images(pages)) = opened.current().map(|chapter| chapter.body.clone())
+        else {
+            return;
+        };
+        let Some(path) = opened.book.source.path().cloned() else {
+            return;
+        };
+        let wanted: Vec<(usize, String)> = visible
+            .into_iter()
+            .filter_map(|index| pages.get(index).map(|page| (index, page.entry.clone())))
+            .collect();
+        self.load_strip_pages(path, wanted);
+    }
+
+    /// The strip's decoded pages.
+    pub fn strip_pages(&self) -> std::cell::Ref<'_, BTreeMap<usize, Page>> {
+        self.strip_pages.borrow()
+    }
+
+    /// Whether the strip still has to scroll to the reader's page.
+    pub fn strip_needs_jump(&self) -> bool {
+        !self.strip_jumped.get()
+    }
+
+    /// Records that the strip scrolled to the reader's page.
+    pub fn strip_jumped(&self) {
+        self.strip_jumped.set(true);
+    }
+
+    /// The strip's scroll position for the page the reader is on.
+    pub fn strip_position(&self, width: f32) -> f32 {
+        let Some(sizes) = self.strip_sizes.get_untracked() else {
+            return 0.0;
+        };
+        let layout = crate::comic::strip_layout(sizes.as_slice(), width, crate::comic::STRIP_GAP);
+        let page = self
+            .comic
+            .get_untracked()
+            .page
+            .min(layout.tops.len().saturating_sub(1));
+        layout.tops.get(page).copied().unwrap_or(0.0)
+    }
+
+    /// Reads the page sizes the strip needs, once per chapter.
+    fn prepare_strip(&self, path: PathBuf, pages: &[ImagePage]) {
+        if self.strip_sizes.get_untracked().is_some() {
+            return;
+        }
+        let entries: Vec<String> = pages.iter().map(|page| page.entry.clone()).collect();
+        let sizes = self.strip_sizes;
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                match blocking(move || sukima_formats::page_sizes(&path, &entries)).await {
+                    Ok(Ok(list)) => sizes.set(Some(Sizes::new(list))),
+                    Ok(Err(error)) => {
+                        log::warn!("comic: {error}");
+                        state.notice.set(Some(format!("{error}").into()));
+                    }
+                    Err(error) => log::warn!("comic: {error}"),
+                }
+            });
+        });
+    }
+
+    /// Decodes the strip's visible pages that are not here yet.
+    fn load_strip_pages(&self, path: PathBuf, wanted: Vec<(usize, String)>) {
+        let mut missing = Vec::new();
+        {
+            let mut cache = self.comic_cache.borrow_mut();
+            for (index, entry) in wanted {
+                if let Some(page) = cache.get(&entry) {
+                    self.keep_strip_page(page);
+                } else if !self.comic_inflight.borrow().contains(&entry) {
+                    missing.push((index, entry));
+                }
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        let cache = self.comic_cache.clone();
+        let inflight = self.comic_inflight.clone();
+        let pages = self.strip_pages.clone();
+        let current = self.strip_page.clone();
+        let epoch = self.comic_epoch;
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                for (index, entry) in missing {
+                    if !inflight.borrow_mut().insert(entry.clone()) {
+                        continue;
+                    }
+                    let path = path.clone();
+                    let name = entry.clone();
+                    let decoded = blocking(move || sukima_formats::page_image(&path, &name)).await;
+                    inflight.borrow_mut().remove(&entry);
+                    match decoded {
+                        Ok(Ok(decoded)) => {
+                            let page = Page {
+                                index,
+                                entry,
+                                width: decoded.width,
+                                height: decoded.height,
+                                pixels: Arc::from(decoded.pixels),
+                            };
+                            cache.borrow_mut().insert(page.clone());
+                            let mut map = pages.borrow_mut();
+                            map.insert(index, page);
+                            prune_strip(&mut map, current.get());
+                            epoch.update(|count| *count += 1);
+                        }
+                        Ok(Err(error)) => {
+                            log::warn!("comic: {error}");
+                            state.notice.set(Some(format!("{error}").into()));
+                        }
+                        Err(error) => log::warn!("comic: {error}"),
+                    }
+                }
+            });
+        });
+    }
+
+    /// Shows a decoded strip page without decoding it again.
+    fn keep_strip_page(&self, page: Page) {
+        let mut map = self.strip_pages.borrow_mut();
+        if map.get(&page.index).is_none() {
+            map.insert(page.index, page);
+            drop(map);
+            self.comic_epoch.update(|count| *count += 1);
+        }
+    }
+
+    /// Decodes `wanted` (page indices and entries) and shows them when the
+    /// page comes; `apply` is false for a prefetch.
+    fn load_comic_pages(
+        &self,
+        path: PathBuf,
+        wanted: Vec<(usize, String)>,
+        total: usize,
+        token: u64,
+        apply: bool,
+    ) {
+        let mut ready = Vec::new();
+        let mut missing = Vec::new();
+        {
+            let mut cache = self.comic_cache.borrow_mut();
+            for (index, entry) in wanted {
+                match cache.get(&entry) {
+                    Some(page) => ready.push(page),
+                    None => missing.push((index, entry)),
+                }
+            }
+        }
+        if missing.is_empty() {
+            if apply {
+                ready.sort_by_key(|page| page.index);
+                self.comic_view.set(Some(ComicPages::new(ready, total)));
+            }
+            return;
+        }
+        if apply {
+            self.comic_view.set(None);
+        }
+
+        let cache = self.comic_cache.clone();
+        let inflight = self.comic_inflight.clone();
+        let view = self.comic_view;
+        let tokens = self.comic_token.clone();
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                for (index, entry) in missing {
+                    if !inflight.borrow_mut().insert(entry.clone()) {
+                        continue;
+                    }
+                    let path = path.clone();
+                    let name = entry.clone();
+                    let decoded = blocking(move || sukima_formats::page_image(&path, &name)).await;
+                    inflight.borrow_mut().remove(&entry);
+                    match decoded {
+                        Ok(Ok(decoded)) => {
+                            let page = Page {
+                                index,
+                                entry,
+                                width: decoded.width,
+                                height: decoded.height,
+                                pixels: Arc::from(decoded.pixels),
+                            };
+                            cache.borrow_mut().insert(page.clone());
+                            ready.push(page);
+                        }
+                        Ok(Err(error)) => {
+                            log::warn!("comic: {error}");
+                            state.notice.set(Some(format!("{error}").into()));
+                        }
+                        Err(error) => log::warn!("comic: {error}"),
+                    }
+                }
+                if apply && token == tokens.get() {
+                    ready.sort_by_key(|page| page.index);
+                    view.set(Some(ComicPages::new(ready, total)));
+                }
+            });
+        });
+    }
+
+    /// Drops the comic's decoded view and layout, for another chapter or
+    /// another mode.
+    fn clear_comic(&self) {
+        self.comic_view.set(None);
+        self.strip_sizes.set(None);
+        self.strip_pages.borrow_mut().clear();
+        self.strip_page.set(0);
+        self.strip_jumped.set(false);
+        self.comic_inflight.borrow_mut().clear();
+        self.next_comic_token();
+        self.comic_epoch.update(|count| *count += 1);
+    }
+
+    /// The next comic view's token: pages decoded for an older one are
+    /// dropped when they arrive.
+    fn next_comic_token(&self) -> u64 {
+        let token = self.comic_token.get() + 1;
+        self.comic_token.set(token);
+        token
     }
 
     /// Records where the reader is in the open book and saves the shelf.
@@ -418,7 +978,16 @@ impl AppState {
         };
         let chapter = opened.chapter;
         let position = match opened.current().map(|chapter| &chapter.body) {
-            Some(ChapterBody::Images(_)) => Position::Page { index: 0 },
+            Some(ChapterBody::Images(_)) => {
+                let comic = self.comic.get_untracked();
+                Position::Page {
+                    index: if comic.mode == ComicMode::Strip {
+                        self.strip_page.get()
+                    } else {
+                        comic.page
+                    },
+                }
+            }
             _ => Position::Text {
                 utf16_offset: self.pagination.get_untracked().start() as usize,
             },
@@ -468,6 +1037,34 @@ impl AppState {
             log::warn!("library: {error}");
         }
     }
+}
+
+/// How many decoded strip pages are kept, and how many bytes.
+const STRIP_KEEP: usize = 12;
+const STRIP_BYTES: usize = 96 * 1024 * 1024;
+
+/// Drops the strip pages furthest from the reader until the rest fit the
+/// budget: a long strip would otherwise hold a chapter of pixels.
+fn prune_strip(map: &mut BTreeMap<usize, Page>, at: usize) {
+    loop {
+        let bytes: usize = map.values().map(|page| page.pixels.len()).sum();
+        if map.len() <= 1 || (map.len() <= STRIP_KEEP && bytes <= STRIP_BYTES) {
+            break;
+        }
+        let Some(far) = map.keys().max_by_key(|index| index.abs_diff(at)).copied() else {
+            break;
+        };
+        map.remove(&far);
+    }
+}
+
+/// The (index, entry) pairs a comic view shows.
+fn comic_pages(comic: &Comic, pages: &[ImagePage], total: usize) -> Vec<(usize, String)> {
+    comic
+        .visible(total)
+        .into_iter()
+        .filter_map(|index| pages.get(index).map(|page| (index, page.entry.clone())))
+        .collect()
 }
 
 /// Whether `book` is what the search field asks for: a title or an author

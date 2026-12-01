@@ -31,7 +31,7 @@ Next:
   pointer, with NSH transforms and a shader light that follows the pointer.
 - Search and sort; a continue-reading row, with the reader's progress in it.
 
-## M3 — Comics
+## M3 — Comics (done)
 
 - CBZ pages decoded off the main thread, cached, the next spread prefetched.
 - Single page, spread and vertical-strip modes; zoom and pan.

@@ -108,6 +108,27 @@ re-laid out when the list opens or closes, and the list is built when it shows. 
 view carries an `ElementRef`; when the panel first lays out, it scrolls to
 `chapter * rowHeight`, which is exact because rows have a fixed height.
 
+## Reading a comic
+
+A CBZ chapter is a list of archive entries, and a page is decoded when it is shown.
+`sukima-formats::page_image` reads the entry and decodes it to straight RGBA;
+`src/state.rs` runs that on a worker thread, keeps the last eight pages in an LRU
+(`src/comic.rs::PageCache`) and asks for the next view's pages at the same time, so a
+turn rarely waits. A page that arrives after the reader moved on is dropped by the
+view's token.
+
+The stage (`src/screens/comic.rs`) fits one page or two into the measured window;
+`zoom` scales that fitted size and the pan is clamped so no gap opens at an edge.
+`Comic::step` moves by one page, or by two in a spread, and the chapter turns at its
+ends. A spread reads left to right or right to left (`Direction`): the same pair, laid
+out the other way.
+
+The strip mode lays every page of the chapter out at the window's width, using sizes
+read from the archive without decoding (`page_sizes`), and decodes only the pages the
+scroll shows. Its position is the page at the top of the window, saved with the same
+`Position::Page` as the other modes; only twelve decoded pages are kept around it, so
+a long chapter does not fill memory.
+
 ## Deliberate choices
 
 **No TypeScript entry.** The app is Rust from end to end (`nsh.json`'s `"rust"` and
@@ -123,8 +144,9 @@ typography: measure, line height, justification and spacing come from Sukima's t
 from the file. This is what makes books from different sources look like one library.
 
 **Comic pages are decoded on demand.** CBZ gives entry names; the reader asks
-`sukima-formats::page_bytes` for the page it shows and hands the pixels to NSH
-(`ImageSrc::rgba`). Caching and prefetching the next spread come with the comic reader.
+`sukima-formats::page_image` for the pages it shows and hands the pixels to NSH
+(`ImageSrc::rgba`). The pages are decoded away from the engine thread, the last few are
+kept, and the next view is decoded behind the current one.
 
 ## Open questions
 
@@ -132,8 +154,6 @@ from the file. This is what makes books from different sources look like one lib
   `text-indent` from the text engine; it was merged into NSH in December 2026 (see
   `docs/nsh-support.md`) and the reader adopts it with the release that carries it. Until
   then the reader sets paragraphs flush left.
-- **Covers.** EPUB and CBZ carry cover bytes; they need a cache directory and a file
-  name derived from the book id.
 
 ## Testing
 
