@@ -1,0 +1,69 @@
+# Sukima
+
+A quiet reader for novels and comics: the books on your disk, and the serials you
+follow online.
+
+*Sukima* is the space between things — between two books on a shelf, between
+two panels, between the pages of a day. Light comes through it.
+
+## Status
+
+Early. The skeleton is in place: the shelf, the importers and the reader's shell.
+Pagination, the comic reader and the Wenku8 source come next.
+
+What works today:
+
+- `nsh run` opens the shelf.
+- **Import** reads TXT (UTF-8, UTF-16, GB18030), EPUB 2/3 and CBZ from the system's
+  file dialog, in the background.
+- The library is saved as JSON under the app's data directory, and a book that is
+  imported again replaces its entry instead of duplicating it.
+- The reader shows a chapter with a book's measure, line height and justification,
+  and remembers the chapter you stopped at.
+
+Not there yet: page-by-page pagination, covers on the shelf, comic pages, the
+Wenku8 source, vertical text and ruby.
+
+## Requirements
+
+- [NSH](https://nsh.dev) 0.7 (`nsh` on `PATH`)
+- Rust 1.97 or newer
+
+```sh
+nsh run          # the app on this machine's desktop
+nsh test         # the root component, headless
+cargo test --workspace
+```
+
+`cargo run` also works on macOS, Windows and Linux; it builds the same root against
+the platform crate directly.
+
+## Layout
+
+```text
+.
+├── src/                  the app (NSH root component, screens, widgets)
+│   ├── lib.rs            `App`, mounted by nsh and by main.rs
+│   ├── state.rs          the shelf and the open book, as signals
+│   ├── theme.rs          the palette
+│   ├── screens/          library, reader
+│   └── widgets/          book card, buttons
+├── crates/
+│   ├── sukima-core/      the domain: Book, Library, progress
+│   ├── sukima-formats/   TXT, EPUB and CBZ importers
+│   ├── sukima-store/     the library on disk
+│   └── sukima-wenku8/    Wenku8 URLs and page parsers
+├── docs/                 architecture, roadmap, what Sukima asks of NSH
+├── nsh.json              the NSH app: name, id, window, file types
+└── theme.json            design tokens
+```
+
+The crates under `crates/` do not depend on NSH; the reader's UI is the only layer
+that knows about windows and text layout. See [docs/architecture.md](docs/architecture.md).
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+Sukima links [NSH](https://github.com/longbridge/nsh), which is Apache-2.0 and
+compatible with the GPLv3.

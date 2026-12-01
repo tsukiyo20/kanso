@@ -1,0 +1,9 @@
+# NSH writes its runners, type declarations and packages here.
+.nsh/
+# Cargo.
+/target/
+# Editor and OS noise.
+.DS_Store
+.idea/
+.vscode/
+*.swp

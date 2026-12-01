@@ -1,0 +1,27 @@
+{
+  "name": "Sukima",
+  "id": "dev.sukima.reader",
+  "version": "0.1.0",
+  "build": 1,
+  "nsh": ">=0.7, <0.8",
+  "rust": ".",
+  "root": "App",
+  "theme": "theme.json",
+  "appearance": "system",
+  "window": {
+    "title": "Sukima",
+    "defaultSize": { "width": 1120, "height": 760 },
+    "minSize": { "width": 760, "height": 560 }
+  },
+  "fileTypes": [
+    {
+      "name": "Books",
+      "extensions": ["txt", "epub", "cbz"],
+      "mimeTypes": [
+        "text/plain",
+        "application/epub+zip",
+        "application/vnd.comicbook+zip"
+      ]
+    }
+  ]
+}

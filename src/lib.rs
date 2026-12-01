@@ -1,0 +1,47 @@
+//! Sukima: a quiet reader for novels and comics, written in Rust with NSH.
+//!
+//! The app is its Rust crate: there is no TypeScript entry and no JavaScript
+//! runtime. [`App`] is the root component, mounted by `nsh run` and
+//! `nsh package` on every platform, and by `src/main.rs` for `cargo run`.
+
+mod screens;
+mod state;
+mod theme;
+mod widgets;
+
+use nsh_core::element::desktop::window as app_window;
+use nsh_core::prelude::*;
+
+/// The crate's UI set: what a TSX entry may import from `sukima/native`.
+#[native_module("sukima/native")]
+fn native(registry: &mut Registry) {
+    registry.register::<App>();
+}
+
+/// The application's root component: the first window's content on the
+/// desktops, the app's screen off them.
+#[component]
+pub fn App() -> impl IntoElement {
+    let app = state::AppState::new();
+    let screen = app.screen;
+    let library = app.clone();
+    let reader = app;
+    let content = move || {
+        let library_state = library.clone();
+        let reader_state = reader.clone();
+        view()
+            .flex_1()
+            .flex_col()
+            .bg(move || theme::palette().paper)
+            .text_color(move || theme::palette().ink)
+            .child(when(
+                move || screen.get() == state::Screen::Library,
+                move || screens::library::library(library_state.clone()),
+            ))
+            .child(when(
+                move || screen.get() == state::Screen::Reader,
+                move || screens::reader::reader(reader_state.clone()),
+            ))
+    };
+    app_window().id("main").content(content)
+}

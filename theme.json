@@ -1,0 +1,49 @@
+{
+  "name": "Sukima",
+  "cssVars": {
+    "theme": {
+      "radius": "8px",
+      "font-sans": "system-ui"
+    },
+    "light": {
+      "background": "#f7f2e7",
+      "foreground": "#211e1a",
+      "card": "#fffdf8",
+      "card-foreground": "#211e1a",
+      "popover": "#fffdf8",
+      "popover-foreground": "#211e1a",
+      "primary": "#b04a33",
+      "primary-foreground": "#fff8ef",
+      "secondary": "#efe7d8",
+      "secondary-foreground": "#211e1a",
+      "muted": "#efe7d8",
+      "muted-foreground": "#6e6559",
+      "accent": "#efe7d8",
+      "accent-foreground": "#211e1a",
+      "destructive": "#a33b2c",
+      "border": "#e0d6c4",
+      "input": "#e0d6c4",
+      "ring": "#b04a33"
+    },
+    "dark": {
+      "background": "#12110f",
+      "foreground": "#ede7da",
+      "card": "#1b1917",
+      "card-foreground": "#ede7da",
+      "popover": "#1b1917",
+      "popover-foreground": "#ede7da",
+      "primary": "#e2795e",
+      "primary-foreground": "#1b0e09",
+      "secondary": "#262220",
+      "secondary-foreground": "#ede7da",
+      "muted": "#262220",
+      "muted-foreground": "#9a917f",
+      "accent": "#262220",
+      "accent-foreground": "#ede7da",
+      "destructive": "#e2795e",
+      "border": "#2c2823",
+      "input": "#2c2823",
+      "ring": "#e2795e"
+    }
+  }
+}

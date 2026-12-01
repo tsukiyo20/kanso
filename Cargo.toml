@@ -1,0 +1,68 @@
+[package]
+name = "sukima"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "A quiet reader for novels and comics, built with NSH"
+publish = false
+
+[workspace]
+resolver = "3"
+members = [
+  "crates/sukima-core",
+  "crates/sukima-formats",
+  "crates/sukima-store",
+  "crates/sukima-wenku8",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "GPL-3.0-or-later"
+authors = ["Sukima contributors"]
+repository = "https://github.com/20Tsuki/sukima"
+
+[workspace.dependencies]
+# Local crates.
+sukima-core = { path = "crates/sukima-core" }
+sukima-formats = { path = "crates/sukima-formats" }
+sukima-store = { path = "crates/sukima-store" }
+sukima-wenku8 = { path = "crates/sukima-wenku8" }
+# Third party.
+encoding_rs = "0.8.44"
+log = "0.4"
+quick-xml = "0.42"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+nsh-base = "0.7.2"
+nsh-core = "0.7.2"
+env_logger = "0.11"
+log = { workspace = true }
+sukima-core = { workspace = true }
+sukima-formats = { workspace = true }
+sukima-store = { workspace = true }
+sukima-wenku8 = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "0.7.2", default-features = false, features = ["net", "shader", "svg", "sound"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "0.7.2", default-features = false, features = ["shader", "svg"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nsh-platform-windows = { version = "0.7.2", default-features = false, features = ["net", "shader", "svg"] }

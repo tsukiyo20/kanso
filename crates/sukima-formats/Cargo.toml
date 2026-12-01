@@ -1,0 +1,23 @@
+[package]
+name = "sukima-formats"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Importers for the book formats Sukima reads"
+publish = false
+
+[dependencies]
+encoding_rs = { workspace = true }
+log = { workspace = true }
+quick-xml = { workspace = true }
+sukima-core = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
