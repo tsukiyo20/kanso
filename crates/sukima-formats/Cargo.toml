@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 encoding_rs = { workspace = true }
+image = { workspace = true }
 log = { workspace = true }
 quick-xml = { workspace = true }
 sukima-core = { workspace = true }

@@ -177,6 +177,68 @@ pub fn page_bytes(book_path: &Path, entry: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// A comic page decoded to pixels the reader can show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedPage {
+    /// The image's width in pixels.
+    pub width: u32,
+    /// The image's height in pixels.
+    pub height: u32,
+    /// Straight (not premultiplied) 8-bit RGBA, rows top to bottom.
+    pub pixels: Vec<u8>,
+}
+
+/// Reads and decodes the page [`ImagePage::entry`] names.
+///
+/// Decoding is slow, so the reader does it off the engine thread; the result
+/// is what `ImageSrc::rgba` shows.
+pub fn page_image(path: &Path, entry: &str) -> Result<DecodedPage> {
+    let bytes = page_bytes(path, entry)?;
+    let image = image::load_from_memory(&bytes)
+        .map_err(|error| Error::Corrupt(format!("{entry}: {error}")))?;
+    let rgba = image.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Ok(DecodedPage {
+        width,
+        height,
+        pixels: rgba.into_raw(),
+    })
+}
+
+/// The size of the page [`ImagePage::entry`] names, in pixels, without
+/// decoding its pixels.
+pub fn page_size(path: &Path, entry: &str) -> Result<(u32, u32)> {
+    let bytes = page_bytes(path, entry)?;
+    dimensions(&bytes, entry)
+}
+
+/// The sizes of `entries` in pixels, reading the archive once.
+pub fn page_sizes(path: &Path, entries: &[String]) -> Result<Vec<(u32, u32)>> {
+    let file = File::open(path)?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|error| Error::Corrupt(format!("{}: {error}", path.display())))?;
+    let mut sizes = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let mut page = archive
+            .by_name(entry)
+            .map_err(|_| Error::Corrupt(format!("{} has no entry {entry}", path.display())))?;
+        let mut bytes = Vec::with_capacity(usize::try_from(page.size()).unwrap_or(0));
+        page.read_to_end(&mut bytes)?;
+        sizes.push(dimensions(&bytes, entry)?);
+    }
+    Ok(sizes)
+}
+
+/// `bytes`' image size, without decoding its pixels.
+fn dimensions(bytes: &[u8], entry: &str) -> Result<(u32, u32)> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| Error::Corrupt(format!("{entry}: {error}")))?;
+    reader
+        .into_dimensions()
+        .map_err(|error| Error::Corrupt(format!("{entry}: {error}")))
+}
+
 /// The media type an image file's extension promises.
 pub(crate) fn image_media_type(name: &str) -> &'static str {
     match name
@@ -207,4 +269,61 @@ pub(crate) fn is_image_entry(name: &str) -> bool {
     [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp"]
         .iter()
         .any(|extension| name.ends_with(extension))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+
+    /// A CBZ with two PNGs: 3×2 red, then 2×3 blue.
+    fn comic() -> (tempfile::TempDir, std::path::PathBuf) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("comic.cbz");
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, size, color) in [
+            ("1.png", (3u32, 2u32), [255, 0, 0, 255]),
+            ("2.png", (2, 3), [0, 0, 255, 255]),
+        ] {
+            let image = image::RgbaImage::from_pixel(size.0, size.1, image::Rgba(color));
+            let mut png = Vec::new();
+            image
+                .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            archive.start_file(name, options).unwrap();
+            archive.write_all(&png).unwrap();
+        }
+        archive.finish().unwrap();
+        (directory, path)
+    }
+
+    #[test]
+    fn a_page_decodes_to_rgba() {
+        let (_directory, path) = comic();
+        let page = page_image(&path, "1.png").unwrap();
+        assert_eq!((page.width, page.height), (3, 2));
+        assert_eq!(page.pixels.len(), 3 * 2 * 4);
+        assert_eq!(&page.pixels[0..4], &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_pages_size_is_read_without_its_pixels() {
+        let (_directory, path) = comic();
+        assert_eq!(page_size(&path, "2.png").unwrap(), (2, 3));
+        assert_eq!(
+            page_sizes(&path, &["1.png".to_owned(), "2.png".to_owned()]).unwrap(),
+            vec![(3, 2), (2, 3)]
+        );
+    }
+
+    #[test]
+    fn a_missing_page_is_an_error() {
+        let (_directory, path) = comic();
+        assert!(matches!(page_image(&path, "3.png"), Err(Error::Corrupt(_))));
+        assert!(matches!(
+            page_sizes(&path, &["3.png".to_owned()]),
+            Err(Error::Corrupt(_))
+        ));
+    }
 }

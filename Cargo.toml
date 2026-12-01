@@ -34,6 +34,7 @@ sukima-store = { path = "crates/sukima-store" }
 sukima-wenku8 = { path = "crates/sukima-wenku8" }
 # Third party.
 encoding_rs = "0.8.44"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 log = "0.4"
 quick-xml = "0.42"
 serde = { version = "1", features = ["derive"] }

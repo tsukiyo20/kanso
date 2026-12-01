@@ -3442,6 +3442,7 @@ name = "sukima-formats"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "image",
  "log",
  "quick-xml",
  "sukima-core",
