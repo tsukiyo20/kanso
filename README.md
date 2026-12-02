@@ -17,8 +17,8 @@ What works today:
 - `nsh run` opens the shelf.
 - **Import** reads TXT (UTF-8, UTF-16, GB18030), EPUB 2/3 and CBZ from the system's
   file dialog, in the background.
-- The library is saved as JSON under the app's data directory, and a book that is
-  imported again replaces its entry instead of duplicating it.
+- The library is a SQLite database under the app's data directory, and a book that
+  is imported again replaces its entry instead of duplicating it.
 - The reader sets a chapter as pages: `←`/`→`, space or a trackpad flick turn pages,
   `⌘←`/`⌘→` turn chapters, and the page you stopped on is remembered through reopens
   and resizes.

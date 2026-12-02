@@ -5,7 +5,7 @@ Milestones are ordered by what a reader needs next, not by what is most impressi
 ## M0 — Skeleton (done)
 
 - A Rust workspace and an NSH app mounted from `nsh.json`; GPL-3.0.
-- TXT, EPUB and CBZ import on a background thread; a JSON library; the reader's shell.
+- TXT, EPUB and CBZ import on a background thread; a saved library; the reader's shell.
 
 ## M1 — Reading a novel
 

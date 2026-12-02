@@ -11,7 +11,7 @@ that can be tested without a window.
 ├──────────────────────────────────────────────────────────┤
 │ crates/sukima-formats    TXT · EPUB · CBZ → chapters     │
 │ crates/sukima-wenku8     Wenku8 pages → chapters         │
-│ crates/sukima-store      library.json                    │
+│ crates/sukima-store      SQLite library                  │
 ├──────────────────────────────────────────────────────────┤
 │ crates/sukima-core       Book · Library · ReadingProgress│
 └──────────────────────────────────────────────────────────┘
@@ -21,7 +21,7 @@ that can be tested without a window.
 
 `Book` is the shelf's metadata: id, title, author, language, format, where the
 content lives, and counts. Chapters are not part of it; they are read when a book is
-opened, so a library of thousands of books is still a small JSON file.
+opened, so a library of thousands of books is still a small database.
 
 `Library` holds books by id and the reader's `ReadingProgress` for each. An id is
 stable: a local book's id is derived from its canonical path, a Wenku8 book's from its
@@ -35,7 +35,7 @@ are read one at a time: a decoded volume would not fit in memory beside the libr
 1. The app calls `pick_paths` (NSH's file dialog) and gets paths.
 2. `sukima-formats::import` runs on `blocking`, off the engine thread: detect the
    format, parse it, return `ImportedBook` (metadata, chapters, optional cover bytes).
-3. The library is saved with `sukima-store` and the shelf signal is set.
+3. The book and its place are written to the SQLite store and the shelf signal is set.
 4. Opening a book re-reads the file in the background and sets `Opened` on the reader
    signal. Reading progress restores the page: the saved UTF-16 offset finds the page
    that holds it once the chapter is laid out.
@@ -137,9 +137,10 @@ a long chapter does not fill memory.
 `"root"`), so there is no JavaScript runtime in the process. NSH's Rust API is the
 whole API surface we need, and it keeps start-up and memory small.
 
-**JSON, not SQLite, for the library.** A few hundred books are a few hundred kilobytes.
-One atomically replaced file has no migration story to get wrong yet; when the library
-grows features that need queries (full-text search, tags), this is the piece to replace.
+**SQLite for the library.** Books, progress and later bookmarks and cached chapters
+are rows, not a document; adding a bookmark should not rewrite the whole library. The
+database lives beside the app's `storage.json`, uses WAL, and keeps its schema version
+in `user_version`. Covers and the imported books themselves stay on disk.
 
 **Formats are parsed, not rendered.** EPUB gives chapters, not CSS. The reader owns the
 typography: measure, line height, justification and spacing come from Sukima's theme, not
@@ -150,19 +151,12 @@ from the file. This is what makes books from different sources look like one lib
 (`ImageSrc::rgba`). The pages are decoded away from the engine thread, the last few are
 kept, and the next view is decoded behind the current one.
 
-## Open questions
-
-- **CJK typography.** Chinese prose wants a two-character first-line indent. That needs
-  `text-indent` from the text engine; it was merged into NSH in December 2026 (see
-  `docs/nsh-support.md`) and the reader adopts it with the release that carries it. Until
-  then the reader sets paragraphs flush left.
-
 ## Testing
 
-- `sukima-core`: library semantics, progress, JSON round trip.
+- `sukima-core`: library semantics and progress.
 - `sukima-formats`: decoding, heading detection, EPUB package parsing, CBZ page order,
   with fixtures built in the tests.
-- `sukima-store`: save/load, atomic replace, corrupt input.
+- `sukima-store`: books and progress round trips, schema version, covers.
 - `sukima-wenku8`: page parsers against captured HTML.
 - The app's pagination (`src/pagination.rs`): page counts, offsets, reflow and the
   chapter's ends, without a window.

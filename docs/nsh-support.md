@@ -41,7 +41,7 @@ That test is what we apply below.
 | The 2.5D shelf | `perspective`, `rotateX`/`rotateY`, `skew`, `transformOrigin`, `backfaceVisibility` |
 | Page-turn effects | `Shader` (WGSL), `Canvas` |
 | Light and dark | `appearance: "system"`, adaptive colors |
-| Persistence | `data_dir()` plus the app's own file (JSON, here) |
+| Persistence | `data_dir()` plus the app's own SQLite file |
 | Packaging | `nsh package` for macOS, Windows and Linux |
 
 Sukima's first three milestones need no change to NSH beyond the indent below, which

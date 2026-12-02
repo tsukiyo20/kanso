@@ -17,7 +17,7 @@ use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 use sukima_core::{Book, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms};
 use sukima_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook};
-use sukima_store::{CoverCache, LibraryFile};
+use sukima_store::{CoverCache, Store};
 
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
@@ -112,7 +112,7 @@ pub struct AppState {
     /// A drag that pans a zoomed page: where it started and the pan then.
     comic_drag: Rc<Cell<Option<Drag>>>,
     /// Where the library is saved, when there is a data directory.
-    store: Option<LibraryFile>,
+    store: Option<Arc<Store>>,
     /// Where book covers are kept, beside the library.
     covers: Option<CoverCache>,
 }
@@ -121,13 +121,19 @@ impl AppState {
     /// The state, with the library loaded from the data directory.
     pub fn new() -> Self {
         let directory = data_dir();
-        let store = directory
-            .as_ref()
-            .map(|directory| LibraryFile::new(directory.join("library.json")));
+        let store = directory.as_ref().and_then(|directory| {
+            match Store::open(directory.join("sukima.db")) {
+                Ok(store) => Some(Arc::new(store)),
+                Err(error) => {
+                    log::warn!("library: {error}");
+                    None
+                }
+            }
+        });
         let covers = directory.map(|directory| CoverCache::new(directory.join("covers")));
         let library = store
             .as_ref()
-            .and_then(|file| match file.load() {
+            .and_then(|store| match store.load() {
                 Ok(library) => Some(library),
                 Err(error) => {
                     log::warn!("library: {error}");
@@ -212,6 +218,9 @@ impl AppState {
         let mut library = self.library.get_untracked();
         library.touch(&id, now_ms());
         self.library.set(library);
+        if let Some(book) = self.library.get_untracked().get(&id).cloned() {
+            self.save_book(&book);
+        }
 
         // The chapter is laid out after the file is read; until then the
         // pagination only remembers where to open.
@@ -225,7 +234,6 @@ impl AppState {
         self.clear_comic();
         self.opened.set(None);
         self.screen.set(Screen::Reader);
-        self.save();
 
         let BookSource::Local { path } = book.source.clone() else {
             self.notice
@@ -256,7 +264,9 @@ impl AppState {
                             let mut library = state.library.get_untracked();
                             library.set_cover(&id, Some(path));
                             state.library.set(library);
-                            state.save();
+                            if let Some(book) = state.library.get_untracked().get(&id).cloned() {
+                                state.save_book(&book);
+                            }
                         }
                         state.opened.set(Some(Opened::new(imported, chapter)));
                         if state.current_is_comic() {
@@ -306,10 +316,11 @@ impl AppState {
                             if let Some(cover) = imported.cover.as_ref() {
                                 imported.book.cover = state.store_cover(&imported.book.id, cover);
                             }
+                            let book = imported.book.clone();
                             let mut library = state.library.get_untracked();
                             library.upsert(imported.book);
                             state.library.set(library);
-                            state.save();
+                            state.save_book(&book);
                         }
                         Ok(Err(error)) => {
                             state.notice.set(Some(format!("{label}: {error}").into()))
@@ -1002,17 +1013,15 @@ impl AppState {
         {
             return;
         }
+        let progress = ReadingProgress {
+            chapter,
+            position,
+            updated_at: now_ms(),
+        };
         let mut library = self.library.get_untracked();
-        if library.set_progress(
-            &opened.book.id,
-            ReadingProgress {
-                chapter,
-                position,
-                updated_at: now_ms(),
-            },
-        ) {
+        if library.set_progress(&opened.book.id, progress) {
             self.library.set(library);
-            self.save();
+            self.save_progress(&opened.book.id, progress);
         }
     }
 
@@ -1028,12 +1037,22 @@ impl AppState {
         }
     }
 
-    /// Saves the shelf, when there is somewhere to save it.
-    fn save(&self) {
+    /// Saves a book's metadata, when there is a database.
+    fn save_book(&self, book: &Book) {
         let Some(store) = &self.store else {
             return;
         };
-        if let Err(error) = store.save(&self.library.get_untracked()) {
+        if let Err(error) = store.upsert_book(book) {
+            log::warn!("library: {error}");
+        }
+    }
+
+    /// Saves the reader's place in a book, when there is a database.
+    fn save_progress(&self, id: &BookId, progress: ReadingProgress) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        if let Err(error) = store.set_progress(id, progress) {
             log::warn!("library: {error}");
         }
     }

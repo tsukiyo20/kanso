@@ -1,84 +1,262 @@
-//! The library on disk: one JSON file, written whole.
+//! The library on disk: a SQLite database.
 //!
-//! A library is small (a few hundred bytes per book), so it is saved as one
-//! document rather than in a database. Writes go to a temporary file next to
-//! the library and replace it in one rename, so a crash mid-save leaves the
-//! previous library rather than a truncated one.
+//! The library is structured data — books, where the reader stopped, and
+//! later bookmarks and cached chapters — so it is kept in one SQLite file
+//! beside the app's `storage.json`, not rewritten whole as JSON. Writes go
+//! through [`Store`] one book or one place at a time; covers and imported
+//! book files stay on disk.
+//!
+//! Connections are serialized behind a mutex. The app writes a few rows per
+//! action, and SQLite's WAL mode lets reads proceed while a chapter is cached.
 
 mod covers;
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-use sukima_core::{Error, Library, Result};
+use rusqlite::{Connection, params};
+use sukima_core::{
+    Book, BookFormat, BookId, BookSource, Error, Library, Position, ReadingProgress, Result,
+};
 
 pub use covers::CoverCache;
 
-/// The format version of the file, so a later version can migrate it.
-const VERSION: u32 = 1;
+/// The schema version, kept in SQLite's `user_version`.
+const SCHEMA_VERSION: i64 = 1;
 
-/// What the file holds.
-#[derive(Debug, Serialize, Deserialize)]
-struct Document {
-    version: u32,
-    library: Library,
+/// The tables. Everything is created idempotently; a later version adds its
+/// migrations beside this one.
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS books (
+    id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT,
+    language TEXT,
+    format TEXT NOT NULL,
+    source TEXT NOT NULL,
+    cover TEXT,
+    chapter_count INTEGER NOT NULL DEFAULT 0,
+    character_count INTEGER NOT NULL DEFAULT 0,
+    added_at INTEGER NOT NULL,
+    last_opened_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS progress (
+    book_id TEXT PRIMARY KEY NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter INTEGER NOT NULL,
+    position TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS books_last_opened ON books(last_opened_at DESC);
+CREATE INDEX IF NOT EXISTS progress_updated ON progress(updated_at DESC);
+"#;
+
+/// The library database at a path.
+pub struct Store {
+    connection: Mutex<Connection>,
 }
 
-/// A library file at a path.
-#[derive(Debug, Clone)]
-pub struct LibraryFile {
-    path: PathBuf,
-}
-
-impl LibraryFile {
-    /// A library at `path`. The file need not exist yet.
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
-    }
-
-    /// Where the library is stored.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Reads the library, or an empty one when the file does not exist yet.
-    pub fn load(&self) -> Result<Library> {
-        let bytes = match std::fs::read(&self.path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Library::new());
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let document: Document = serde_json::from_slice(&bytes)
-            .map_err(|error| Error::Corrupt(format!("{}: {error}", self.path.display())))?;
-        if document.version > VERSION {
-            log::warn!(
-                "library: {} was written by a newer Sukima (format {}); reading it anyway",
-                self.path.display(),
-                document.version
-            );
-        }
-        Ok(document.library)
-    }
-
-    /// Writes `library` in place of the file.
-    pub fn save(&self, library: &Library) -> Result<()> {
-        let document = Document {
-            version: VERSION,
-            library: library.clone(),
-        };
-        let json = serde_json::to_vec_pretty(&document)
-            .map_err(|error| Error::Corrupt(format!("the library cannot be written: {error}")))?;
-
-        if let Some(parent) = self.path.parent() {
+impl Store {
+    /// Opens (or creates) the database at `path`.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let temporary = self.path.with_extension("json.tmp");
-        std::fs::write(&temporary, json)?;
-        std::fs::rename(&temporary, &self.path)?;
+        Self::from_connection(Connection::open(path).map_err(database)?)
+    }
+
+    /// A database in memory, for tests.
+    pub fn open_in_memory() -> Result<Self> {
+        Self::from_connection(Connection::open_in_memory().map_err(database)?)
+    }
+
+    fn from_connection(connection: Connection) -> Result<Self> {
+        connection
+            .busy_timeout(Duration::from_secs(5))
+            .map_err(database)?;
+        connection
+            .execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;")
+            .map_err(database)?;
+        // WAL is persistent; an in-memory database answers "memory".
+        let _: String = connection
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .map_err(database)?;
+
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(database)?;
+        if version > SCHEMA_VERSION {
+            return Err(Error::Corrupt(format!(
+                "library database version {version} is newer than this Sukima ({SCHEMA_VERSION})"
+            )));
+        }
+        connection.execute_batch(SCHEMA).map_err(database)?;
+        if version < SCHEMA_VERSION {
+            connection
+                .pragma_update(None, "user_version", SCHEMA_VERSION)
+                .map_err(database)?;
+        }
+
+        Ok(Self {
+            connection: Mutex::new(connection),
+        })
+    }
+
+    /// Reads every book and the reader's place in it.
+    pub fn load(&self) -> Result<Library> {
+        let connection = self.connection()?;
+        let mut library = Library::new();
+        {
+            let mut statement = connection
+                .prepare(
+                    "SELECT id, title, author, language, format, source, cover,
+                            chapter_count, character_count, added_at, last_opened_at
+                     FROM books",
+                )
+                .map_err(database)?;
+            let mut rows = statement.query([]).map_err(database)?;
+            while let Some(row) = rows.next().map_err(database)? {
+                library.upsert(read_book(row)?);
+            }
+        }
+        {
+            let mut statement = connection
+                .prepare("SELECT book_id, chapter, position, updated_at FROM progress")
+                .map_err(database)?;
+            let mut rows = statement.query([]).map_err(database)?;
+            while let Some(row) = rows.next().map_err(database)? {
+                let id = BookId::from(row.get::<_, String>(0).map_err(database)?);
+                let chapter = row.get::<_, i64>(1).map_err(database)?;
+                let position = row.get::<_, String>(2).map_err(database)?;
+                let updated_at = row.get::<_, i64>(3).map_err(database)?;
+                let position: Position = serde_json::from_str(&position).map_err(json)?;
+                library.set_progress(
+                    &id,
+                    ReadingProgress {
+                        chapter: usize::try_from(chapter).unwrap_or(0),
+                        position,
+                        updated_at,
+                    },
+                );
+            }
+        }
+        Ok(library)
+    }
+
+    /// Adds `book`, or replaces the book with its id. The reader's progress
+    /// is kept, as an import of the same book should not lose it.
+    pub fn upsert_book(&self, book: &Book) -> Result<()> {
+        let connection = self.connection()?;
+        let format = serde_json::to_string(&book.format).map_err(json)?;
+        let source = serde_json::to_string(&book.source).map_err(json)?;
+        let cover = book.cover.as_ref().map(|path| path.to_string_lossy());
+        connection
+            .execute(
+                "INSERT INTO books (id, title, author, language, format, source, cover,
+                                    chapter_count, character_count, added_at, last_opened_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(id) DO UPDATE SET
+                     title = excluded.title,
+                     author = excluded.author,
+                     language = excluded.language,
+                     format = excluded.format,
+                     source = excluded.source,
+                     cover = excluded.cover,
+                     chapter_count = excluded.chapter_count,
+                     character_count = excluded.character_count,
+                     added_at = excluded.added_at,
+                     last_opened_at = excluded.last_opened_at",
+                params![
+                    book.id.as_str(),
+                    book.title.as_str(),
+                    book.author.as_deref(),
+                    book.language.as_deref(),
+                    format,
+                    source,
+                    cover.as_deref(),
+                    i64::try_from(book.chapter_count).unwrap_or(i64::MAX),
+                    i64::try_from(book.character_count).unwrap_or(i64::MAX),
+                    book.added_at,
+                    book.last_opened_at,
+                ],
+            )
+            .map_err(database)?;
         Ok(())
     }
+
+    /// Records where the reader is in `id`.
+    pub fn set_progress(&self, id: &BookId, progress: ReadingProgress) -> Result<()> {
+        let connection = self.connection()?;
+        let position = serde_json::to_string(&progress.position).map_err(json)?;
+        connection
+            .execute(
+                "INSERT INTO progress (book_id, chapter, position, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(book_id) DO UPDATE SET
+                     chapter = excluded.chapter,
+                     position = excluded.position,
+                     updated_at = excluded.updated_at",
+                params![
+                    id.as_str(),
+                    i64::try_from(progress.chapter).unwrap_or(i64::MAX),
+                    position,
+                    progress.updated_at,
+                ],
+            )
+            .map_err(database)?;
+        Ok(())
+    }
+
+    /// Removes a book and the reader's place in it.
+    pub fn remove_book(&self, id: &BookId) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute("DELETE FROM books WHERE id = ?1", [id.as_str()])
+            .map_err(database)?;
+        Ok(())
+    }
+
+    fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.connection
+            .lock()
+            .map_err(|_| Error::Corrupt("library database: the lock is poisoned".into()))
+    }
+}
+
+fn read_book(row: &rusqlite::Row<'_>) -> Result<Book> {
+    let id = BookId::from(row.get::<_, String>(0).map_err(database)?);
+    let title = row.get::<_, String>(1).map_err(database)?;
+    let format = row.get::<_, String>(4).map_err(database)?;
+    let format: BookFormat = serde_json::from_str(&format).map_err(json)?;
+    let source = row.get::<_, String>(5).map_err(database)?;
+    let source: BookSource = serde_json::from_str(&source).map_err(json)?;
+    let cover = row.get::<_, Option<String>>(6).map_err(database)?;
+
+    let mut book = Book::new(
+        id,
+        title,
+        format,
+        source,
+        row.get::<_, i64>(9).map_err(database)?,
+    );
+    book.author = row.get::<_, Option<String>>(2).map_err(database)?;
+    book.language = row.get::<_, Option<String>>(3).map_err(database)?;
+    book.cover = cover.map(PathBuf::from);
+    book.chapter_count = usize::try_from(row.get::<_, i64>(7).map_err(database)?).unwrap_or(0);
+    book.character_count = u64::try_from(row.get::<_, i64>(8).map_err(database)?).unwrap_or(0);
+    book.last_opened_at = row.get::<_, Option<i64>>(10).map_err(database)?;
+    Ok(book)
+}
+
+fn database(error: rusqlite::Error) -> Error {
+    Error::Corrupt(format!("library database: {error}"))
+}
+
+fn json(error: serde_json::Error) -> Error {
+    Error::Corrupt(format!("library database: {error}"))
 }
 
 #[cfg(test)]
@@ -88,59 +266,119 @@ mod tests {
 
     fn library() -> Library {
         let mut library = Library::new();
-        library.upsert(
-            Book::new(
-                "a",
-                "A Book",
-                BookFormat::Epub,
-                BookSource::Local {
-                    path: "/tmp/a.epub".into(),
-                },
-                1,
-            )
-            .with_author("Someone"),
-        );
+        let mut book = Book::new(
+            "a",
+            "A Book",
+            BookFormat::Epub,
+            BookSource::Local {
+                path: "/tmp/a.epub".into(),
+            },
+            1,
+        )
+        .with_author("Someone")
+        .with_language("zh")
+        .with_cover("/tmp/a.jpg");
+        book.chapter_count = 12;
+        book.character_count = 3456;
+        book.last_opened_at = Some(9);
+        library.upsert(book);
         library.set_progress(&"a".into(), ReadingProgress::text(2, 300, 4));
         library
     }
 
-    #[test]
-    fn missing_file_is_an_empty_library() {
+    fn store() -> (tempfile::TempDir, Store) {
         let directory = tempfile::tempdir().unwrap();
-        let file = LibraryFile::new(directory.path().join("library.json"));
-        assert!(file.load().unwrap().is_empty());
+        let store = Store::open(directory.path().join("nested/sukima.db")).unwrap();
+        (directory, store)
     }
 
     #[test]
-    fn save_and_load_round_trip() {
-        let directory = tempfile::tempdir().unwrap();
-        let file = LibraryFile::new(directory.path().join("nested/library.json"));
+    fn a_missing_database_is_an_empty_library() {
+        let (_directory, store) = store();
+        assert!(store.load().unwrap().is_empty());
+    }
+
+    #[test]
+    fn books_and_progress_round_trip() {
+        let (_directory, store) = store();
         let library = library();
-        file.save(&library).unwrap();
-        assert_eq!(file.load().unwrap(), library);
+        let book = library.get(&"a".into()).unwrap().clone();
+        store.upsert_book(&book).unwrap();
+        store
+            .set_progress(&"a".into(), *library.progress(&"a".into()).unwrap())
+            .unwrap();
+        assert_eq!(store.load().unwrap(), library);
     }
 
     #[test]
-    fn saving_leaves_no_temporary_file() {
+    fn reopening_keeps_the_library() {
         let directory = tempfile::tempdir().unwrap();
-        let file = LibraryFile::new(directory.path().join("library.json"));
-        file.save(&library()).unwrap();
-        file.save(&library()).unwrap();
-        let names: Vec<String> = std::fs::read_dir(directory.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(names, ["library.json"]);
+        let path = directory.path().join("sukima.db");
+        let library = library();
+        {
+            let store = Store::open(&path).unwrap();
+            store
+                .upsert_book(library.get(&"a".into()).unwrap())
+                .unwrap();
+            store
+                .set_progress(&"a".into(), *library.progress(&"a".into()).unwrap())
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.load().unwrap(), library);
     }
 
     #[test]
-    fn corrupt_file_is_reported() {
+    fn replacing_a_book_keeps_its_progress() {
+        let (_directory, store) = store();
+        let library = library();
+        store
+            .upsert_book(library.get(&"a".into()).unwrap())
+            .unwrap();
+        store
+            .set_progress(&"a".into(), *library.progress(&"a".into()).unwrap())
+            .unwrap();
+
+        let mut revised = library.get(&"a".into()).unwrap().clone();
+        revised.title = "A Book, Revised".to_owned();
+        store.upsert_book(&revised).unwrap();
+
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.get(&"a".into()).unwrap().title, "A Book, Revised");
+        assert_eq!(loaded.progress(&"a".into()).unwrap().chapter, 2);
+    }
+
+    #[test]
+    fn removing_a_book_removes_its_progress() {
+        let (_directory, store) = store();
+        let library = library();
+        store
+            .upsert_book(library.get(&"a".into()).unwrap())
+            .unwrap();
+        store
+            .set_progress(&"a".into(), *library.progress(&"a".into()).unwrap())
+            .unwrap();
+        store.remove_book(&"a".into()).unwrap();
+        assert!(store.load().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_in_memory_database_works() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .upsert_book(library().get(&"a".into()).unwrap())
+            .unwrap();
+        assert_eq!(store.load().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_newer_schema_is_refused() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("library.json");
-        std::fs::write(&path, b"{not json").unwrap();
-        assert!(matches!(
-            LibraryFile::new(&path).load(),
-            Err(Error::Corrupt(_))
-        ));
+        let path = directory.path().join("sukima.db");
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection.pragma_update(None, "user_version", 99).unwrap();
+        }
+        assert!(matches!(Store::open(&path), Err(Error::Corrupt(_))));
     }
 }
