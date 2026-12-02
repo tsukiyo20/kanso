@@ -351,6 +351,12 @@ fn search_field(state: AppState) -> View {
                 .on_submit(move |text: &str| state.search.set(text.to_owned()))
                 .on_change(move |text: &str| state.search.set(text.to_owned())),
         )
+        .child(
+            text("↵")
+                .text_size(px(10.0))
+                .text_color(palette.faint)
+                .opacity(0.7),
+        )
 }
 
 /// "4 books", or "2 of 4 books" while the search hides some.
