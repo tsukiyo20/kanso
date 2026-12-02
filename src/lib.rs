@@ -8,6 +8,7 @@ mod comic;
 mod gestures;
 mod pagination;
 mod screens;
+mod source;
 mod state;
 mod theme;
 mod widgets;

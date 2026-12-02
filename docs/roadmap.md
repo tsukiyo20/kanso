@@ -34,12 +34,23 @@ Done:
 - Single page, spread and vertical-strip modes; zoom and pan.
 - Right-to-left reading direction.
 
-## M4 — Wenku8
+## M4 — Wenku8 (in progress)
 
-- Fetch the book page and catalog with NSH's network stack; read chapters with the parsers
-  already in `sukima-wenku8`.
-- An offline cache and update checks.
-- A `network` capability naming the site's hosts.
+Done:
+
+- Add a book by its page address or number; fetch the book page and catalog over NSH's
+  network stack with Wenku8's user agent, decode GBK, and cache the cover.
+- Read chapters lazily with the parsers in `sukima-wenku8`: the current chapter is fetched
+  when the reader reaches it, and the page shows the fetch and its errors.
+- `BookFormat::Web` and `BookSource::Wenku8` keep remote books on the same shelf and the
+  same progress as imported ones.
+
+Left:
+
+- An offline cache of catalogs and chapters, and update checks.
+- A `network` capability naming `www.wenku8.net` and `img.wenku8.com` (the development
+  build declares none, so it is unrestricted).
+- Login, for the pages that need it; reading is anonymous for now.
 
 ## M5 — Typography
 

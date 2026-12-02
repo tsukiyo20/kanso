@@ -55,10 +55,12 @@ pub enum BookFormat {
     Epub,
     /// A comic book archive of images, one directory per chapter.
     Cbz,
+    /// A book read from an online source, without a file of its own.
+    Web,
 }
 
 impl BookFormat {
-    /// Every format Sukima imports.
+    /// Every format Sukima imports from a file.
     pub const ALL: [Self; 3] = [Self::Text, Self::Epub, Self::Cbz];
 
     /// The file extension books of this format use.
@@ -67,13 +69,14 @@ impl BookFormat {
             Self::Text => "txt",
             Self::Epub => "epub",
             Self::Cbz => "cbz",
+            Self::Web => "htm",
         }
     }
 
     /// What the format holds.
     pub fn media(self) -> MediaKind {
         match self {
-            Self::Text | Self::Epub => MediaKind::Text,
+            Self::Text | Self::Epub | Self::Web => MediaKind::Text,
             Self::Cbz => MediaKind::Comic,
         }
     }
@@ -97,6 +100,7 @@ impl BookFormat {
             Self::Text => "TXT",
             Self::Epub => "EPUB",
             Self::Cbz => "CBZ",
+            Self::Web => "WEB",
         }
     }
 }

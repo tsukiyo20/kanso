@@ -93,7 +93,6 @@ pub(crate) fn html_to_text(html: &str) -> String {
 
         let name: String = tag
             .trim_start_matches('/')
-            .trim()
             .split_whitespace()
             .next()
             .unwrap_or_default()

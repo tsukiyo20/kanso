@@ -160,10 +160,12 @@ fn comic_total(state: &AppState) -> usize {
         .opened
         .get_untracked()
         .and_then(|opened| {
-            opened.current().and_then(|chapter| match &chapter.body {
-                ChapterBody::Images(pages) => Some(pages.len()),
-                ChapterBody::Text(_) => None,
-            })
+            opened
+                .current()
+                .and_then(|chapter| match chapter.body.as_ref() {
+                    Some(ChapterBody::Images(pages)) => Some(pages.len()),
+                    _ => None,
+                })
         })
         .unwrap_or(0)
 }

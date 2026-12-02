@@ -15,9 +15,12 @@ use std::time::Instant;
 use nsh_core::WheelDelta;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
-use sukima_core::{Book, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms};
+use sukima_core::{
+    Book, BookFormat, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms,
+};
 use sukima_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook};
 use sukima_store::{CoverCache, Store};
+use sukima_wenku8::{BookId as WenkuBookId, ChapterRef};
 
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
@@ -32,13 +35,34 @@ pub enum Screen {
     Reader,
 }
 
+/// One chapter of an open book.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenedChapter {
+    /// The chapter's heading.
+    pub title: String,
+    /// What the chapter holds; `None` while a remote chapter is fetched.
+    pub body: Option<ChapterBody>,
+    /// Where a remote chapter is read from.
+    pub url: Option<String>,
+}
+
+impl From<Chapter> for OpenedChapter {
+    fn from(chapter: Chapter) -> Self {
+        Self {
+            title: chapter.title,
+            body: Some(chapter.body),
+            url: None,
+        }
+    }
+}
+
 /// A book whose chapters are loaded.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opened {
     /// The book's metadata.
     pub book: Book,
     /// Its chapters, in reading order.
-    pub chapters: Rc<Vec<Chapter>>,
+    pub chapters: Rc<Vec<OpenedChapter>>,
     /// The chapter in front, counted from zero.
     pub chapter: usize,
 }
@@ -49,13 +73,32 @@ impl Opened {
         let chapter = chapter.min(imported.chapters.len().saturating_sub(1));
         Self {
             book: imported.book,
-            chapters: Rc::new(imported.chapters),
+            chapters: Rc::new(imported.chapters.into_iter().map(Into::into).collect()),
+            chapter,
+        }
+    }
+
+    /// An opened remote book, whose chapters are fetched as they are read.
+    fn remote(book: Book, chapters: Vec<ChapterRef>, chapter: usize) -> Self {
+        let chapter = chapter.min(chapters.len().saturating_sub(1));
+        Self {
+            book,
+            chapters: Rc::new(
+                chapters
+                    .into_iter()
+                    .map(|chapter| OpenedChapter {
+                        title: chapter.title,
+                        body: None,
+                        url: Some(chapter.url),
+                    })
+                    .collect(),
+            ),
             chapter,
         }
     }
 
     /// The chapter in front.
-    pub fn current(&self) -> Option<&Chapter> {
+    pub fn current(&self) -> Option<&OpenedChapter> {
         self.chapters.get(self.chapter)
     }
 }
@@ -93,6 +136,18 @@ pub struct AppState {
     pub sort: Signal<Sort>,
     /// A message for the reader: an import that failed, or what is coming.
     pub notice: Signal<Option<SharedString>>,
+    /// Why the remote chapter in front could not be fetched.
+    pub chapter_notice: Signal<Option<SharedString>>,
+    /// Whether the Wenku8 address form is open.
+    pub wenku8_open: Signal<bool>,
+    /// What the Wenku8 address form holds.
+    pub wenku8_input: Signal<String>,
+    /// Why the Wenku8 address form's text is not a book.
+    pub wenku8_error: Signal<Option<SharedString>>,
+    /// The remote chapters being fetched now, by URL.
+    remote_inflight: Rc<RefCell<HashSet<String>>>,
+    /// Counts books opened; a late answer for an older one is dropped.
+    open_token: Rc<Cell<u64>>,
     /// The wheel deltas since the last page turn.
     paging: Rc<Cell<PageTurns>>,
     /// The decoded pages kept for turning back.
@@ -152,6 +207,12 @@ impl AppState {
             search_field: element_ref(),
             sort: signal(Sort::RecentlyOpened),
             notice: signal(None),
+            chapter_notice: signal(None),
+            wenku8_open: signal(false),
+            wenku8_input: signal(String::new()),
+            wenku8_error: signal(None),
+            remote_inflight: Rc::new(RefCell::new(HashSet::new())),
+            open_token: Rc::new(Cell::new(0)),
             comic: signal(Comic::default()),
             comic_view: signal(None),
             strip_sizes: signal(None),
@@ -200,6 +261,13 @@ impl AppState {
         self.screen.set(Screen::Library);
     }
 
+    /// The next open's token: a late answer for an earlier one is dropped.
+    fn next_open_token(&self) -> u64 {
+        let token = self.open_token.get() + 1;
+        self.open_token.set(token);
+        token
+    }
+
     /// Opens `id`: shows the reader at once and reads the file behind it.
     pub fn open(&self, id: BookId) {
         let Some(book) = self.library.get_untracked().get(&id).cloned() else {
@@ -207,6 +275,7 @@ impl AppState {
         };
         let progress = self.library.get_untracked().progress(&id).copied();
         let chapter = progress.map_or(0, |progress| progress.chapter);
+        let token = self.next_open_token();
         let (offset, comic_page) = match progress.map(|progress| progress.position) {
             Some(Position::Text { utf16_offset }) => {
                 (u32::try_from(utf16_offset).unwrap_or(u32::MAX), 0)
@@ -236,8 +305,9 @@ impl AppState {
         self.screen.set(Screen::Reader);
 
         let BookSource::Local { path } = book.source.clone() else {
-            self.notice
-                .set(Some("Wenku8 books arrive in a later milestone.".into()));
+            if let BookSource::Wenku8 { id } = book.source.clone() {
+                self.open_remote(book, id, chapter, token);
+            }
             return;
         };
         let label = book.title.clone();
@@ -332,6 +402,212 @@ impl AppState {
         });
     }
 
+    /// Opens the form that asks for a Wenku8 book's address or id.
+    pub fn add_wenku8(&self) {
+        self.wenku8_input.set(String::new());
+        self.wenku8_error.set(None);
+        self.wenku8_open.set(true);
+    }
+
+    /// Closes the Wenku8 address form without adding anything.
+    pub fn close_wenku8(&self) {
+        self.wenku8_open.set(false);
+        self.wenku8_error.set(None);
+    }
+
+    /// Reads the address form and fetches the book it names.
+    pub fn submit_wenku8(&self) {
+        let input = self.wenku8_input.get_untracked();
+        if input.trim().is_empty() {
+            self.wenku8_error
+                .set(Some("Paste a book's address or its number.".into()));
+            return;
+        }
+        let Some(id) = sukima_wenku8::parse_book_id(&input) else {
+            self.wenku8_error
+                .set(Some(format!("{input} is not a Wenku8 book.").into()));
+            return;
+        };
+        self.close_wenku8();
+        self.wenku8_input.set(String::new());
+        let token = self.next_open_token();
+
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                state
+                    .notice
+                    .set(Some(format!("Looking for Wenku8 book {id}…").into()));
+                let remote = match crate::source::book(id).await {
+                    Ok(remote) => remote,
+                    Err(error) => {
+                        log::warn!("wenku8: {error}");
+                        if state.open_token.get() == token {
+                            state.notice.set(Some(error.into()));
+                        }
+                        return;
+                    }
+                };
+
+                let mut book = Book::new(
+                    format!("wenku8:{id}"),
+                    remote.info.title.clone(),
+                    BookFormat::Web,
+                    BookSource::Wenku8 { id: id.0 },
+                    now_ms(),
+                );
+                if let Some(author) = remote.info.author.clone() {
+                    book = book.with_author(author);
+                }
+                book.language = Some("zh".to_owned());
+                book.chapter_count = remote.chapters.len();
+                let progress = state.library.get_untracked().progress(&book.id).copied();
+                if let Some(existing) = state.library.get_untracked().get(&book.id) {
+                    book.added_at = existing.added_at;
+                    book.last_opened_at = existing.last_opened_at;
+                    book.cover = existing.cover.clone();
+                }
+                if let Some(url) = remote.info.cover.as_deref() {
+                    match crate::source::cover(url).await {
+                        Ok(cover) => {
+                            if let Some(path) = state.store_cover(&book.id, &cover) {
+                                book.cover = Some(path);
+                            }
+                        }
+                        Err(error) => log::warn!("wenku8 cover: {error}"),
+                    }
+                }
+
+                let mut library = state.library.get_untracked();
+                library.upsert(book.clone());
+                state.library.set(library);
+                state.save_book(&book);
+                if state.open_token.get() != token {
+                    // The reader moved on while the book was on its way; it
+                    // is on the shelf, but does not take the screen.
+                    return;
+                }
+                state.notice.set(None);
+
+                let chapter = progress.map_or(0, |progress| progress.chapter);
+                if let Some(progress) = progress {
+                    let offset = match progress.position {
+                        Position::Text { utf16_offset } => {
+                            u32::try_from(utf16_offset).unwrap_or(u32::MAX)
+                        }
+                        Position::Page { .. } => 0,
+                    };
+                    state
+                        .pagination
+                        .update(|pagination| pagination.open_at(offset));
+                } else {
+                    state.pagination.update(Pagination::restart);
+                }
+                state.show_remote(book, remote.chapters, chapter);
+            });
+        });
+    }
+
+    /// Opens a Wenku8 book by fetching its catalog again.
+    fn open_remote(&self, book: Book, id: u32, chapter: usize, token: u64) {
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::source::book(WenkuBookId(id)).await;
+                if state.open_token.get() != token {
+                    return;
+                }
+                match result {
+                    Ok(remote) => {
+                        if state.screen.get_untracked() == Screen::Reader
+                            && state.opened.get_untracked().is_none()
+                        {
+                            state.show_remote(book, remote.chapters, chapter);
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!("wenku8: {error}");
+                        state.notice.set(Some(error.into()));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Shows a fetched remote book at `chapter`, and starts fetching it.
+    fn show_remote(&self, book: Book, chapters: Vec<ChapterRef>, chapter: usize) {
+        self.chapter_notice.set(None);
+        self.remote_inflight.borrow_mut().clear();
+        self.opened
+            .set(Some(Opened::remote(book, chapters, chapter)));
+        self.screen.set(Screen::Reader);
+        self.ensure_chapter();
+    }
+
+    /// Fetches the chapter in front when a remote book has not loaded it.
+    pub fn ensure_chapter(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(chapter) = opened.current() else {
+            return;
+        };
+        if chapter.body.is_some() {
+            self.chapter_notice.set(None);
+            return;
+        }
+        let Some(url) = chapter.url.clone() else {
+            return;
+        };
+        if !self.remote_inflight.borrow_mut().insert(url.clone()) {
+            return;
+        }
+        self.chapter_notice.set(None);
+        let state = self.clone();
+        let book = opened.book.id.clone();
+        let index = opened.chapter;
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::source::chapter(&url).await;
+                state.remote_inflight.borrow_mut().remove(&url);
+                match result {
+                    Ok(text) => {
+                        let Some(mut opened) = state.opened.get_untracked() else {
+                            return;
+                        };
+                        if opened.book.id != book {
+                            return;
+                        }
+                        let mut chapters = (*opened.chapters).clone();
+                        let Some(chapter) = chapters.get_mut(index) else {
+                            return;
+                        };
+                        if chapter.url.as_deref() != Some(url.as_str()) {
+                            return;
+                        }
+                        chapter.body = Some(ChapterBody::Text(text));
+                        opened.chapters = Rc::new(chapters);
+                        state.opened.set(Some(opened));
+                        state.chapter_notice.set(None);
+                    }
+                    Err(error) => {
+                        log::warn!("wenku8: {error}");
+                        let current = state.opened.get_untracked().is_some_and(|opened| {
+                            opened.book.id == book
+                                && opened.chapter == index
+                                && opened
+                                    .current()
+                                    .is_some_and(|chapter| chapter.body.is_none())
+                        });
+                        if current {
+                            state.chapter_notice.set(Some(error.into()));
+                        }
+                    }
+                }
+            });
+        });
+    }
+
     /// Moves `delta` chapters through the open book.
     pub fn turn(&self, delta: isize) {
         if self.contents.get_untracked() {
@@ -355,7 +631,7 @@ impl AppState {
             if let Some(ChapterBody::Images(pages)) = self
                 .opened
                 .get_untracked()
-                .and_then(|opened| opened.current().map(|chapter| chapter.body.clone()))
+                .and_then(|opened| opened.current().and_then(|chapter| chapter.body.clone()))
             {
                 let total = pages.len();
                 let mut comic = self.comic.get_untracked();
@@ -379,6 +655,7 @@ impl AppState {
             }
         });
         self.remember_here();
+        self.ensure_chapter();
     }
 
     /// Turns `delta` pages; at a chapter's edges, turns the chapter.
@@ -425,13 +702,11 @@ impl AppState {
     /// Replaces the page's lines with the text engine's last layout.
     pub fn set_lines(&self, lines: Vec<u32>) {
         let mut pagination = self.pagination.get_untracked();
-        let before = (pagination.page(), pagination.start());
         pagination.set_lines(lines);
-        let after = (pagination.page(), pagination.start());
         self.pagination.set(pagination);
-        if after != before {
-            self.remember_here();
-        }
+        // The page can be the same as before (a chapter opens at its start)
+        // and still be the first time there is a place to save.
+        self.remember_here();
     }
 
     /// Sets how many lines a page holds, now that the window is measured.
@@ -479,7 +754,7 @@ impl AppState {
             if let Some(ChapterBody::Images(pages)) = self
                 .opened
                 .get_untracked()
-                .and_then(|opened| opened.current().map(|chapter| chapter.body.clone()))
+                .and_then(|opened| opened.current().and_then(|chapter| chapter.body.clone()))
             {
                 let total = pages.len();
                 self.comic.update(|comic| comic.open_at(0, total));
@@ -490,6 +765,7 @@ impl AppState {
         }
         self.pagination.update(|pagination| pagination.restart());
         self.remember_here();
+        self.ensure_chapter();
     }
 
     /// Puts the cursor in the shelf's search field.
@@ -519,6 +795,7 @@ impl AppState {
         let list = self.clone();
         on_key_with("escape", keys(), move |_| {
             list.close_contents();
+            list.close_wenku8();
             if !list.search.get_untracked().is_empty() {
                 list.search.set(String::new());
             }
@@ -566,14 +843,12 @@ impl AppState {
 
     /// Whether the chapter in front is comic pages.
     pub fn current_is_comic(&self) -> bool {
-        self.opened
-            .get()
-            .and_then(|opened| {
-                opened
-                    .current()
-                    .map(|chapter| matches!(chapter.body, ChapterBody::Images(_)))
-            })
-            .unwrap_or(false)
+        self.opened.get().is_some_and(|opened| {
+            opened
+                .current()
+                .and_then(|chapter| chapter.body.as_ref())
+                .is_some_and(|body| matches!(body, ChapterBody::Images(_)))
+        })
     }
 
     /// The size the comic stage last laid out at.
@@ -593,7 +868,8 @@ impl AppState {
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
-        let Some(ChapterBody::Images(pages)) = opened.current().map(|chapter| chapter.body.clone())
+        let Some(ChapterBody::Images(pages)) =
+            opened.current().and_then(|chapter| chapter.body.clone())
         else {
             return;
         };
@@ -632,7 +908,8 @@ impl AppState {
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
-        let Some(ChapterBody::Images(pages)) = opened.current().map(|chapter| chapter.body.clone())
+        let Some(ChapterBody::Images(pages)) =
+            opened.current().and_then(|chapter| chapter.body.clone())
         else {
             return;
         };
@@ -754,7 +1031,8 @@ impl AppState {
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
-        let Some(ChapterBody::Images(pages)) = opened.current().map(|chapter| chapter.body.clone())
+        let Some(ChapterBody::Images(pages)) =
+            opened.current().and_then(|chapter| chapter.body.clone())
         else {
             return;
         };
@@ -988,8 +1266,11 @@ impl AppState {
             return;
         };
         let chapter = opened.chapter;
-        let position = match opened.current().map(|chapter| &chapter.body) {
-            Some(ChapterBody::Images(_)) => {
+        let Some(body) = opened.current().and_then(|chapter| chapter.body.as_ref()) else {
+            return;
+        };
+        let position = match body {
+            ChapterBody::Images(_) => {
                 let comic = self.comic.get_untracked();
                 Position::Page {
                     index: if comic.mode == ComicMode::Strip {
@@ -1134,5 +1415,32 @@ mod tests {
         let book = book("The Long Night", Some("A. Writer"));
         assert!(matches(&book, "long "));
         assert!(!matches(&book, "long  night"), "two spaces are not one");
+    }
+
+    #[test]
+    fn a_remote_book_opens_at_a_chapter_whose_body_is_still_coming() {
+        let book = Book::new(
+            "wenku8:1",
+            "A Remote Book",
+            BookFormat::Web,
+            BookSource::Wenku8 { id: 1 },
+            0,
+        );
+        let chapters = vec![
+            ChapterRef {
+                title: "One".to_owned(),
+                url: "https://example.test/1.htm".to_owned(),
+            },
+            ChapterRef {
+                title: "Two".to_owned(),
+                url: "https://example.test/2.htm".to_owned(),
+            },
+        ];
+        let opened = Opened::remote(book, chapters, 9);
+        assert_eq!(opened.chapter, 1, "the chapter is clamped to the catalog");
+        let chapter = opened.current().unwrap();
+        assert_eq!(chapter.title, "Two");
+        assert_eq!(chapter.body, None);
+        assert_eq!(chapter.url.as_deref(), Some("https://example.test/2.htm"));
     }
 }

@@ -7,7 +7,9 @@
 //! stays replaceable.
 //!
 //! Only the parts Sukima needs are read: a book's title, author and cover,
-//! its chapter list, and a chapter's text.
+//! the address of its catalog, its chapter list, and a chapter's text. Page
+//! bytes are decoded here too, because Wenku8 serves GBK and the transport
+//! only deals in bytes.
 
 use std::fmt;
 
@@ -27,6 +29,67 @@ impl fmt::Display for BookId {
 impl From<u32> for BookId {
     fn from(id: u32) -> Self {
         Self(id)
+    }
+}
+
+/// Reads the book id out of what a reader pasted: the number itself, a
+/// `book/<id>.htm` address, or a catalog or chapter address under
+/// `novel/<class>/<id>/`.
+pub fn parse_book_id(input: &str) -> Option<BookId> {
+    let input = input.trim();
+    let path = input
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(input)
+        .trim_end_matches('/');
+    let segments: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let number = if let Some(index) = segments
+        .iter()
+        .position(|part| part.eq_ignore_ascii_case("book"))
+    {
+        segments.get(index + 1)?
+    } else if let Some(index) = segments
+        .iter()
+        .position(|part| part.eq_ignore_ascii_case("novel"))
+    {
+        segments.get(index + 2)?
+    } else {
+        path
+    };
+    let number = number
+        .strip_suffix(".htm")
+        .or_else(|| number.strip_suffix(".html"))
+        .unwrap_or(number);
+    let id = number.parse::<u32>().ok()?;
+    (id > 0).then_some(BookId(id))
+}
+
+/// Decodes a Wenku8 page. Its markup names the encoding (GBK, GB2312 or,
+/// rarely, Big5); a page that does not say is read as GB18030, which
+/// covers both GBK and GB2312.
+pub fn decode_page(bytes: &[u8]) -> String {
+    let encoding = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        encoding_rs::UTF_8
+    } else {
+        page_encoding(bytes).unwrap_or(encoding_rs::GB18030)
+    };
+    encoding.decode(bytes).0.into_owned()
+}
+
+/// The encoding named by the page's first few kilobytes.
+fn page_encoding(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_ascii_lowercase();
+    let start = head.find("charset=")? + "charset=".len();
+    let name: String = head[start..]
+        .trim_start_matches(['"', '\'', ' '])
+        .chars()
+        .take_while(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+        .collect();
+    match name.as_str() {
+        "gbk" | "gb2312" | "gb18030" | "x-gbk" => Some(encoding_rs::GB18030),
+        "big5" | "big-5" => Some(encoding_rs::BIG5),
+        "utf-8" | "utf8" => Some(encoding_rs::UTF_8),
+        _ => None,
     }
 }
 
@@ -77,6 +140,8 @@ pub struct BookInfo {
     pub author: Option<String>,
     /// The cover's absolute URL.
     pub cover: Option<String>,
+    /// The chapter list's absolute URL, when the page links to it.
+    pub catalog: Option<String>,
 }
 
 /// One entry of a book's catalog.
@@ -90,19 +155,28 @@ pub struct ChapterRef {
 
 /// Reads a book's page.
 pub fn parse_book(html: &str, page_url: &str) -> BookInfo {
+    let content = element_inner_by_id(html, "content").unwrap_or(html);
     let title = element_text_by_id(html, "title")
-        .or_else(|| element_text(html, "title"))
-        .map(|title| trim_site_suffix(&title))
+        .or_else(|| {
+            element_text(html, "title")
+                .map(|title| trim_site_suffix(&title))
+                .map(|title| page_title(&title))
+        })
         .unwrap_or_default();
-    let text = text_with_breaks(html);
+    let text = text_with_breaks(content);
     let author = find_after(&text, "作者")
         .map(|author| author.trim().to_owned())
         .filter(|author| !author.is_empty());
-    let cover = first_image(html).map(|src| resolve_url(page_url, &src));
+    let cover = images(content)
+        .find(|src| is_cover(src))
+        .map(|src| resolve_url(page_url, &src))
+        .map(|url| secure_url(&url));
+    let catalog = catalog_link(html, page_url);
     BookInfo {
         title,
         author,
         cover,
+        catalog,
     }
 }
 
@@ -113,6 +187,49 @@ pub fn parse_book(html: &str, page_url: &str) -> BookInfo {
 /// is a chapter, in the order the page lists them.
 pub fn parse_catalog(html: &str, page_url: &str) -> Vec<ChapterRef> {
     let mut chapters: Vec<ChapterRef> = Vec::new();
+    for anchor in anchors(html) {
+        let href = &anchor.href;
+        if !href.contains(".htm") || href.contains("/book/") || href.starts_with('#') {
+            continue;
+        }
+        if anchor.text.is_empty() {
+            continue;
+        }
+        let url = resolve_url(page_url, href);
+        if chapters.last().is_some_and(|chapter| chapter.url == url) {
+            continue;
+        }
+        chapters.push(ChapterRef {
+            title: anchor.text,
+            url,
+        });
+    }
+    chapters
+}
+
+/// Reads a chapter page's text: paragraphs separated by `\n`.
+///
+/// The text lives in `<div id="content">`; a page without it has no text.
+/// Wenku8 wraps its own notices in `<ul id="contentdp">`, which are removed
+/// so a reader sees only the chapter.
+pub fn parse_chapter(html: &str) -> Option<String> {
+    let content = element_inner_by_id(html, "content").unwrap_or(html);
+    let content = remove_elements_by_id(content, "ul", "contentdp");
+    let content = tighten_breaks(&content);
+    let text = text_with_breaks(&content);
+    let text = collapse_lines(&text);
+    (!text.is_empty()).then_some(text)
+}
+
+/// A link's address and its text.
+struct Anchor {
+    href: String,
+    text: String,
+}
+
+/// Every link in `html`, in order.
+fn anchors(html: &str) -> Vec<Anchor> {
+    let mut found = Vec::new();
     let mut rest = html;
     while let Some(start) = find_ascii_case_insensitive(rest, "<a ") {
         let after = &rest[start..];
@@ -126,34 +243,115 @@ pub fn parse_catalog(html: &str, page_url: &str) -> Vec<ChapterRef> {
         };
         let inner = &after[text_start..text_start + close];
         rest = &after[text_start + close + 4..];
-
         let Some(href) = attribute(tag, "href") else {
             continue;
         };
-        if !href.contains(".htm") || href.contains("/book/") || href.starts_with('#') {
-            continue;
-        }
-        let title = collapse(&strip_tags(inner));
-        if title.is_empty() {
-            continue;
-        }
-        let url = resolve_url(page_url, &href);
-        if chapters.last().is_some_and(|chapter| chapter.url == url) {
-            continue;
-        }
-        chapters.push(ChapterRef { title, url });
+        found.push(Anchor {
+            href,
+            text: collapse(&strip_tags(inner)),
+        });
     }
-    chapters
+    found
 }
 
-/// Reads a chapter page's text: paragraphs separated by `\n`.
+/// The absolute address of the book's chapter list, when it links to one.
+fn catalog_link(html: &str, page_url: &str) -> Option<String> {
+    anchors(html)
+        .into_iter()
+        .find(|anchor| {
+            anchor.text == "小说目录"
+                || (anchor.href.contains("/novel/") && anchor.href.contains("index.htm"))
+        })
+        .map(|anchor| resolve_url(page_url, &anchor.href))
+}
+
+/// Every image's `src` in `html`, in order.
+fn images(html: &str) -> impl Iterator<Item = String> + '_ {
+    let mut rest = html;
+    std::iter::from_fn(move || {
+        while let Some(start) = find_ascii_case_insensitive(rest, "<img") {
+            let after = &rest[start..];
+            let Some(end) = after.find('>') else {
+                rest = "";
+                return None;
+            };
+            rest = &after[end + 1..];
+            if let Some(src) = attribute(&after[..end], "src") {
+                return Some(src);
+            }
+        }
+        None
+    })
+}
+
+/// Whether an image is a book's cover rather than the site's logo.
+fn is_cover(src: &str) -> bool {
+    !src.trim().is_empty() && !src.contains("/themes/") && !src.contains("logo")
+}
+
+/// Removes the whitespace authors put between a `<br>` and the next line.
 ///
-/// The text lives in `<div id="content">`; a page without it has no text.
-pub fn parse_chapter(html: &str) -> Option<String> {
-    let content = element_inner_by_id(html, "content").unwrap_or(html);
-    let text = text_with_breaks(content);
-    let text = collapse_lines(&text);
-    (!text.is_empty()).then_some(text)
+/// Newlines in HTML are spaces, not paragraph breaks; only the `<br>` tags
+/// should decide where a paragraph ends. Without this, formatting newlines
+/// after every `<br>` would separate paragraphs twice.
+fn tighten_breaks(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = find_ascii_case_insensitive(rest, "<br") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let Some(end) = after.find('>') else {
+            out.push_str(after);
+            return out;
+        };
+        out.push_str(&after[..end + 1]);
+        rest = after[end + 1..].trim_start_matches([' ', '\t', '\r', '\n']);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The page title's first part: Wenku8 writes `Title - Author - Label -
+/// Site`, while a catalog page's `#title` is already just the title.
+fn page_title(title: &str) -> String {
+    title.split(" - ").next().unwrap_or(title).trim().to_owned()
+}
+
+/// The URL with the site's image host switched to HTTPS, which the
+/// platform's network stack accepts where it may refuse plain HTTP.
+fn secure_url(url: &str) -> String {
+    if let Some(rest) = url.strip_prefix("http://") {
+        let host = rest.split('/').next().unwrap_or("");
+        if host == "img.wenku8.com" || host.ends_with(".wenku8.com") {
+            return format!("https://{rest}");
+        }
+    }
+    url.to_owned()
+}
+
+/// `html` without every `<tag id="id">…</tag>` element.
+fn remove_elements_by_id(html: &str, tag: &str, id: &str) -> String {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = find_ascii_case_insensitive(rest, &open) {
+        let after = &rest[start..];
+        let Some(end) = after.find('>') else {
+            break;
+        };
+        if attribute(&after[..end], "id").is_some_and(|value| value.eq_ignore_ascii_case(id))
+            && let Some(close_at) = find_ascii_case_insensitive(&after[end + 1..], &close)
+        {
+            out.push_str(&rest[..start]);
+            rest = &after[end + 1 + close_at + close.len()..];
+            continue;
+        }
+        out.push_str(&rest[..start + end + 1]);
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The inner HTML of the element with `id`.
@@ -165,12 +363,57 @@ fn element_inner_by_id<'a>(html: &'a str, id: &str) -> Option<&'a str> {
         let tag = &after[..end];
         if attribute(tag, "id").is_some_and(|value| value.eq_ignore_ascii_case(id)) {
             let inner = &after[end + 1..];
-            let close = find_ascii_case_insensitive(inner, "</div>")?;
+            let close = closing_tag(inner, "div")?;
             return Some(&inner[..close]);
         }
         rest = &after[end + 1..];
     }
     None
+}
+
+/// Where the element's own closing tag starts in `html`, which begins just
+/// after its opening tag: nested elements of the same name are counted.
+fn closing_tag(html: &str, tag: &str) -> Option<usize> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}");
+    let mut depth = 1_usize;
+    let mut at = 0_usize;
+    while at < html.len() {
+        let next_open = find_ascii_case_insensitive(&html[at..], &open)
+            .map(|index| at + index)
+            .filter(|&index| starts_a_tag(html, index + open.len()));
+        let next_close = find_ascii_case_insensitive(&html[at..], &close)
+            .map(|index| at + index)
+            .filter(|&index| starts_a_tag(html, index + close.len()));
+        match (next_open, next_close) {
+            (Some(open_at), Some(close_at)) if open_at < close_at => {
+                depth += 1;
+                at = open_at + open.len();
+            }
+            (_, Some(close_at)) => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(close_at);
+                }
+                at = close_at + close.len();
+            }
+            (Some(open_at), None) => {
+                depth += 1;
+                at = open_at + open.len();
+            }
+            (None, None) => break,
+        }
+    }
+    None
+}
+
+/// Whether a tag name found at `at` ends there, rather than being a longer
+/// name (`<div` in `<divider`).
+fn starts_a_tag(html: &str, at: usize) -> bool {
+    html[at..]
+        .chars()
+        .next()
+        .is_none_or(|character| character.is_whitespace() || matches!(character, '>' | '/'))
 }
 
 /// The text of the element with `id`.
@@ -188,14 +431,6 @@ fn element_text(html: &str, tag: &str) -> Option<String> {
     let close = format!("</{tag}>");
     let close = find_ascii_case_insensitive(inner, &close)?;
     Some(collapse(&text_with_breaks(&inner[..close])))
-}
-
-/// The `src` of the first `<img>` in `html`.
-fn first_image(html: &str) -> Option<String> {
-    let start = find_ascii_case_insensitive(html, "<img")?;
-    let after = &html[start..];
-    let end = after.find('>')?;
-    attribute(&after[..end], "src")
 }
 
 /// The value of the `name` attribute in `tag`.
@@ -456,6 +691,94 @@ mod tests {
         assert_eq!(info.title, "测试小说");
         assert_eq!(info.author.as_deref(), Some("某人"));
         assert_eq!(info.cover.as_deref(), Some("https://img.example/cover.jpg"));
+    }
+
+    #[test]
+    fn a_book_page_names_its_catalog_and_skips_the_site_logo() {
+        let html = r#"<html><head>
+            <title>测试小说 - 某人 - 某文库 - 轻小说文库</title>
+            </head><body>
+            <div id="content">
+              <div style="width:99%">
+                <img src="/themes/wenku8/logo.gif" alt="轻小说文库" />
+                <img src="http://img.wenku8.com/image/0/1234/1234s.jpg" width="168" />
+                <table><tr><td>小说作者：某人 </td></tr></table>
+                <a href="/novel/0/1234/index.htm">小说目录</a>
+              </div>
+            </div>
+            </body></html>"#;
+        let info = parse_book(html, "https://www.wenku8.net/book/1234.htm");
+        assert_eq!(info.title, "测试小说");
+        assert_eq!(info.author.as_deref(), Some("某人"));
+        assert_eq!(
+            info.cover.as_deref(),
+            Some("https://img.wenku8.com/image/0/1234/1234s.jpg")
+        );
+        assert_eq!(
+            info.catalog.as_deref(),
+            Some("https://www.wenku8.net/novel/0/1234/index.htm")
+        );
+    }
+
+    #[test]
+    fn a_catalogs_links_are_chapters_only_once() {
+        let html = r#"<html><body><div id="title">测试小说</div>
+            <table>
+              <tr><td class="vcss" colspan="4">第一卷 开始</td></tr>
+              <tr><td><a href="2.htm">第一章 开始</a></td></tr>
+              <tr><td><a href="2.htm">第一章 开始</a></td></tr>
+              <tr><td><a href="/book/1234.htm">返回书页</a></td></tr>
+            </table></body></html>"#;
+        let chapters = parse_catalog(html, "https://www.wenku8.net/novel/0/1234/index.htm");
+        assert_eq!(chapters.len(), 1);
+        assert_eq!(chapters[0].url, "https://www.wenku8.net/novel/0/1234/2.htm");
+    }
+
+    #[test]
+    fn the_sites_own_notices_are_not_part_of_the_chapter() {
+        let html = r#"<html><body><div id="content">
+            <ul id="contentdp">本文来自 轻小说文库</ul>
+            第一段<br /><br />第二段 &amp; 更多<br>
+            第三段
+            <ul id="contentdp">最新最全的轻小说</ul>
+            </div></body></html>"#;
+        assert_eq!(
+            parse_chapter(html).unwrap(),
+            "第一段\n\n第二段 & 更多\n第三段"
+        );
+    }
+
+    #[test]
+    fn a_gbk_page_is_decoded() {
+        let (bytes, _, _) = encoding_rs::GBK
+            .encode(r#"<html><head><meta charset="gbk"></head><body>中文页面</body></html>"#);
+        let html = decode_page(&bytes);
+        assert!(html.contains("中文页面"), "{html}");
+    }
+
+    #[test]
+    fn a_big5_page_is_decoded_by_its_quoted_charset() {
+        let (bytes, _, _) = encoding_rs::BIG5
+            .encode(r#"<html><head><meta charset="big5"></head><body>中文頁面</body></html>"#);
+        let html = decode_page(&bytes);
+        assert!(html.contains("中文頁面"), "{html}");
+    }
+
+    #[test]
+    fn a_book_id_is_read_from_what_was_pasted() {
+        for input in [
+            "1234",
+            "/book/1234.htm",
+            "https://www.wenku8.net/book/1234.htm",
+            "https://www.wenku8.net/novel/0/1234/index.htm",
+            "https://www.wenku8.net/novel/3/1234/5678.htm?x=1",
+            "book/1234.htm",
+        ] {
+            assert_eq!(parse_book_id(input), Some(BookId(1234)), "{input}");
+        }
+        assert_eq!(parse_book_id("0"), None);
+        assert_eq!(parse_book_id("https://www.wenku8.net/"), None);
+        assert_eq!(parse_book_id("not a book"), None);
     }
 
     #[test]

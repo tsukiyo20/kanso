@@ -149,6 +149,11 @@ pub fn import(path: &Path) -> Result<ImportedBook> {
         BookFormat::Text => text::import(&canonical, now)?,
         BookFormat::Epub => epub::import(&canonical, now)?,
         BookFormat::Cbz => cbz::import(&canonical, now)?,
+        BookFormat::Web => {
+            return Err(Error::Unsupported(
+                "a web book has no file to import".to_owned(),
+            ));
+        }
     };
 
     let id = BookId::new(format!("local:{}", canonical.display()));

@@ -20,8 +20,10 @@ that can be tested without a window.
 ## The model
 
 `Book` is the shelf's metadata: id, title, author, language, format, where the
-content lives, and counts. Chapters are not part of it; they are read when a book is
-opened, so a library of thousands of books is still a small database.
+content lives, and counts. `BookFormat::Web` marks a remote book and
+`BookSource::Wenku8` keeps its numeric id, so it sits on the same shelf as an
+imported one. Chapters are not part of it; they are read when a book is opened, so a
+library of thousands of books is still a small database.
 
 `Library` holds books by id and the reader's `ReadingProgress` for each. An id is
 stable: a local book's id is derived from its canonical path, a Wenku8 book's from its
@@ -110,6 +112,32 @@ re-laid out when the list opens or closes, and the list is built when it shows. 
 view carries an `ElementRef`; when the panel first lays out, it scrolls to
 `chapter * rowHeight`, which is exact because rows have a fixed height.
 
+## Reading from Wenku8
+
+A Wenku8 book has no file of its own. `BookSource::Wenku8` keeps its numeric id and
+`BookFormat::Web` tells the shelf it is a web book. Adding one takes a page address or a
+number (`sukima_wenku8::parse_book_id`), fetches the book page, reads its title, author,
+cover and catalog address, then fetches the catalog. The cover is downloaded once and
+stored beside the other covers; the catalog is not persisted yet.
+
+Chapters are fetched lazily. `OpenedChapter` has a heading and an optional body: a local
+book fills every body when it is imported, while a remote book starts with none and names
+the URL each body comes from. Opening a book, turning a chapter or picking one from the
+contents calls `AppState::ensure_chapter`, which fetches only the chapter in front and
+fills it into the open book's chapter list. A request in flight is not repeated; a late
+answer for a chapter the reader has left is kept in the list, so going back does not fetch
+it again. Until the body arrives the page says so; a failure says why and offers a retry.
+
+`src/source.rs` is the transport. It calls NSH's `fetch` with Sukima's own user agent and
+decodes the response with `sukima_wenku8::decode_page`, which follows the page's `charset`
+(GBK, GB2312, Big5, UTF-8; GB18030 when it says nothing). The parsers themselves never
+touch the network, so they are tested against synthetic markup without a connection.
+
+The app currently has no `capabilities` declaration, so this development build may reach
+the site. A release will declare a `network` grant for `www.wenku8.net` and
+`img.wenku8.com`; that is part of the source's remaining work, with an offline cache and
+update checks.
+
 ## Reading a comic
 
 A CBZ chapter is a list of archive entries, and a page is decoded when it is shown.
@@ -157,6 +185,7 @@ kept, and the next view is decoded behind the current one.
 - `sukima-formats`: decoding, heading detection, EPUB package parsing, CBZ page order,
   with fixtures built in the tests.
 - `sukima-store`: books and progress round trips, schema version, covers.
-- `sukima-wenku8`: page parsers against captured HTML.
+- `sukima-wenku8`: GBK decoding, book ids, and page parsers against synthetic markup
+  shaped like captured pages.
 - The app's pagination (`src/pagination.rs`): page counts, offsets, reflow and the
   chapter's ends, without a window.

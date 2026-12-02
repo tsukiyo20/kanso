@@ -34,10 +34,12 @@ pub fn library(state: AppState) -> impl IntoElement {
     let continued = state.clone();
     let toolbar_state = state.clone();
     let shelf_state = state.clone();
+    let overlay_state = state.clone();
     let footer_state = state;
     view()
         .flex_1()
         .flex_col()
+        .relative()
         .child(header(toolbar_state.clone()))
         .child(
             scroll().flex_1().child(
@@ -52,11 +54,14 @@ pub fn library(state: AppState) -> impl IntoElement {
             ),
         )
         .child(footer(footer_state))
+        .child(dynamic(move || wenku8_dialog(overlay_state.clone())))
 }
 
 /// The app's name and the way in.
 fn header(state: AppState) -> impl IntoElement {
     let palette = palette();
+    let wenku8 = state.clone();
+    let import = state;
     view()
         .flex_row()
         .items_end()
@@ -79,7 +84,107 @@ fn header(state: AppState) -> impl IntoElement {
                         .text_color(palette.faint),
                 ),
         )
-        .child(primary_button("Import books", move || state.import()))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(ghost_button("Wenku8", move || wenku8.add_wenku8()))
+                .child(primary_button("Import books", move || import.import())),
+        )
+}
+
+/// The form that asks for a Wenku8 book, over the shelf.
+fn wenku8_dialog(state: AppState) -> Vec<View> {
+    if !state.wenku8_open.get() {
+        return Vec::new();
+    }
+    let palette = palette();
+    let close = state.clone();
+    let backdrop = view()
+        .absolute()
+        .inset_0()
+        .bg(rgb(0x000000))
+        .opacity(0.36)
+        .on_press(move || close.close_wenku8());
+
+    let value = state.clone();
+    let change = state.clone();
+    let escape = state.clone();
+    let enter = state.clone();
+    let cancel = state.clone();
+    let add = state.clone();
+    let error = state.wenku8_error.get();
+    let field = input()
+        .value(move || value.wenku8_input.get())
+        .placeholder("https://www.wenku8.net/book/1.htm")
+        .auto_focus(true)
+        .text_size(px(13.0))
+        .text_color(palette.ink)
+        .w_full()
+        .px(px(11.0))
+        .py(px(8.0))
+        .rounded(px(8.0))
+        .bg(palette.paper)
+        .border_1()
+        .border_color(palette.line)
+        .on_change(move |text: &str| {
+            change.wenku8_input.set(text.to_owned());
+            change.wenku8_error.set(None);
+        })
+        .on_key_press(move |key: &str| match key {
+            "Escape" => escape.close_wenku8(),
+            "Enter" | "Return" => enter.submit_wenku8(),
+            _ => {}
+        });
+
+    let card = view()
+        .w(px(460.0))
+        .p(px(24.0))
+        .rounded(px(12.0))
+        .bg(palette.card)
+        .border_1()
+        .border_color(palette.line)
+        .shadow_lg()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            text("Add from Wenku8")
+                .text_size(px(18.0))
+                .font_weight(FontWeight::MEDIUM),
+        )
+        .child(
+            text("Paste a book's page address, or its number.")
+                .text_size(px(13.0))
+                .text_color(palette.muted),
+        )
+        .child(field)
+        .child(if let Some(error) = error {
+            text(error)
+                .text_size(px(12.0))
+                .text_color(palette.accent)
+                .into_element()
+        } else {
+            view().into_element()
+        })
+        .child(
+            view()
+                .flex_row()
+                .justify_end()
+                .gap(px(8.0))
+                .pt(px(4.0))
+                .child(ghost_button("Cancel", move || cancel.close_wenku8()))
+                .child(primary_button("Add", move || add.submit_wenku8())),
+        );
+
+    let layer = view()
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(card);
+    vec![backdrop, layer]
 }
 
 /// The band over the shelf: the book the reader was last in, and how far.
@@ -456,12 +561,22 @@ fn empty(state: AppState) -> View {
                         .font_weight(FontWeight::MEDIUM),
                 )
                 .child(
-                    text("Import a TXT, EPUB or CBZ file to begin.")
+                    text("Import a TXT, EPUB or CBZ file, or add a Wenku8 book.")
                         .text_size(px(14.0))
                         .text_color(palette.muted),
                 ),
         )
-        .child(primary_button("Import books", move || state.import()))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(ghost_button("Wenku8", {
+                    let state = state.clone();
+                    move || state.add_wenku8()
+                }))
+                .child(primary_button("Import books", move || state.import())),
+        )
 }
 
 /// Nothing matched the search.
@@ -551,9 +666,14 @@ fn footer(state: AppState) -> impl IntoElement {
                 .px(px(40.0))
                 .py(px(13.0))
                 .child(
-                    text(move || format!("{} books · TXT, EPUB, CBZ", counts.library.get().len()))
-                        .text_size(px(12.0))
-                        .text_color(palette.muted),
+                    text(move || {
+                        format!(
+                            "{} books · TXT, EPUB, CBZ · Wenku8",
+                            counts.library.get().len()
+                        )
+                    })
+                    .text_size(px(12.0))
+                    .text_color(palette.muted),
                 )
                 .child(
                     view()

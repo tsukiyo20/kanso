@@ -32,6 +32,7 @@ That test is what we apply below.
 | Opening files from the OS | `nsh.json` `"fileTypes"` → `Application::on("openFiles")` |
 | Drag and drop | `on_file_drop`, with local paths (bytes on the web) |
 | Reading a file off the UI thread | `blocking(..)` → `JoinHandle`, awaited in `spawn` |
+| Fetching pages and images | `fetch(HttpRequest)` with headers; the response carries status, headers and bytes, under `capabilities.network` |
 | CJK line breaking and shaping | delegated to the platform engines (CoreText, DirectWrite, Pango, Android) |
 | Justification, line height, tracking | `textAlign: "justify"`, `lineHeight`, `letterSpacing` |
 | Measuring text for pagination | `onTextLayout` / `Text::on_text_layout` → line boxes |

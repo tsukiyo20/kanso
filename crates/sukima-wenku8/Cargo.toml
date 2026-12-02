@@ -10,6 +10,7 @@ description = "The Wenku8 source: URLs and the pages it serves"
 publish = false
 
 [dependencies]
+encoding_rs = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

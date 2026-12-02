@@ -51,7 +51,6 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 
 [dependencies]
-nsh-base = "0.8.0"
 nsh-core = "0.8.0"
 env_logger = "0.11"
 log = { workspace = true }

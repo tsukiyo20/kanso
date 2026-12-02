@@ -9,8 +9,8 @@ two panels, between the pages of a day. Light comes through it.
 ## Status
 
 Early. The shelf — covers, search, sort, a continue-reading band — the importers, a
-paginated reader with a chapter list, and a comic reader are in place. The Wenku8 source
-comes next.
+paginated reader with a chapter list, a comic reader, and the first pass of the Wenku8
+source are in place.
 
 What works today:
 
@@ -32,8 +32,12 @@ What works today:
   pinch, pan by dragging or with two fingers.
 - Novels are set in a serif CJK face that ships with the app (a GB 2312 subset of Noto
   Serif SC; see `assets/fonts/README.md`), with every paragraph indented two characters.
+- **Wenku8**: add a book by its page address or number. The book page and catalog are
+  fetched over NSH's network stack, the cover is cached on the shelf, and each chapter is
+  fetched as it is read. Parsing lives in `sukima-wenku8`; the app's `src/source.rs` is the
+  transport.
 
-Not there yet: the Wenku8 source, vertical text and ruby.
+Not there yet: an offline cache and update checks for Wenku8, vertical text and ruby.
 
 ## Requirements
 
@@ -56,6 +60,7 @@ the platform crate directly.
 ├── src/                  the app (NSH root component, screens, widgets)
 │   ├── lib.rs            `App`, mounted by nsh and by main.rs
 │   ├── state.rs          the shelf and the open book, as signals
+│   ├── source.rs         Wenku8 over NSH's network stack
 │   ├── theme.rs          the palette
 │   ├── screens/          library, reader
 │   └── widgets/          book card, buttons
@@ -63,7 +68,7 @@ the platform crate directly.
 │   ├── sukima-core/      the domain: Book, Library, progress
 │   ├── sukima-formats/   TXT, EPUB and CBZ importers
 │   ├── sukima-store/     the library on disk
-│   └── sukima-wenku8/    Wenku8 URLs and page parsers
+│   └── sukima-wenku8/    Wenku8 URLs, page decoding and parsers
 ├── docs/                 architecture, roadmap, what Sukima asks of NSH
 ├── nsh.json              the NSH app: name, id, window, file types
 └── theme.json            design tokens

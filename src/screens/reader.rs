@@ -133,15 +133,12 @@ fn body(state: AppState) -> impl IntoElement {
             measured.set_per_page(lines_per_page(bounds.size.height.0));
         })
         .child(dynamic(move || {
-            let comic = page_state
-                .opened
-                .get()
-                .and_then(|opened| {
-                    opened
-                        .current()
-                        .map(|chapter| matches!(chapter.body, ChapterBody::Images(_)))
-                })
-                .unwrap_or(false);
+            let comic = page_state.opened.get().is_some_and(|opened| {
+                opened
+                    .current()
+                    .and_then(|chapter| chapter.body.as_ref())
+                    .is_some_and(|body| matches!(body, ChapterBody::Images(_)))
+            });
             if comic {
                 crate::screens::comic::stage(page_state.clone())
             } else {
@@ -180,7 +177,7 @@ fn page(state: AppState) -> View {
     let heading = chapter
         .as_ref()
         .map_or_else(String::new, |chapter| chapter.title.clone());
-    let content = match chapter.map(|chapter| chapter.body) {
+    let content = match chapter.and_then(|chapter| chapter.body) {
         Some(ChapterBody::Text(body)) => text_column(state.clone(), body),
         Some(ChapterBody::Images(pages)) => view().flex_1().items_center().justify_center().child(
             text(format!(
@@ -190,11 +187,7 @@ fn page(state: AppState) -> View {
             .text_size(px(14.0))
             .text_color(palette.muted),
         ),
-        None => view()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .child(text("This chapter is empty.")),
+        None => chapter_loading(state.clone()),
     };
 
     sheet
@@ -213,6 +206,37 @@ fn page(state: AppState) -> View {
         )
         .child(content)
         .child(folio(state))
+}
+
+/// What a remote chapter shows while it is on its way, or when it failed.
+fn chapter_loading(state: AppState) -> View {
+    let palette = palette();
+    let error = state.chapter_notice.get();
+    let message = error.as_ref().map_or_else(
+        || "Fetching this chapter from Wenku8…".to_owned(),
+        |error| error.to_string(),
+    );
+    let retry = state.clone();
+    view()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(px(10.0))
+        .px(px(24.0))
+        .child(
+            text(message)
+                .text_size(px(13.0))
+                .text_color(if error.is_some() {
+                    palette.accent
+                } else {
+                    palette.muted
+                }),
+        )
+        .child(if error.is_some() {
+            ghost_button("Try again", move || retry.ensure_chapter()).into_element()
+        } else {
+            view().into_element()
+        })
 }
 
 /// The chapter's text as a tall column behind the page's window.

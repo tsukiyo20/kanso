@@ -1,0 +1,179 @@
+//! Wenku8 over the network.
+//!
+//! [`sukima_wenku8`] knows the site's addresses and its pages; this module
+//! is the transport, using NSH's `fetch` so requests pass through the
+//! engine's network stack. It also turns the pages' bytes into text, following
+//! the encoding each page declares.
+//!
+//! Requests name Sukima and its address, so the site can see who is reading;
+//! only the read-only pages a reader asks for are fetched.
+
+use nsh_core::prelude::*;
+use sukima_formats::CoverImage;
+use sukima_wenku8::{
+    BookId as WenkuBookId, BookInfo, ChapterRef, DEFAULT_BASE, Wenku8, decode_page, parse_book,
+    parse_catalog, parse_chapter,
+};
+
+/// The user agent every request carries.
+pub const USER_AGENT: &str = concat!(
+    "Sukima/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/20Tsuki/sukima)"
+);
+
+/// A book's metadata and catalog, as two fetched pages give them.
+#[derive(Debug, Clone)]
+pub struct RemoteBook {
+    /// The book's title, author and cover.
+    pub info: BookInfo,
+    /// Its chapters, in reading order.
+    pub chapters: Vec<ChapterRef>,
+}
+
+/// Fetches a book's page and then its catalog.
+pub async fn book(id: WenkuBookId) -> Result<RemoteBook, String> {
+    let site = Wenku8::new(DEFAULT_BASE);
+    let page_url = site.book_url(id);
+    let html = fetch_html(&page_url).await?;
+    let info = parse_book(&html, &page_url);
+    if info.title.trim().is_empty() {
+        return Err(format!("{page_url}: the page had no title"));
+    }
+    let catalog_url = info
+        .catalog
+        .clone()
+        .ok_or_else(|| format!("{page_url}: the page had no catalog link"))?;
+    let catalog_html = fetch_html(&catalog_url).await?;
+    let chapters = parse_catalog(&catalog_html, &catalog_url);
+    if chapters.is_empty() {
+        return Err(format!("{catalog_url}: the catalog had no chapters"));
+    }
+    Ok(RemoteBook { info, chapters })
+}
+
+/// Fetches one chapter's text.
+pub async fn chapter(url: &str) -> Result<String, String> {
+    let html = fetch_html(url).await?;
+    parse_chapter(&html).ok_or_else(|| format!("{url}: the page had no text"))
+}
+
+/// Fetches a cover image, still encoded as the site served it.
+pub async fn cover(url: &str) -> Result<CoverImage, String> {
+    let response = fetch_response(url).await?;
+    if response.body.is_empty() {
+        return Err(format!("{url}: the cover was empty"));
+    }
+    let media_type = response
+        .header("content-type")
+        .and_then(|value| value.split(';').next())
+        .map(str::trim)
+        .filter(|value| value.starts_with("image/"))
+        .map(str::to_owned)
+        .or_else(|| sniff_image(&response.body).map(str::to_owned))
+        .ok_or_else(|| format!("{url}: the cover was not an image"))?;
+    Ok(CoverImage {
+        bytes: response.body,
+        media_type,
+    })
+}
+
+/// The media type of an image's first bytes, for a server that does not say.
+fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        [b'B', b'M', ..] => Some("image/bmp"),
+        _ => None,
+    }
+}
+
+/// Fetches `url` and decodes its page.
+async fn fetch_html(url: &str) -> Result<String, String> {
+    let response = fetch_response(url).await?;
+    let html = decode_page(&response.body);
+    if looks_like_a_challenge(&html) {
+        return Err(format!(
+            "{url}: Wenku8 answered with a Cloudflare challenge"
+        ));
+    }
+    if html.trim().is_empty() {
+        return Err(format!("{url}: the page was empty"));
+    }
+    Ok(html)
+}
+
+/// Fetches `url` as a person reading Wenku8 would.
+async fn fetch_response(url: &str) -> Result<HttpResponse, String> {
+    let request = HttpRequest::get(url)
+        .header("User-Agent", USER_AGENT)
+        .header(
+            "Accept",
+            "text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8",
+        )
+        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
+    let response = fetch(request)
+        .await
+        .map_err(|error| format!("{url}: {error}"))?;
+    if !response.ok() {
+        let hint = match response.status() {
+            403 => " (the site may be challenging this network)",
+            404 => " (no such page)",
+            429 => " (too many requests)",
+            500..=599 => " (the site is having trouble)",
+            _ => "",
+        };
+        return Err(format!("{url}: HTTP {}{hint}", response.status()));
+    }
+    Ok(response)
+}
+
+/// Whether a 200 response is Cloudflare's interstitial rather than the page.
+fn looks_like_a_challenge(html: &str) -> bool {
+    html.contains("Just a moment...")
+        || html.contains("cf-chl-")
+        || html.contains("Attention Required! | Cloudflare")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_challenge_is_recognised() {
+        assert!(looks_like_a_challenge(
+            "<title>Just a moment...</title><div id=\"cf-chl-widget\"></div>"
+        ));
+        assert!(!looks_like_a_challenge(
+            "<html><body><div id=\"content\">正文</div></body></html>"
+        ));
+    }
+
+    #[test]
+    fn an_image_is_recognised_without_its_content_type() {
+        assert_eq!(sniff_image(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(sniff_image(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
+        assert_eq!(sniff_image(b"GIF89a"), Some("image/gif"));
+        assert_eq!(
+            sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 "),
+            Some("image/webp")
+        );
+        assert_eq!(sniff_image(b"not an image"), None);
+    }
+}
