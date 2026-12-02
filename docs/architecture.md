@@ -99,7 +99,9 @@ renamed and cut down by `scripts/subset-font.py` (its provenance and license are
 `registry.assets(assets!())`, so the engine registers it before the first frame;
 the reader names it and falls back to the system serif for the rare characters a
 GB 2312 subset lacks. The interface stays in the system sans: only the page is a
-book.
+book. The page asks the engine for a first-line indent of two characters
+(`textIndent`, NSH 0.8), so paragraph structure never enters the text as spaces and
+the saved offsets stay true.
 
 ## Finding a chapter
 

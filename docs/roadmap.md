@@ -18,11 +18,8 @@ Done:
 - A chapter list, with the current chapter in view.
 - A wheel or trackpad flick turns the page, one page per gesture.
 - A serif CJK book face, subset to GB 2312, shipped with its license.
-
-Next:
-
-- The two-character first-line indent, once the NSH release that carries `textIndent`
-  is out (merged upstream; 0.7.2 predates it).
+- The two-character first-line indent, on the engine's own `textIndent` (shipped in
+  NSH 0.8).
 
 ## M2 — The shelf (done)
 

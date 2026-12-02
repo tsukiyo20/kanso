@@ -1,13 +1,13 @@
 # What Sukima needs from NSH
 
-Sukima is built on [Native Shell](https://github.com/longbridge/nsh) 0.7. This page records
+Sukima is built on [Native Shell](https://github.com/longbridge/nsh) 0.8. This page records
 what NSH already gives us, what it does not, and which gaps belong in NSH at all — because
 NSH's contribution guide draws that line sharply, and most of what an app wants is not
 NSH's business.
 
 ## How NSH decides
 
-From NSH's `CONTRIBUTING.md` (0.7.2):
+From NSH's `CONTRIBUTING.md`:
 
 - NSH is a GUI framework: native views, layout, text, input, animation, the reactive runtime
   and the toolchain. It is not an application platform.
@@ -25,7 +25,7 @@ That test is what we apply below.
 
 ## What NSH already covers
 
-| Sukima needs | NSH 0.7 |
+| Sukima needs | NSH 0.8 |
 |---|---|
 | A Rust-only app, no JS runtime | `nsh.json` `"rust"` + `"root"`; `#[component]`, `#[native_module]` |
 | Opening files | `pick_paths(OpenDialog::files().filter(..))` — native panels on macOS, Windows, Linux |
@@ -44,12 +44,12 @@ That test is what we apply below.
 | Persistence | `data_dir()` plus the app's own file (JSON, here) |
 | Packaging | `nsh package` for macOS, Windows and Linux |
 
-Sukima's first three milestones need no change to NSH beyond the indent below, which is
-already merged and waits only for a release.
+Sukima's first three milestones need no change to NSH beyond the indent below, which
+shipped in 0.8.
 
 ## The gaps
 
-### 1. First-line indent (`text-indent`) — merged, waiting for a release
+### 1. First-line indent (`text-indent`) — shipped in 0.8
 
 Filed as [longbridge/nsh#3692](https://github.com/longbridge/nsh/issues/3692), implemented in
 [longbridge/nsh#3774](https://github.com/longbridge/nsh/pull/3774) and merged on 2026-12-01
@@ -63,10 +63,10 @@ the offset belongs to the paragraph, inside the text engine. NSH now has `textIn
 start and after every `\n`, on every engine. A value that is not positive is no indent on
 every backend, as documented in NSH's `docs/dev/text.md`.
 
-The merged change is not in a release yet: NSH 0.7.2 predates it, so Sukima's `Cargo.toml`
-still asks for 0.7.2 and the reader sets paragraphs flush left. Adopting it is one style
-property once 0.7.3 (or the next nightly) is out. Prefixing `　　` stays rejected: it would
-corrupt every saved position.
+The change shipped in NSH 0.8.0, and Sukima asks for 0.8.0: the reader sets
+`text_indent(px(36.0))` on the chapter text, two characters at the page's 18 pt type, so
+every paragraph starts in without a character entering the text. Prefixing `　　` stays
+rejected: it would corrupt every saved position.
 
 ### 2. Ruby (furigana) — later
 

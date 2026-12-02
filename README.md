@@ -31,14 +31,13 @@ What works today:
   pages decoded off the main thread with the next spread ready; zoom with `+`/`−` or a
   pinch, pan by dragging or with two fingers.
 - Novels are set in a serif CJK face that ships with the app (a GB 2312 subset of Noto
-  Serif SC; see `assets/fonts/README.md`).
+  Serif SC; see `assets/fonts/README.md`), with every paragraph indented two characters.
 
-Not there yet: the Wenku8 source, the two-character first-line indent (merged into NSH,
-waiting for a release), vertical text and ruby.
+Not there yet: the Wenku8 source, vertical text and ruby.
 
 ## Requirements
 
-- [NSH](https://nsh.dev) 0.7 (`nsh` on `PATH`)
+- [NSH](https://nsh.dev) 0.8 (`nsh` on `PATH`)
 - Rust 1.97 or newer
 
 ```sh

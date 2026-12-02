@@ -33,6 +33,8 @@ const FOOTER_HEIGHT: f32 = 36.0;
 const TYPE_SIZE: f32 = 18.0;
 /// The height of one line of the book.
 const LINE_HEIGHT: f32 = 34.0;
+/// The first line of a paragraph, indented two characters in.
+const PARAGRAPH_INDENT: f32 = 2.0 * TYPE_SIZE;
 /// The fewest lines a page holds, however short the window.
 const MIN_LINES: usize = 5;
 /// The height of one row of the chapter list.
@@ -226,6 +228,7 @@ fn text_column(state: AppState, body: String) -> View {
                 .font_family(book_family())
                 .text_size(px(TYPE_SIZE))
                 .line_height(px(LINE_HEIGHT))
+                .text_indent(px(PARAGRAPH_INDENT))
                 .text_justify()
                 .text_color(palette.ink)
                 .on_text_layout(move |geometry: &nsh_core::TextGeometry| {
