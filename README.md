@@ -27,7 +27,8 @@ What works today:
   warm wooden cabinet with a linen back, real page edges and a spine, turned a little
   into the room and lifting when the pointer finds them.
 - A quiet left rail filters the shelf by all, reading, finished, local or Wenku8 books;
-  search by title or author (`⌘F`), three orders, and a continue-reading band.
+  search by title or author (`⌘F`, then Return), three orders, and a
+  continue-reading band.
 - **English, 简体中文 and 繁體中文**, following the system or chosen in Settings; every
   label and error the reader sees is translated. The app remembers the choice.
 - **Light, dark or system appearance**, chosen in the same sheet and applied at once;

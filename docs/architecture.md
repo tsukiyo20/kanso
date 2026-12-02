@@ -93,7 +93,7 @@ rebuilds on a filter, a search or a sort; the search field stays outside it, so 
 cursor is not disturbed.
 
 Search matches titles and authors, case aside; the sort is recent (last opened), added
-or title. `⌘F` puts the cursor in the search field and `Escape` clears it. The left rail
+or title. `⌘F` puts the cursor in the search field, Return applies the query, and `Escape` clears it. The left rail
 filters by all, reading, finished, local or Wenku8 books; a filter with no books gets
 its own empty state, and a search with no matches offers to clear itself.
 
