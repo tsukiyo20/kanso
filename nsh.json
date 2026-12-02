@@ -3,7 +3,7 @@
   "id": "dev.sukima.reader",
   "version": "0.1.0",
   "build": 1,
-  "nsh": ">=0.7, <0.8",
+  "nsh": ">=0.8, <0.9",
   "rust": ".",
   "root": "App",
   "theme": "theme.json",
