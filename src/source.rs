@@ -8,11 +8,13 @@
 //! Requests name Sukima and its address, so the site can see who is reading;
 //! only the read-only pages a reader asks for are fetched.
 
+use std::time::Duration;
+
 use nsh_core::prelude::*;
 use sukima_formats::CoverImage;
 use sukima_wenku8::{
-    BookId as WenkuBookId, BookInfo, ChapterRef, DEFAULT_BASE, Wenku8, decode_page, parse_book,
-    parse_catalog, parse_chapter,
+    BookId as WenkuBookId, BookInfo, ChapterRef, DEFAULT_BASE, Wenku8, decode_page,
+    has_chapter_content, parse_book, parse_catalog, parse_chapter,
 };
 
 /// The user agent every request carries.
@@ -55,7 +57,13 @@ pub async fn book(id: WenkuBookId) -> Result<RemoteBook, String> {
 /// Fetches one chapter's text.
 pub async fn chapter(url: &str) -> Result<String, String> {
     let html = fetch_html(url).await?;
-    parse_chapter(&html).ok_or_else(|| format!("{url}: the page had no text"))
+    match parse_chapter(&html) {
+        Some(text) => Ok(text),
+        // An illustration chapter has the content element but no text; it
+        // is still a chapter, and caching it empty lets a download go on.
+        None if has_chapter_content(&html) => Ok(String::new()),
+        None => Err(format!("{url}: the page had no text")),
+    }
 }
 
 /// Fetches a cover image, still encoded as the site served it.
@@ -120,28 +128,52 @@ async fn fetch_html(url: &str) -> Result<String, String> {
 }
 
 /// Fetches `url` as a person reading Wenku8 would.
+///
+/// Wenku8 rate-limits bursts, and a long download meets that limit. A 429,
+/// a 5xx or a dropped connection is retried after a pause; other refusals
+/// are final.
 async fn fetch_response(url: &str) -> Result<HttpResponse, String> {
-    let request = HttpRequest::get(url)
-        .header("User-Agent", USER_AGENT)
-        .header(
-            "Accept",
-            "text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8",
-        )
-        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
-    let response = fetch(request)
-        .await
-        .map_err(|error| format!("{url}: {error}"))?;
-    if !response.ok() {
-        let hint = match response.status() {
-            403 => " (the site may be challenging this network)",
-            404 => " (no such page)",
-            429 => " (too many requests)",
-            500..=599 => " (the site is having trouble)",
-            _ => "",
+    const RETRIES: u32 = 3;
+    for attempt in 0..=RETRIES {
+        let request = HttpRequest::get(url)
+            .header("User-Agent", USER_AGENT)
+            .header(
+                "Accept",
+                "text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8",
+            )
+            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
+        let response = fetch(request).await;
+        let (retry, error) = match response {
+            Ok(response) if response.ok() => return Ok(response),
+            Ok(response) => {
+                let status = response.status();
+                let hint = match status {
+                    403 => " (the site may be challenging this network)",
+                    404 => " (no such page)",
+                    429 => " (too many requests)",
+                    500..=599 => " (the site is having trouble)",
+                    _ => "",
+                };
+                (
+                    status == 429 || (500..=599).contains(&status),
+                    format!("{url}: HTTP {status}{hint}"),
+                )
+            }
+            Err(error) => {
+                // A capability refusal is not a network hiccup; retrying it
+                // cannot change the answer.
+                let refused = error.contains("is not granted") || error.contains("capabilities.");
+                (!refused, format!("{url}: {error}"))
+            }
         };
-        return Err(format!("{url}: HTTP {}{hint}", response.status()));
+        if !retry || attempt == RETRIES {
+            return Err(error);
+        }
+        let wait = 1_500_u64 << attempt;
+        log::warn!("wenku8: {error}; retrying in {wait} ms");
+        let _ = blocking(move || std::thread::sleep(Duration::from_millis(wait))).await;
     }
-    Ok(response)
+    unreachable!("the last attempt returns")
 }
 
 /// Whether a 200 response is Cloudflare's interstitial rather than the page.

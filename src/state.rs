@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nsh_core::WheelDelta;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
@@ -19,12 +19,15 @@ use sukima_core::{
     Book, BookFormat, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms,
 };
 use sukima_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook};
-use sukima_store::{CoverCache, Store};
+use sukima_store::{CachedCatalog, CachedChapter, ChapterEntry, CoverCache, Store};
 use sukima_wenku8::{BookId as WenkuBookId, ChapterRef};
 
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
+
+/// How old a cached Wenku8 catalog may be before opening checks it again.
+const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
 
 /// Which screen is in front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +57,19 @@ impl From<Chapter> for OpenedChapter {
             url: None,
         }
     }
+}
+
+/// How far a whole-book download has come.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    /// The book being downloaded.
+    pub book: BookId,
+    /// Chapters whose text is cached.
+    pub done: usize,
+    /// Chapters in the catalog.
+    pub total: usize,
+    /// Whether chapters are still being fetched.
+    pub running: bool,
 }
 
 /// A book whose chapters are loaded.
@@ -138,6 +154,8 @@ pub struct AppState {
     pub notice: Signal<Option<SharedString>>,
     /// Why the remote chapter in front could not be fetched.
     pub chapter_notice: Signal<Option<SharedString>>,
+    /// The whole-book download in progress or just finished.
+    pub download: Signal<Option<Download>>,
     /// Whether the Wenku8 address form is open.
     pub wenku8_open: Signal<bool>,
     /// What the Wenku8 address form holds.
@@ -148,6 +166,8 @@ pub struct AppState {
     remote_inflight: Rc<RefCell<HashSet<String>>>,
     /// Counts books opened; a late answer for an older one is dropped.
     open_token: Rc<Cell<u64>>,
+    /// Whether a catalog check is already running.
+    refresh_inflight: Rc<Cell<bool>>,
     /// The wheel deltas since the last page turn.
     paging: Rc<Cell<PageTurns>>,
     /// The decoded pages kept for turning back.
@@ -208,11 +228,13 @@ impl AppState {
             sort: signal(Sort::RecentlyOpened),
             notice: signal(None),
             chapter_notice: signal(None),
+            download: signal(None),
             wenku8_open: signal(false),
             wenku8_input: signal(String::new()),
             wenku8_error: signal(None),
             remote_inflight: Rc::new(RefCell::new(HashSet::new())),
             open_token: Rc::new(Cell::new(0)),
+            refresh_inflight: Rc::new(Cell::new(false)),
             comic: signal(Comic::default()),
             comic_view: signal(None),
             strip_sizes: signal(None),
@@ -302,6 +324,7 @@ impl AppState {
         });
         self.clear_comic();
         self.opened.set(None);
+        self.notice.set(None);
         self.screen.set(Screen::Reader);
 
         let BookSource::Local { path } = book.source.clone() else {
@@ -482,6 +505,7 @@ impl AppState {
                 library.upsert(book.clone());
                 state.library.set(library);
                 state.save_book(&book);
+                state.cache_remote_catalog(&book.id, &remote);
                 if state.open_token.get() != token {
                     // The reader moved on while the book was on its way; it
                     // is on the shelf, but does not take the screen.
@@ -508,18 +532,26 @@ impl AppState {
         });
     }
 
-    /// Opens a Wenku8 book by fetching its catalog again.
+    /// Opens a Wenku8 book from its cached catalog, or fetches one.
     fn open_remote(&self, book: Book, id: u32, chapter: usize, token: u64) {
+        if let Some(catalog) = self
+            .cached_catalog(&book.id)
+            .filter(|catalog| !catalog.chapters.is_empty())
+        {
+            self.show_remote(book.clone(), chapter_refs(&catalog), chapter);
+            self.check_updates_if_stale(book, id, token, catalog.checked_at);
+            return;
+        }
+
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
                 let result = crate::source::book(WenkuBookId(id)).await;
-                if state.open_token.get() != token {
-                    return;
-                }
                 match result {
                     Ok(remote) => {
-                        if state.screen.get_untracked() == Screen::Reader
+                        state.cache_remote_catalog(&book.id, &remote);
+                        if state.open_token.get() == token
+                            && state.screen.get_untracked() == Screen::Reader
                             && state.opened.get_untracked().is_none()
                         {
                             state.show_remote(book, remote.chapters, chapter);
@@ -527,7 +559,9 @@ impl AppState {
                     }
                     Err(error) => {
                         log::warn!("wenku8: {error}");
-                        state.notice.set(Some(error.into()));
+                        if state.open_token.get() == token {
+                            state.notice.set(Some(error.into()));
+                        }
                     }
                 }
             });
@@ -541,6 +575,299 @@ impl AppState {
         self.opened
             .set(Some(Opened::remote(book, chapters, chapter)));
         self.screen.set(Screen::Reader);
+        self.ensure_chapter();
+    }
+
+    /// A remote book's catalog from the database, when it has one.
+    fn cached_catalog(&self, id: &BookId) -> Option<CachedCatalog> {
+        let store = self.store.as_ref()?;
+        match store.cached_catalog(id) {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                log::warn!("wenku8 cache: {error}");
+                None
+            }
+        }
+    }
+
+    /// Writes a fetched catalog to the database, keeping chapter text.
+    fn cache_remote_catalog(&self, id: &BookId, remote: &crate::source::RemoteBook) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        let Some(catalog_url) = remote.info.catalog.as_deref() else {
+            return;
+        };
+        let entries: Vec<ChapterEntry> = remote
+            .chapters
+            .iter()
+            .map(|chapter| ChapterEntry {
+                title: chapter.title.clone(),
+                url: chapter.url.clone(),
+            })
+            .collect();
+        if let Err(error) = store.save_catalog(id, catalog_url, &entries, now_ms()) {
+            log::warn!("wenku8 cache: {error}");
+        }
+    }
+
+    /// The cached text of a chapter, when it is already on disk.
+    fn cached_chapter(&self, id: &BookId, url: &str) -> Option<String> {
+        let store = self.store.as_ref()?;
+        match store.cached_chapter(id, url) {
+            Ok(text) => text,
+            Err(error) => {
+                log::warn!("wenku8 cache: {error}");
+                None
+            }
+        }
+    }
+
+    /// Fills one chapter's body into the open book when it is still there.
+    fn fill_chapter(&self, book: &BookId, index: usize, url: &str, text: String) {
+        let Some(mut opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if opened.book.id != *book {
+            return;
+        }
+        let mut chapters = (*opened.chapters).clone();
+        let Some(chapter) = chapters.get_mut(index) else {
+            return;
+        };
+        if chapter.url.as_deref() != Some(url) {
+            return;
+        }
+        chapter.body = Some(ChapterBody::Text(text));
+        opened.chapters = Rc::new(chapters);
+        self.opened.set(Some(opened));
+        self.chapter_notice.set(None);
+    }
+
+    /// Checks a cached catalog in the background when it is old enough.
+    fn check_updates_if_stale(&self, book: Book, id: u32, token: u64, checked_at: i64) {
+        if now_ms().saturating_sub(checked_at) >= CATALOG_CHECK_MS {
+            self.refresh_catalog(book, id, token, false);
+        }
+    }
+
+    /// Asks the site for the open book's current catalog.
+    pub fn check_updates(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let BookSource::Wenku8 { id } = &opened.book.source else {
+            return;
+        };
+        self.refresh_catalog(opened.book.clone(), *id, self.open_token.get(), true);
+    }
+
+    /// Fetches every chapter of the open remote book that is not cached.
+    pub fn download_book(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if opened.book.format != BookFormat::Web {
+            return;
+        }
+        if self
+            .download
+            .get_untracked()
+            .is_some_and(|download| download.running)
+        {
+            self.notice
+                .set(Some("A download is already running.".into()));
+            return;
+        }
+        let Some(store) = self.store.clone() else {
+            self.notice.set(Some("No library database.".into()));
+            return;
+        };
+        let catalog = match store.cached_catalog(&opened.book.id) {
+            Ok(Some(catalog)) => catalog,
+            Ok(None) => {
+                self.notice
+                    .set(Some("Open the book once so its catalog is cached.".into()));
+                return;
+            }
+            Err(error) => {
+                log::warn!("wenku8 cache: {error}");
+                self.notice.set(Some(format!("{error}").into()));
+                return;
+            }
+        };
+        let missing: Vec<CachedChapter> = catalog
+            .chapters
+            .iter()
+            .filter(|chapter| !chapter.cached)
+            .cloned()
+            .collect();
+        let total = catalog.chapters.len();
+        let mut done = total.saturating_sub(missing.len());
+        if missing.is_empty() {
+            self.download.set(Some(Download {
+                book: opened.book.id.clone(),
+                done: total,
+                total,
+                running: false,
+            }));
+            self.notice
+                .set(Some("Every chapter is already downloaded.".into()));
+            return;
+        }
+
+        let book = opened.book.clone();
+        self.download.set(Some(Download {
+            book: book.id.clone(),
+            done,
+            total,
+            running: true,
+        }));
+        self.notice
+            .set(Some(format!("Downloading {}…", book.title).into()));
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                for chapter in missing {
+                    match crate::source::chapter(&chapter.url).await {
+                        Ok(text) => {
+                            let entry = ChapterEntry {
+                                title: chapter.title.clone(),
+                                url: chapter.url.clone(),
+                            };
+                            if let Err(error) = store.save_chapter(
+                                &book.id,
+                                &entry,
+                                chapter.position,
+                                &text,
+                                now_ms(),
+                            ) {
+                                log::warn!("wenku8 cache: {error}");
+                                state.download.set(None);
+                                state.notice.set(Some(format!("{error}").into()));
+                                return;
+                            }
+                            done += 1;
+                            state.download.set(Some(Download {
+                                book: book.id.clone(),
+                                done,
+                                total,
+                                running: true,
+                            }));
+                            state.fill_chapter_if_open(&book.id, &chapter.url, text);
+                            // Space the requests out: Wenku8 answers a
+                            // burst with HTTP 429.
+                            let _ =
+                                blocking(|| std::thread::sleep(Duration::from_millis(1_500))).await;
+                        }
+                        Err(error) => {
+                            log::warn!("wenku8 download: {error}");
+                            state.download.set(None);
+                            state.notice.set(Some(error.into()));
+                            return;
+                        }
+                    }
+                }
+                state.download.set(Some(Download {
+                    book: book.id.clone(),
+                    done,
+                    total,
+                    running: false,
+                }));
+                state
+                    .notice
+                    .set(Some(format!("Downloaded {}.", book.title).into()));
+            });
+        });
+    }
+
+    /// Fills a cached chapter into the open book when it is the one there.
+    fn fill_chapter_if_open(&self, book: &BookId, url: &str, text: String) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if opened.book.id != *book {
+            return;
+        }
+        let index = opened.chapter;
+        if opened
+            .chapters
+            .get(index)
+            .and_then(|chapter| chapter.url.as_deref())
+            != Some(url)
+        {
+            return;
+        }
+        self.fill_chapter(book, index, url, text);
+    }
+
+    /// Fetches a book's catalog and merges it into the cache.
+    fn refresh_catalog(&self, book: Book, id: u32, token: u64, manual: bool) {
+        if self.refresh_inflight.replace(true) {
+            if manual {
+                self.notice
+                    .set(Some("A catalog check is already running.".into()));
+            }
+            return;
+        }
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::source::book(WenkuBookId(id)).await;
+                state.refresh_inflight.set(false);
+                match result {
+                    Ok(remote) => {
+                        state.cache_remote_catalog(&book.id, &remote);
+                        state.update_catalog(&book.id, &remote, token);
+                        if manual && state.open_token.get() == token {
+                            state.notice.set(Some(
+                                format!("Wenku8 catalog has {} chapters.", remote.chapters.len())
+                                    .into(),
+                            ));
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!("wenku8 update: {error}");
+                        if manual && state.open_token.get() == token {
+                            state.notice.set(Some(error.into()));
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    /// Updates the shelf and the open book after a catalog fetch.
+    fn update_catalog(&self, id: &BookId, remote: &crate::source::RemoteBook, token: u64) {
+        let mut library = self.library.get_untracked();
+        if let Some(existing) = library.get(id).cloned() {
+            let mut book = existing;
+            book.title = remote.info.title.clone();
+            book.author = remote.info.author.clone();
+            book.chapter_count = remote.chapters.len();
+            library.upsert(book.clone());
+            self.library.set(library);
+            self.save_book(&book);
+        } else {
+            return;
+        }
+
+        if self.open_token.get() != token {
+            return;
+        }
+        let Some(mut opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if opened.book.id != *id {
+            return;
+        }
+        let (chapters, chapter) = merge_catalog(&opened, &remote.chapters);
+        opened.book.title = remote.info.title.clone();
+        opened.book.author = remote.info.author.clone();
+        opened.book.chapter_count = remote.chapters.len();
+        opened.chapters = Rc::new(chapters);
+        opened.chapter = chapter;
+        self.opened.set(Some(opened));
         self.ensure_chapter();
     }
 
@@ -559,36 +886,47 @@ impl AppState {
         let Some(url) = chapter.url.clone() else {
             return;
         };
+        let title = chapter.title.clone();
+        let book = opened.book.id.clone();
+        let index = opened.chapter;
+        if let Some(text) = self.cached_chapter(&book, &url) {
+            // Let the reader show the chapter on its next frame before the
+            // text mounts; a text that is already there when the screen is
+            // first built never reports its lines, and pagination stays at
+            // one page.
+            let state = self.clone();
+            let cached_url = url.clone();
+            Owner::detached().run(move || {
+                spawn(async move {
+                    let _ = blocking(|| std::thread::sleep(Duration::from_millis(16))).await;
+                    state.fill_chapter(&book, index, &cached_url, text);
+                });
+            });
+            return;
+        }
         if !self.remote_inflight.borrow_mut().insert(url.clone()) {
             return;
         }
         self.chapter_notice.set(None);
         let state = self.clone();
-        let book = opened.book.id.clone();
-        let index = opened.chapter;
         Owner::detached().run(move || {
             spawn(async move {
                 let result = crate::source::chapter(&url).await;
                 state.remote_inflight.borrow_mut().remove(&url);
                 match result {
                     Ok(text) => {
-                        let Some(mut opened) = state.opened.get_untracked() else {
-                            return;
-                        };
-                        if opened.book.id != book {
-                            return;
+                        if let Some(store) = &state.store {
+                            let entry = ChapterEntry {
+                                title: title.clone(),
+                                url: url.clone(),
+                            };
+                            if let Err(error) =
+                                store.save_chapter(&book, &entry, index, &text, now_ms())
+                            {
+                                log::warn!("wenku8 cache: {error}");
+                            }
                         }
-                        let mut chapters = (*opened.chapters).clone();
-                        let Some(chapter) = chapters.get_mut(index) else {
-                            return;
-                        };
-                        if chapter.url.as_deref() != Some(url.as_str()) {
-                            return;
-                        }
-                        chapter.body = Some(ChapterBody::Text(text));
-                        opened.chapters = Rc::new(chapters);
-                        state.opened.set(Some(opened));
-                        state.chapter_notice.set(None);
+                        state.fill_chapter(&book, index, &url, text);
                     }
                     Err(error) => {
                         log::warn!("wenku8: {error}");
@@ -701,6 +1039,13 @@ impl AppState {
 
     /// Replaces the page's lines with the text engine's last layout.
     pub fn set_lines(&self, lines: Vec<u32>) {
+        // A hidden or not-yet-measured text reports no lines; that is not a
+        // chapter with no text, and must not throw away the page's lines.
+        // The chapter list also covers the page, so its layout is not the
+        // page's.
+        if lines.is_empty() || self.contents.get_untracked() {
+            return;
+        }
         let mut pagination = self.pagination.get_untracked();
         pagination.set_lines(lines);
         self.pagination.set(pagination);
@@ -1367,6 +1712,47 @@ fn comic_pages(comic: &Comic, pages: &[ImagePage], total: usize) -> Vec<(usize, 
         .collect()
 }
 
+/// Merges a fetched catalog into an open book: loaded bodies follow their
+/// URLs, and the reader stays at the chapter they were on when it is still
+/// there.
+fn merge_catalog(opened: &Opened, chapters: &[ChapterRef]) -> (Vec<OpenedChapter>, usize) {
+    let bodies: std::collections::HashMap<String, ChapterBody> = opened
+        .chapters
+        .iter()
+        .filter_map(|chapter| chapter.url.clone().zip(chapter.body.clone()))
+        .collect();
+    let current = opened.current().and_then(|chapter| chapter.url.clone());
+    let chapters: Vec<OpenedChapter> = chapters
+        .iter()
+        .map(|chapter| OpenedChapter {
+            title: chapter.title.clone(),
+            body: bodies.get(&chapter.url).cloned(),
+            url: Some(chapter.url.clone()),
+        })
+        .collect();
+    let chapter = current
+        .and_then(|url| {
+            chapters
+                .iter()
+                .position(|chapter| chapter.url.as_deref() == Some(url.as_str()))
+        })
+        .unwrap_or_else(|| opened.chapter.min(chapters.len().saturating_sub(1)));
+    (chapters, chapter)
+}
+
+/// A cached catalog as the reader opens it; the text is fetched one chapter
+/// at a time.
+fn chapter_refs(catalog: &CachedCatalog) -> Vec<ChapterRef> {
+    catalog
+        .chapters
+        .iter()
+        .map(|chapter| ChapterRef {
+            title: chapter.title.clone(),
+            url: chapter.url.clone(),
+        })
+        .collect()
+}
+
 /// Whether `book` is what the search field asks for: a title or an author
 /// that contains the query, case aside.
 fn matches(book: &Book, query: &str) -> bool {
@@ -1415,6 +1801,51 @@ mod tests {
         let book = book("The Long Night", Some("A. Writer"));
         assert!(matches(&book, "long "));
         assert!(!matches(&book, "long  night"), "two spaces are not one");
+    }
+
+    #[test]
+    fn a_catalog_refresh_keeps_bodies_and_follows_the_chapter_by_url() {
+        let book = Book::new(
+            "wenku8:1",
+            "A Remote Book",
+            BookFormat::Web,
+            BookSource::Wenku8 { id: 1 },
+            0,
+        );
+        let old = Opened {
+            book,
+            chapters: Rc::new(vec![
+                OpenedChapter {
+                    title: "One".to_owned(),
+                    body: Some(ChapterBody::Text("first".to_owned())),
+                    url: Some("https://example.test/1.htm".to_owned()),
+                },
+                OpenedChapter {
+                    title: "Two".to_owned(),
+                    body: Some(ChapterBody::Text("second".to_owned())),
+                    url: Some("https://example.test/2.htm".to_owned()),
+                },
+            ]),
+            chapter: 1,
+        };
+        let fetched = vec![
+            ChapterRef {
+                title: "A new first".to_owned(),
+                url: "https://example.test/0.htm".to_owned(),
+            },
+            ChapterRef {
+                title: "Two".to_owned(),
+                url: "https://example.test/2.htm".to_owned(),
+            },
+        ];
+        let (chapters, chapter) = merge_catalog(&old, &fetched);
+        assert_eq!(chapter, 1, "the reader stays on the same URL");
+        assert_eq!(chapters.len(), 2);
+        assert_eq!(chapters[0].body, None);
+        assert_eq!(
+            chapters[1].body,
+            Some(ChapterBody::Text("second".to_owned()))
+        );
     }
 
     #[test]

@@ -11,7 +11,7 @@ that can be tested without a window.
 ├──────────────────────────────────────────────────────────┤
 │ crates/sukima-formats    TXT · EPUB · CBZ → chapters     │
 │ crates/sukima-wenku8     Wenku8 pages → chapters         │
-│ crates/sukima-store      SQLite library                  │
+│ crates/sukima-store      SQLite library and source cache  │
 ├──────────────────────────────────────────────────────────┤
 │ crates/sukima-core       Book · Library · ReadingProgress│
 └──────────────────────────────────────────────────────────┘
@@ -118,25 +118,46 @@ A Wenku8 book has no file of its own. `BookSource::Wenku8` keeps its numeric id 
 `BookFormat::Web` tells the shelf it is a web book. Adding one takes a page address or a
 number (`sukima_wenku8::parse_book_id`), fetches the book page, reads its title, author,
 cover and catalog address, then fetches the catalog. The cover is downloaded once and
-stored beside the other covers; the catalog is not persisted yet.
+stored beside the other covers.
+
+The catalog and chapter text are cached in SQLite, beside the library. A catalog row
+keeps its URL and check time; a chapter row keeps its heading, order, URL, optional body
+and fetch time, keyed by URL. A refresh updates headings and order in place, so chapter
+text for a URL the site still lists survives; URLs the site dropped are deleted with
+their text. The store never loads every body into memory: `cached_catalog` reports which
+chapters have text, and `cached_chapter` reads the one the reader asks for. A remote book
+therefore opens from the cache immediately and works offline, chapter by chapter.
 
 Chapters are fetched lazily. `OpenedChapter` has a heading and an optional body: a local
 book fills every body when it is imported, while a remote book starts with none and names
 the URL each body comes from. Opening a book, turning a chapter or picking one from the
-contents calls `AppState::ensure_chapter`, which fetches only the chapter in front and
-fills it into the open book's chapter list. A request in flight is not repeated; a late
+contents calls `AppState::ensure_chapter`: it reads the body from SQLite when it is there,
+else fetches the chapter and writes it back. A request in flight is not repeated; a late
 answer for a chapter the reader has left is kept in the list, so going back does not fetch
 it again. Until the body arrives the page says so; a failure says why and offers a retry.
+A chapter page with a content element but no text (an illustration chapter) is cached as
+empty and does not stop a download.
+
+**Download all** in the contents panel loops over the catalog's chapters whose body is
+missing, fetches them one at a time and commits each body as it arrives. The delay between
+chapters is deliberate, and the transport retries a 429, a 5xx or a dropped connection
+with a growing pause; Wenku8 rate-limits a burst. A download that is interrupted keeps
+what it already wrote, and the next one resumes from the first missing chapter.
+
+A cached catalog older than six hours is checked again when its book is opened; the
+contents panel's **Check** asks for it explicitly. The fetched catalog is merged by URL
+and the reader stays on the chapter URL they were on. A catalog that cannot be fetched,
+because the app is offline, leaves the cached one in place.
 
 `src/source.rs` is the transport. It calls NSH's `fetch` with Sukima's own user agent and
 decodes the response with `sukima_wenku8::decode_page`, which follows the page's `charset`
 (GBK, GB2312, Big5, UTF-8; GB18030 when it says nothing). The parsers themselves never
 touch the network, so they are tested against synthetic markup without a connection.
 
-The app currently has no `capabilities` declaration, so this development build may reach
-the site. A release will declare a `network` grant for `www.wenku8.net` and
-`img.wenku8.com`; that is part of the source's remaining work, with an offline cache and
-update checks.
+`nsh.json` declares only what the app uses: `network` for `www.wenku8.net` and
+`img.wenku8.com`, `fs.read` for `${dataDir}` (covers are local images), `picker` for
+imports, plus `windows` and `application` for the window itself. Declaring capabilities
+turns everything else off, which is why imports and the window are listed too.
 
 ## Reading a comic
 
@@ -165,10 +186,11 @@ a long chapter does not fill memory.
 `"root"`), so there is no JavaScript runtime in the process. NSH's Rust API is the
 whole API surface we need, and it keeps start-up and memory small.
 
-**SQLite for the library.** Books, progress and later bookmarks and cached chapters
-are rows, not a document; adding a bookmark should not rewrite the whole library. The
-database lives beside the app's `storage.json`, uses WAL, and keeps its schema version
-in `user_version`. Covers and the imported books themselves stay on disk.
+**SQLite for the library and the source cache.** Books, progress, bookmarks, cached
+catalogs and chapter text are rows, not a document; a chapter download commits one row
+and an update keeps the bodies of URLs that are still listed. The database lives beside
+the app's `storage.json`, uses WAL, and keeps its schema version in `user_version`.
+Covers and imported books stay on disk; the cache holds text, not images or archives.
 
 **Formats are parsed, not rendered.** EPUB gives chapters, not CSS. The reader owns the
 typography: measure, line height, justification and spacing come from Sukima's theme, not
@@ -184,7 +206,8 @@ kept, and the next view is decoded behind the current one.
 - `sukima-core`: library semantics and progress.
 - `sukima-formats`: decoding, heading detection, EPUB package parsing, CBZ page order,
   with fixtures built in the tests.
-- `sukima-store`: books and progress round trips, schema version, covers.
+- `sukima-store`: books and progress round trips, schema versions, covers, and the
+  catalog/chapter cache (including refresh, deletion and a version-one upgrade).
 - `sukima-wenku8`: GBK decoding, book ids, and page parsers against synthetic markup
   shaped like captured pages.
 - The app's pagination (`src/pagination.rs`): page counts, offsets, reflow and the

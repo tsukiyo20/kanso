@@ -33,11 +33,13 @@ What works today:
 - Novels are set in a serif CJK face that ships with the app (a GB 2312 subset of Noto
   Serif SC; see `assets/fonts/README.md`), with every paragraph indented two characters.
 - **Wenku8**: add a book by its page address or number. The book page and catalog are
-  fetched over NSH's network stack, the cover is cached on the shelf, and each chapter is
-  fetched as it is read. Parsing lives in `sukima-wenku8`; the app's `src/source.rs` is the
+  fetched over NSH's network stack, the cover is cached on the shelf, and the catalog and
+  every chapter read are kept in SQLite. **Download all** fills the missing chapters for
+  offline reading; **Check** refreshes a cached catalog, keeping chapter text for URLs the
+  site still lists. Parsing lives in `sukima-wenku8`; the app's `src/source.rs` is the
   transport.
 
-Not there yet: an offline cache and update checks for Wenku8, vertical text and ruby.
+Not there yet: Wenku8 login and the official TXT package, vertical text and ruby.
 
 ## Requirements
 
@@ -67,7 +69,7 @@ the platform crate directly.
 ├── crates/
 │   ├── sukima-core/      the domain: Book, Library, progress
 │   ├── sukima-formats/   TXT, EPUB and CBZ importers
-│   ├── sukima-store/     the library on disk
+│   ├── sukima-store/     the SQLite library and source cache
 │   └── sukima-wenku8/    Wenku8 URLs, page decoding and parsers
 ├── docs/                 architecture, roadmap, what Sukima asks of NSH
 ├── nsh.json              the NSH app: name, id, window, file types

@@ -11,19 +11,65 @@
 
 mod covers;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sukima_core::{
     Book, BookFormat, BookId, BookSource, Error, Library, Position, ReadingProgress, Result,
 };
 
 pub use covers::CoverCache;
 
+/// One entry of a source's catalog, before or after its text is cached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChapterEntry {
+    /// The chapter's heading.
+    pub title: String,
+    /// The chapter's address at the source.
+    pub url: String,
+}
+
+/// A catalog entry as the cache has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedChapter {
+    /// The chapter's heading.
+    pub title: String,
+    /// The chapter's address at the source.
+    pub url: String,
+    /// Its place in the catalog, counted from zero.
+    pub position: usize,
+    /// Whether its text is in the cache.
+    pub cached: bool,
+    /// When its text was cached, in Unix milliseconds.
+    pub fetched_at: Option<i64>,
+}
+
+/// A remote book's cached catalog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedCatalog {
+    /// The page the catalog was read from.
+    pub catalog_url: String,
+    /// When the catalog was last checked, in Unix milliseconds.
+    pub checked_at: i64,
+    /// Its chapters, in reading order.
+    pub chapters: Vec<CachedChapter>,
+}
+
+impl CachedCatalog {
+    /// How many chapters have their text cached.
+    pub fn cached_count(&self) -> usize {
+        self.chapters
+            .iter()
+            .filter(|chapter| chapter.cached)
+            .count()
+    }
+}
+
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -49,8 +95,25 @@ CREATE TABLE IF NOT EXISTS progress (
     updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS remote_catalogs (
+    book_id TEXT PRIMARY KEY NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    catalog_url TEXT NOT NULL,
+    checked_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS remote_chapters (
+    book_id TEXT NOT NULL REFERENCES remote_catalogs(book_id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT,
+    fetched_at INTEGER,
+    PRIMARY KEY (book_id, url)
+);
+
 CREATE INDEX IF NOT EXISTS books_last_opened ON books(last_opened_at DESC);
 CREATE INDEX IF NOT EXISTS progress_updated ON progress(updated_at DESC);
+CREATE INDEX IF NOT EXISTS remote_chapters_order ON remote_chapters(book_id, position);
 "#;
 
 /// The library database at a path.
@@ -204,6 +267,174 @@ impl Store {
                     i64::try_from(progress.chapter).unwrap_or(i64::MAX),
                     position,
                     progress.updated_at,
+                ],
+            )
+            .map_err(database)?;
+        Ok(())
+    }
+
+    /// Reads a remote book's cached catalog, when it has one.
+    ///
+    /// Chapter text is not loaded; [`Self::cached_chapter`] reads the one
+    /// chapter a reader asks for.
+    pub fn cached_catalog(&self, id: &BookId) -> Result<Option<CachedCatalog>> {
+        let connection = self.connection()?;
+        let catalog: Option<(String, i64)> = connection
+            .query_row(
+                "SELECT catalog_url, checked_at FROM remote_catalogs WHERE book_id = ?1",
+                [id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(database)?;
+        let Some((catalog_url, checked_at)) = catalog else {
+            return Ok(None);
+        };
+
+        let mut statement = connection
+            .prepare(
+                "SELECT url, position, title, body IS NOT NULL, fetched_at
+                 FROM remote_chapters WHERE book_id = ?1 ORDER BY position, url",
+            )
+            .map_err(database)?;
+        let mut rows = statement.query([id.as_str()]).map_err(database)?;
+        let mut chapters = Vec::new();
+        while let Some(row) = rows.next().map_err(database)? {
+            let url = row.get::<_, String>(0).map_err(database)?;
+            let position = row.get::<_, i64>(1).map_err(database)?;
+            let title = row.get::<_, String>(2).map_err(database)?;
+            let cached = row.get::<_, i64>(3).map_err(database)? != 0;
+            let fetched_at = row.get::<_, Option<i64>>(4).map_err(database)?;
+            chapters.push(CachedChapter {
+                title,
+                url,
+                position: usize::try_from(position).unwrap_or(0),
+                cached,
+                fetched_at,
+            });
+        }
+        Ok(Some(CachedCatalog {
+            catalog_url,
+            checked_at,
+            chapters,
+        }))
+    }
+
+    /// Replaces a remote book's catalog, keeping cached text for chapters
+    /// whose URL is still there.
+    pub fn save_catalog(
+        &self,
+        id: &BookId,
+        catalog_url: &str,
+        chapters: &[ChapterEntry],
+        checked_at: i64,
+    ) -> Result<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction().map_err(database)?;
+        transaction
+            .execute(
+                "INSERT INTO remote_catalogs (book_id, catalog_url, checked_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(book_id) DO UPDATE SET
+                     catalog_url = excluded.catalog_url,
+                     checked_at = excluded.checked_at",
+                params![id.as_str(), catalog_url, checked_at],
+            )
+            .map_err(database)?;
+
+        for (position, chapter) in chapters.iter().enumerate() {
+            transaction
+                .execute(
+                    "INSERT INTO remote_chapters
+                        (book_id, url, position, title, body, fetched_at)
+                     VALUES (?1, ?2, ?3, ?4, NULL, NULL)
+                     ON CONFLICT(book_id, url) DO UPDATE SET
+                         position = excluded.position,
+                         title = excluded.title",
+                    params![
+                        id.as_str(),
+                        chapter.url.as_str(),
+                        i64::try_from(position).unwrap_or(i64::MAX),
+                        chapter.title.as_str(),
+                    ],
+                )
+                .map_err(database)?;
+        }
+
+        // A chapter the site no longer lists goes, with its text; the rest
+        // keep theirs because the upsert above only touched title and order.
+        let current: HashSet<&str> = chapters
+            .iter()
+            .map(|chapter| chapter.url.as_str())
+            .collect();
+        let stale: Vec<String> = {
+            let mut statement = transaction
+                .prepare("SELECT url FROM remote_chapters WHERE book_id = ?1")
+                .map_err(database)?;
+            let mut rows = statement.query([id.as_str()]).map_err(database)?;
+            let mut stale = Vec::new();
+            while let Some(row) = rows.next().map_err(database)? {
+                let url: String = row.get(0).map_err(database)?;
+                if !current.contains(url.as_str()) {
+                    stale.push(url);
+                }
+            }
+            stale
+        };
+        for url in stale {
+            transaction
+                .execute(
+                    "DELETE FROM remote_chapters WHERE book_id = ?1 AND url = ?2",
+                    params![id.as_str(), url],
+                )
+                .map_err(database)?;
+        }
+
+        transaction.commit().map_err(database)?;
+        Ok(())
+    }
+
+    /// The cached text of one chapter, when it has been fetched.
+    pub fn cached_chapter(&self, id: &BookId, url: &str) -> Result<Option<String>> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT body FROM remote_chapters WHERE book_id = ?1 AND url = ?2",
+                params![id.as_str(), url],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(Option::flatten)
+            .map_err(database)
+    }
+
+    /// Stores one chapter's text. The catalog entry must already exist.
+    pub fn save_chapter(
+        &self,
+        id: &BookId,
+        chapter: &ChapterEntry,
+        position: usize,
+        body: &str,
+        fetched_at: i64,
+    ) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute(
+                "INSERT INTO remote_chapters
+                    (book_id, url, position, title, body, fetched_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(book_id, url) DO UPDATE SET
+                     position = excluded.position,
+                     title = excluded.title,
+                     body = excluded.body,
+                     fetched_at = excluded.fetched_at",
+                params![
+                    id.as_str(),
+                    chapter.url.as_str(),
+                    i64::try_from(position).unwrap_or(i64::MAX),
+                    chapter.title.as_str(),
+                    body,
+                    fetched_at,
                 ],
             )
             .map_err(database)?;
@@ -380,5 +611,218 @@ mod tests {
             connection.pragma_update(None, "user_version", 99).unwrap();
         }
         assert!(matches!(Store::open(&path), Err(Error::Corrupt(_))));
+    }
+
+    fn remote_book() -> Book {
+        Book::new(
+            "wenku8:1",
+            "A Web Book",
+            BookFormat::Web,
+            BookSource::Wenku8 { id: 1 },
+            1,
+        )
+    }
+
+    fn entries() -> Vec<ChapterEntry> {
+        vec![
+            ChapterEntry {
+                title: "One".to_owned(),
+                url: "https://example.test/1.htm".to_owned(),
+            },
+            ChapterEntry {
+                title: "Two".to_owned(),
+                url: "https://example.test/2.htm".to_owned(),
+            },
+        ]
+    }
+
+    #[test]
+    fn a_catalog_and_its_chapters_round_trip() {
+        let (_directory, store) = store();
+        store.upsert_book(&remote_book()).unwrap();
+        store
+            .save_catalog(
+                &"wenku8:1".into(),
+                "https://example.test/index.htm",
+                &entries(),
+                10,
+            )
+            .unwrap();
+
+        let catalog = store.cached_catalog(&"wenku8:1".into()).unwrap().unwrap();
+        assert_eq!(catalog.catalog_url, "https://example.test/index.htm");
+        assert_eq!(catalog.checked_at, 10);
+        assert_eq!(catalog.chapters.len(), 2);
+        assert_eq!(catalog.cached_count(), 0);
+
+        store
+            .save_chapter(
+                &"wenku8:1".into(),
+                &entries()[0],
+                0,
+                "The first chapter.",
+                20,
+            )
+            .unwrap();
+        let catalog = store.cached_catalog(&"wenku8:1".into()).unwrap().unwrap();
+        assert_eq!(catalog.cached_count(), 1);
+        assert_eq!(catalog.chapters[0].fetched_at, Some(20));
+        assert_eq!(
+            store
+                .cached_chapter(&"wenku8:1".into(), &entries()[0].url)
+                .unwrap()
+                .as_deref(),
+            Some("The first chapter.")
+        );
+        assert_eq!(
+            store
+                .cached_chapter(&"wenku8:1".into(), &entries()[1].url)
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn refreshing_a_catalog_keeps_the_bodies_of_chapters_it_still_lists() {
+        let (_directory, store) = store();
+        store.upsert_book(&remote_book()).unwrap();
+        store
+            .save_catalog(
+                &"wenku8:1".into(),
+                "https://example.test/index.htm",
+                &entries(),
+                10,
+            )
+            .unwrap();
+        store
+            .save_chapter(
+                &"wenku8:1".into(),
+                &entries()[0],
+                0,
+                "The first chapter.",
+                20,
+            )
+            .unwrap();
+
+        let mut revised = entries();
+        revised.remove(1);
+        revised.insert(
+            0,
+            ChapterEntry {
+                title: "A new first chapter".to_owned(),
+                url: "https://example.test/0.htm".to_owned(),
+            },
+        );
+        store
+            .save_catalog(
+                &"wenku8:1".into(),
+                "https://example.test/index.htm",
+                &revised,
+                30,
+            )
+            .unwrap();
+
+        let catalog = store.cached_catalog(&"wenku8:1".into()).unwrap().unwrap();
+        assert_eq!(catalog.cached_count(), 1, "the kept URL keeps its body");
+        assert_eq!(catalog.chapters.len(), 2);
+        assert_eq!(catalog.chapters[0].title, "A new first chapter");
+        assert!(!catalog.chapters[0].cached);
+        assert!(catalog.chapters[1].cached);
+        assert_eq!(catalog.chapters[1].url, "https://example.test/1.htm");
+        assert_eq!(catalog.checked_at, 30);
+    }
+
+    #[test]
+    fn removing_a_book_removes_its_cache() {
+        let (_directory, store) = store();
+        store.upsert_book(&remote_book()).unwrap();
+        store
+            .save_catalog(
+                &"wenku8:1".into(),
+                "https://example.test/index.htm",
+                &entries(),
+                10,
+            )
+            .unwrap();
+        store
+            .save_chapter(
+                &"wenku8:1".into(),
+                &entries()[0],
+                0,
+                "The first chapter.",
+                20,
+            )
+            .unwrap();
+
+        store.remove_book(&"wenku8:1".into()).unwrap();
+        assert!(store.cached_catalog(&"wenku8:1".into()).unwrap().is_none());
+        assert!(
+            store
+                .cached_chapter(&"wenku8:1".into(), &entries()[0].url)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_chapter_needs_its_catalog() {
+        let (_directory, store) = store();
+        store.upsert_book(&remote_book()).unwrap();
+        assert!(matches!(
+            store.save_chapter(&"wenku8:1".into(), &entries()[0], 0, "No catalog.", 20),
+            Err(Error::Corrupt(_))
+        ));
+    }
+
+    #[test]
+    fn a_version_one_database_gains_the_cache_tables() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sukima.db");
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute_batch(
+                    "CREATE TABLE books (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        title TEXT NOT NULL,
+                        author TEXT,
+                        language TEXT,
+                        format TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        cover TEXT,
+                        chapter_count INTEGER NOT NULL DEFAULT 0,
+                        character_count INTEGER NOT NULL DEFAULT 0,
+                        added_at INTEGER NOT NULL,
+                        last_opened_at INTEGER
+                    );
+                    CREATE TABLE progress (
+                        book_id TEXT PRIMARY KEY NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                        chapter INTEGER NOT NULL,
+                        position TEXT NOT NULL,
+                        updated_at INTEGER NOT NULL
+                    );
+                    PRAGMA user_version = 1;",
+                )
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        store.upsert_book(&remote_book()).unwrap();
+        store
+            .save_catalog(
+                &"wenku8:1".into(),
+                "https://example.test/index.htm",
+                &entries(),
+                10,
+            )
+            .unwrap();
+        assert_eq!(
+            store
+                .cached_catalog(&"wenku8:1".into())
+                .unwrap()
+                .unwrap()
+                .chapters
+                .len(),
+            2
+        );
     }
 }

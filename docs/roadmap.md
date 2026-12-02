@@ -39,18 +39,27 @@ Done:
 Done:
 
 - Add a book by its page address or number; fetch the book page and catalog over NSH's
-  network stack with Wenku8's user agent, decode GBK, and cache the cover.
-- Read chapters lazily with the parsers in `sukima-wenku8`: the current chapter is fetched
-  when the reader reaches it, and the page shows the fetch and its errors.
+  network stack with Sukima's user agent, decode the page's encoding, and cache the cover.
+- Read chapters lazily with the parsers in `sukima-wenku8`: a chapter is read from the
+  SQLite cache when it is there, else fetched and cached, and the page shows the fetch and
+  its errors.
+- **Download all** fills every missing chapter into SQLite, one request at a time and
+  resumable, so the book can be read offline.
+- Update checks: an open book's catalog is rechecked after six hours, or on demand from
+  the contents panel; chapter text is kept by URL across a refresh.
 - `BookFormat::Web` and `BookSource::Wenku8` keep remote books on the same shelf and the
   same progress as imported ones.
+- A `network` capability for `www.wenku8.net` and `img.wenku8.com`, plus `picker`, window
+  and data-directory grants the app also uses.
 
 Left:
 
-- An offline cache of catalogs and chapters, and update checks.
-- A `network` capability naming `www.wenku8.net` and `img.wenku8.com` (the development
-  build declares none, so it is unrestricted).
-- Login, for the pages that need it; reading is anonymous for now.
+- Login: the native form, captcha, and session cookies; then the official TXT package.
+  Reading and the whole-book download above are anonymous. The site's login page
+  currently shows its closure notice and has not been tested, so this may not be
+  available at all.
+- Exporting a downloaded book to TXT or EPUB, if it is wanted outside Sukima.
+- Discovering books from inside the app (search or lists), not just a known address.
 
 ## M5 — Typography
 

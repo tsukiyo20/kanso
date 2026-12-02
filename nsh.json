@@ -23,5 +23,16 @@
         "application/vnd.comicbook+zip"
       ]
     }
-  ]
+  ],
+  "capabilities": {
+    "network": {
+      "hosts": ["www.wenku8.net", "img.wenku8.com"]
+    },
+    "application": true,
+    "windows": true,
+    "picker": true,
+    "fs": {
+      "read": ["${dataDir}"]
+    }
+  }
 }

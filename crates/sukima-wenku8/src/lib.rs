@@ -207,6 +207,13 @@ pub fn parse_catalog(html: &str, page_url: &str) -> Vec<ChapterRef> {
     chapters
 }
 
+/// Whether a chapter page has the `<div id="content">` a chapter's text
+/// lives in. An illustration chapter has one, but no text; a wrong page
+/// has neither.
+pub fn has_chapter_content(html: &str) -> bool {
+    element_inner_by_id(html, "content").is_some()
+}
+
 /// Reads a chapter page's text: paragraphs separated by `\n`.
 ///
 /// The text lives in `<div id="content">`; a page without it has no text.
@@ -678,6 +685,14 @@ mod tests {
             Some("没有正文")
         );
         assert_eq!(parse_chapter("<html><body>   </body></html>"), None);
+    }
+
+    #[test]
+    fn an_illustration_page_has_content_but_no_text() {
+        let html = r#"<html><body><div id="content"><img src="/image/1.jpg"></div></body></html>"#;
+        assert!(has_chapter_content(html));
+        assert_eq!(parse_chapter(html), None);
+        assert!(!has_chapter_content("<html><body>没有正文</body></html>"));
     }
 
     #[test]

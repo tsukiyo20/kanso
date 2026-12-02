@@ -11,6 +11,7 @@
 //! never cuts a line in half.
 
 use nsh_core::prelude::*;
+use sukima_core::BookFormat;
 use sukima_formats::ChapterBody;
 
 use crate::state::AppState;
@@ -178,6 +179,7 @@ fn page(state: AppState) -> View {
         .as_ref()
         .map_or_else(String::new, |chapter| chapter.title.clone());
     let content = match chapter.and_then(|chapter| chapter.body) {
+        Some(ChapterBody::Text(body)) if body.trim().is_empty() => empty_chapter(),
         Some(ChapterBody::Text(body)) => text_column(state.clone(), body),
         Some(ChapterBody::Images(pages)) => view().flex_1().items_center().justify_center().child(
             text(format!(
@@ -206,6 +208,22 @@ fn page(state: AppState) -> View {
         )
         .child(content)
         .child(folio(state))
+}
+
+/// A chapter that has its content element but no text: illustrations, or
+/// an empty chapter.
+fn empty_chapter() -> View {
+    let palette = palette();
+    view()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .px(px(24.0))
+        .child(
+            text("This chapter has no text.")
+                .text_size(px(13.0))
+                .text_color(palette.muted),
+        )
 }
 
 /// What a remote chapter shows while it is on its way, or when it failed.
@@ -319,7 +337,24 @@ fn contents_overlay(state: AppState) -> Vec<View> {
 fn contents_header(state: AppState) -> impl IntoElement {
     let palette = palette();
     let close = state.clone();
-    let counter = state;
+    let counter = state.clone();
+    let check = state.clone();
+    let download = state.clone();
+    let remote = state
+        .opened
+        .get_untracked()
+        .is_some_and(|opened| opened.book.format == BookFormat::Web);
+    let actions = if remote {
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .pt(px(7.0))
+            .child(ghost_button("Check", move || check.check_updates()))
+            .child(dynamic(move || download_control(download.clone())))
+    } else {
+        view()
+    };
     view()
         .px(px(26.0))
         .pt(px(22.0))
@@ -347,7 +382,31 @@ fn contents_header(state: AppState) -> impl IntoElement {
             .text_size(px(11.0))
             .text_color(palette.faint),
         )
+        .child(actions)
         .child(view().h(px(1.0)).w_full().mt(px(16.0)).bg(palette.line))
+}
+
+/// A remote book's download action, or how far it has come.
+fn download_control(state: AppState) -> AnyElement {
+    let palette = palette();
+    let current = state.opened.get_untracked().map(|opened| opened.book.id);
+    if let Some(download) = state
+        .download
+        .get()
+        .filter(|download| Some(&download.book) == current.as_ref())
+    {
+        let label = if download.running {
+            format!("Downloading {} / {}", download.done, download.total)
+        } else {
+            format!("Downloaded {} / {}", download.done, download.total)
+        };
+        return text(label)
+            .text_size(px(11.0))
+            .text_color(palette.muted)
+            .into_element();
+    }
+    let press = state;
+    ghost_button("Download all", move || press.download_book()).into_element()
 }
 
 /// Every chapter, the one in front marked, scrolled into view.
@@ -447,6 +506,14 @@ fn footer_hint(state: AppState) -> View {
         return crate::screens::comic::controls(state);
     }
     let palette = palette();
+    if let Some(notice) = state.notice.get() {
+        return view().child(
+            text(notice)
+                .number_of_lines(1)
+                .text_size(px(11.0))
+                .text_color(palette.accent),
+        );
+    }
     view().child(
         text(format!(
             "{} {} pages · {} {} chapters · space or scroll",
