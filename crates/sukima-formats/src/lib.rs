@@ -217,6 +217,11 @@ pub fn page_size(path: &Path, entry: &str) -> Result<(u32, u32)> {
     dimensions(&bytes, entry)
 }
 
+/// The size of an encoded image in pixels, without decoding its pixels.
+pub fn image_dimensions(bytes: &[u8]) -> Result<(u32, u32)> {
+    dimensions(bytes, "image")
+}
+
 /// The sizes of `entries` in pixels, reading the archive once.
 pub fn page_sizes(path: &Path, entries: &[String]) -> Result<Vec<(u32, u32)>> {
     let file = File::open(path)?;

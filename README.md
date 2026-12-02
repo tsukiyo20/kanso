@@ -36,8 +36,9 @@ What works today:
   fetched over NSH's network stack, the cover is cached on the shelf, and the catalog and
   every chapter read are kept in SQLite. **Download all** fills the missing chapters for
   offline reading; **Check** refreshes a cached catalog, keeping chapter text for URLs the
-  site still lists. Parsing lives in `sukima-wenku8`; the app's `src/source.rs` is the
-  transport.
+  site still lists. Illustration chapters are downloaded image by image into
+  `illustrations/` and shown as a vertical gallery. Parsing lives in `sukima-wenku8`; the
+  app's `src/source.rs` is the transport.
 
 Not there yet: Wenku8 login and the official TXT package, vertical text and ruby.
 

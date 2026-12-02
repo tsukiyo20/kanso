@@ -18,8 +18,11 @@ use nsh_core::prelude::*;
 use sukima_core::{
     Book, BookFormat, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms,
 };
-use sukima_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook};
-use sukima_store::{CachedCatalog, CachedChapter, ChapterEntry, CoverCache, Store};
+use sukima_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook, image_dimensions};
+use sukima_store::{
+    CachedCatalog, CachedChapter, CachedImage, ChapterEntry, CoverCache, ImageCache, ImageFile,
+    Store,
+};
 use sukima_wenku8::{BookId as WenkuBookId, ChapterRef};
 
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
@@ -38,6 +41,40 @@ pub enum Screen {
     Reader,
 }
 
+/// One illustration of a remote chapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteImage {
+    /// Its place in the chapter, counted from zero.
+    pub position: usize,
+    /// Its address at the source.
+    pub url: String,
+    /// The cached file, once it has been fetched.
+    pub file: Option<PathBuf>,
+    /// Its width in pixels, once known.
+    pub width: u32,
+    /// Its height in pixels, once known.
+    pub height: u32,
+}
+
+impl RemoteImage {
+    /// The cached file, when it has one.
+    pub fn path(&self) -> Option<&PathBuf> {
+        self.file.as_ref()
+    }
+}
+
+impl From<CachedImage> for RemoteImage {
+    fn from(image: CachedImage) -> Self {
+        Self {
+            position: image.position,
+            url: image.url,
+            file: image.file,
+            width: image.width,
+            height: image.height,
+        }
+    }
+}
+
 /// One chapter of an open book.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenedChapter {
@@ -47,6 +84,8 @@ pub struct OpenedChapter {
     pub body: Option<ChapterBody>,
     /// Where a remote chapter is read from.
     pub url: Option<String>,
+    /// A remote chapter's illustrations; empty for text and local chapters.
+    pub images: Vec<RemoteImage>,
 }
 
 impl From<Chapter> for OpenedChapter {
@@ -55,6 +94,7 @@ impl From<Chapter> for OpenedChapter {
             title: chapter.title,
             body: Some(chapter.body),
             url: None,
+            images: Vec::new(),
         }
     }
 }
@@ -106,6 +146,7 @@ impl Opened {
                         title: chapter.title,
                         body: None,
                         url: Some(chapter.url),
+                        images: Vec::new(),
                     })
                     .collect(),
             ),
@@ -164,6 +205,8 @@ pub struct AppState {
     pub wenku8_error: Signal<Option<SharedString>>,
     /// The remote chapters being fetched now, by URL.
     remote_inflight: Rc<RefCell<HashSet<String>>>,
+    /// The remote chapters whose illustrations are being fetched now.
+    image_inflight: Rc<RefCell<HashSet<String>>>,
     /// Counts books opened; a late answer for an older one is dropped.
     open_token: Rc<Cell<u64>>,
     /// Whether a catalog check is already running.
@@ -190,6 +233,8 @@ pub struct AppState {
     store: Option<Arc<Store>>,
     /// Where book covers are kept, beside the library.
     covers: Option<CoverCache>,
+    /// Where illustration files are kept, beside the library.
+    images: Option<ImageCache>,
 }
 
 impl AppState {
@@ -205,7 +250,10 @@ impl AppState {
                 }
             }
         });
-        let covers = directory.map(|directory| CoverCache::new(directory.join("covers")));
+        let covers = directory
+            .as_ref()
+            .map(|directory| CoverCache::new(directory.join("covers")));
+        let images = directory.map(|directory| ImageCache::new(directory.join("illustrations")));
         let library = store
             .as_ref()
             .and_then(|store| match store.load() {
@@ -233,6 +281,7 @@ impl AppState {
             wenku8_input: signal(String::new()),
             wenku8_error: signal(None),
             remote_inflight: Rc::new(RefCell::new(HashSet::new())),
+            image_inflight: Rc::new(RefCell::new(HashSet::new())),
             open_token: Rc::new(Cell::new(0)),
             refresh_inflight: Rc::new(Cell::new(false)),
             comic: signal(Comic::default()),
@@ -251,6 +300,7 @@ impl AppState {
             comic_drag: Rc::new(Cell::new(None)),
             store,
             covers,
+            images,
         }
     }
 
@@ -623,6 +673,276 @@ impl AppState {
         }
     }
 
+    /// The cached illustrations of a chapter.
+    fn cached_images(&self, id: &BookId, chapter_url: &str) -> Vec<CachedImage> {
+        let Some(store) = &self.store else {
+            return Vec::new();
+        };
+        match store.cached_chapter_images(id, chapter_url) {
+            Ok(images) => images,
+            Err(error) => {
+                log::warn!("wenku8 cache: {error}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Fills a chapter's illustrations into the open book when it is there.
+    fn fill_images(&self, book: &BookId, url: &str, images: Vec<RemoteImage>) {
+        let Some(mut opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if opened.book.id != *book {
+            return;
+        }
+        let mut chapters = (*opened.chapters).clone();
+        let Some(chapter) = chapters
+            .iter_mut()
+            .find(|chapter| chapter.url.as_deref() == Some(url))
+        else {
+            return;
+        };
+        chapter.images = images;
+        opened.chapters = Rc::new(chapters);
+        self.opened.set(Some(opened));
+        self.remember_here();
+    }
+
+    /// Fills one illustration's cached file into the open book.
+    fn fill_image(
+        &self,
+        book: &BookId,
+        chapter_url: &str,
+        image_url: &str,
+        file: PathBuf,
+        width: u32,
+        height: u32,
+    ) {
+        let Some(mut opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if opened.book.id != *book {
+            return;
+        }
+        let mut chapters = (*opened.chapters).clone();
+        let Some(chapter) = chapters
+            .iter_mut()
+            .find(|chapter| chapter.url.as_deref() == Some(chapter_url))
+        else {
+            return;
+        };
+        let Some(image) = chapter
+            .images
+            .iter_mut()
+            .find(|image| image.url == image_url)
+        else {
+            return;
+        };
+        image.file = Some(file);
+        image.width = width;
+        image.height = height;
+        opened.chapters = Rc::new(chapters);
+        self.opened.set(Some(opened));
+    }
+
+    /// Fetches the illustrations of a chapter that are not on disk yet.
+    fn ensure_images(&self, book: &BookId, chapter_url: &str, images: &[RemoteImage]) {
+        if images.is_empty() {
+            return;
+        }
+        let missing: Vec<RemoteImage> = images
+            .iter()
+            .filter(|image| image.file.is_none())
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        if !self
+            .image_inflight
+            .borrow_mut()
+            .insert(chapter_url.to_owned())
+        {
+            return;
+        }
+        let Some(store) = self.store.clone() else {
+            self.image_inflight.borrow_mut().remove(chapter_url);
+            return;
+        };
+        let Some(cache) = self.images.clone() else {
+            self.image_inflight.borrow_mut().remove(chapter_url);
+            return;
+        };
+        let state = self.clone();
+        let book = book.clone();
+        let chapter_url = chapter_url.to_owned();
+        Owner::detached().run(move || {
+            spawn(async move {
+                for image in missing {
+                    match crate::source::image(&image.url).await {
+                        Ok(fetched) => {
+                            let dimensions = image_dimensions(&fetched.bytes);
+                            let stored = cache.store(
+                                &book,
+                                &chapter_url,
+                                &image.url,
+                                &fetched.media_type,
+                                &fetched.bytes,
+                            );
+                            match (dimensions, stored) {
+                                (Ok((width, height)), Ok(file)) => {
+                                    if let Err(error) = store.save_chapter_image(
+                                        &book,
+                                        &chapter_url,
+                                        ImageFile {
+                                            position: image.position,
+                                            file: &file,
+                                            width,
+                                            height,
+                                        },
+                                        now_ms(),
+                                    ) {
+                                        log::warn!("wenku8 cache: {error}");
+                                    }
+                                    state.fill_image(
+                                        &book,
+                                        &chapter_url,
+                                        &image.url,
+                                        file,
+                                        width,
+                                        height,
+                                    );
+                                }
+                                (Err(error), _) | (_, Err(error)) => {
+                                    log::warn!("wenku8 illustration: {error}");
+                                    state.chapter_notice.set(Some(
+                                        "Some illustrations could not be loaded.".into(),
+                                    ));
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            log::warn!("wenku8 illustration: {error}");
+                            state.chapter_notice.set(Some(error.into()));
+                        }
+                    }
+                    let _ = blocking(|| std::thread::sleep(Duration::from_millis(150))).await;
+                }
+
+                // When every file is here, mark the chapter's empty body so
+                // a whole-book download counts it as done.
+                if let Ok(cached) = store.cached_chapter_images(&book, &chapter_url)
+                    && !cached.is_empty()
+                    && cached.iter().all(|image| image.file.is_some())
+                    && let Some(opened) = state.opened.get_untracked()
+                    && let Some(index) = opened
+                        .chapters
+                        .iter()
+                        .position(|chapter| chapter.url.as_deref() == Some(&chapter_url))
+                {
+                    let chapter = opened.chapters[index].clone();
+                    let entry = ChapterEntry {
+                        title: chapter.title,
+                        url: chapter_url.clone(),
+                    };
+                    if let Err(error) = store.save_chapter(&book, &entry, index, "", now_ms()) {
+                        log::warn!("wenku8 cache: {error}");
+                    }
+                }
+                state.image_inflight.borrow_mut().remove(&chapter_url);
+            });
+        });
+    }
+
+    /// Fetches and stores one chapter for a whole-book download.
+    async fn download_chapter(&self, book: &Book, chapter: &CachedChapter) -> Result<(), String> {
+        let store = self
+            .store
+            .as_ref()
+            .ok_or_else(|| "No library database.".to_owned())?;
+        let cache = self
+            .images
+            .as_ref()
+            .ok_or_else(|| "No illustration cache.".to_owned())?;
+        let entry = ChapterEntry {
+            title: chapter.title.clone(),
+            url: chapter.url.clone(),
+        };
+        let mut images = store
+            .cached_chapter_images(&book.id, &chapter.url)
+            .map_err(|error| error.to_string())?;
+        if images.is_empty() {
+            let page = crate::source::chapter_page(&chapter.url).await?;
+            let has_text = page
+                .text
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty());
+            if !page.images.is_empty() && !has_text {
+                store
+                    .save_chapter_images(&book.id, &chapter.url, &page.images)
+                    .map_err(|error| error.to_string())?;
+                images = store
+                    .cached_chapter_images(&book.id, &chapter.url)
+                    .map_err(|error| error.to_string())?;
+            } else {
+                let text = page.text.unwrap_or_default();
+                store
+                    .save_chapter(&book.id, &entry, chapter.position, &text, now_ms())
+                    .map_err(|error| error.to_string())?;
+                if let Some(opened) = self.opened.get_untracked()
+                    && opened.book.id == book.id
+                    && opened
+                        .chapters
+                        .get(chapter.position)
+                        .is_some_and(|current| current.url.as_deref() == Some(&chapter.url))
+                {
+                    self.fill_chapter(&book.id, chapter.position, &chapter.url, text);
+                }
+                return Ok(());
+            }
+        }
+
+        for image in images.iter().filter(|image| image.file.is_none()) {
+            let fetched = crate::source::image(&image.url).await?;
+            let (width, height) =
+                image_dimensions(&fetched.bytes).map_err(|error| error.to_string())?;
+            let file = cache
+                .store(
+                    &book.id,
+                    &chapter.url,
+                    &image.url,
+                    &fetched.media_type,
+                    &fetched.bytes,
+                )
+                .map_err(|error| error.to_string())?;
+            store
+                .save_chapter_image(
+                    &book.id,
+                    &chapter.url,
+                    ImageFile {
+                        position: image.position,
+                        file: &file,
+                        width,
+                        height,
+                    },
+                    now_ms(),
+                )
+                .map_err(|error| error.to_string())?;
+            self.fill_image(&book.id, &chapter.url, &image.url, file, width, height);
+            let _ = blocking(|| std::thread::sleep(Duration::from_millis(150))).await;
+        }
+
+        let images = store
+            .cached_chapter_images(&book.id, &chapter.url)
+            .map_err(|error| error.to_string())?;
+        if !images.is_empty() && images.iter().all(|image| image.file.is_some()) {
+            store
+                .save_chapter(&book.id, &entry, chapter.position, "", now_ms())
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
     /// Fills one chapter's body into the open book when it is still there.
     fn fill_chapter(&self, book: &BookId, index: usize, url: &str, text: String) {
         let Some(mut opened) = self.opened.get_untracked() else {
@@ -729,24 +1049,8 @@ impl AppState {
         Owner::detached().run(move || {
             spawn(async move {
                 for chapter in missing {
-                    match crate::source::chapter(&chapter.url).await {
-                        Ok(text) => {
-                            let entry = ChapterEntry {
-                                title: chapter.title.clone(),
-                                url: chapter.url.clone(),
-                            };
-                            if let Err(error) = store.save_chapter(
-                                &book.id,
-                                &entry,
-                                chapter.position,
-                                &text,
-                                now_ms(),
-                            ) {
-                                log::warn!("wenku8 cache: {error}");
-                                state.download.set(None);
-                                state.notice.set(Some(format!("{error}").into()));
-                                return;
-                            }
+                    match state.download_chapter(&book, &chapter).await {
+                        Ok(()) => {
                             done += 1;
                             state.download.set(Some(Download {
                                 book: book.id.clone(),
@@ -754,9 +1058,8 @@ impl AppState {
                                 total,
                                 running: true,
                             }));
-                            state.fill_chapter_if_open(&book.id, &chapter.url, text);
-                            // Space the requests out: Wenku8 answers a
-                            // burst with HTTP 429.
+                            // Space the chapter requests out: Wenku8 answers
+                            // a burst with HTTP 429.
                             let _ =
                                 blocking(|| std::thread::sleep(Duration::from_millis(1_500))).await;
                         }
@@ -779,26 +1082,6 @@ impl AppState {
                     .set(Some(format!("Downloaded {}.", book.title).into()));
             });
         });
-    }
-
-    /// Fills a cached chapter into the open book when it is the one there.
-    fn fill_chapter_if_open(&self, book: &BookId, url: &str, text: String) {
-        let Some(opened) = self.opened.get_untracked() else {
-            return;
-        };
-        if opened.book.id != *book {
-            return;
-        }
-        let index = opened.chapter;
-        if opened
-            .chapters
-            .get(index)
-            .and_then(|chapter| chapter.url.as_deref())
-            != Some(url)
-        {
-            return;
-        }
-        self.fill_chapter(book, index, url, text);
     }
 
     /// Fetches a book's catalog and merges it into the cache.
@@ -879,15 +1162,29 @@ impl AppState {
         let Some(chapter) = opened.current() else {
             return;
         };
+        let Some(url) = chapter.url.clone() else {
+            return;
+        };
+        let book = opened.book.id.clone();
+        if !chapter.images.is_empty() {
+            self.ensure_images(&book, &url, &chapter.images);
+            return;
+        }
+        let cached_images: Vec<RemoteImage> = self
+            .cached_images(&book, &url)
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        if !cached_images.is_empty() {
+            self.fill_images(&book, &url, cached_images.clone());
+            self.ensure_images(&book, &url, &cached_images);
+            return;
+        }
         if chapter.body.is_some() {
             self.chapter_notice.set(None);
             return;
         }
-        let Some(url) = chapter.url.clone() else {
-            return;
-        };
         let title = chapter.title.clone();
-        let book = opened.book.id.clone();
         let index = opened.chapter;
         if let Some(text) = self.cached_chapter(&book, &url) {
             // Let the reader show the chapter on its next frame before the
@@ -911,31 +1208,60 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result = crate::source::chapter(&url).await;
+                let result = crate::source::chapter_page(&url).await;
                 state.remote_inflight.borrow_mut().remove(&url);
                 match result {
-                    Ok(text) => {
-                        if let Some(store) = &state.store {
-                            let entry = ChapterEntry {
-                                title: title.clone(),
-                                url: url.clone(),
-                            };
-                            if let Err(error) =
-                                store.save_chapter(&book, &entry, index, &text, now_ms())
+                    Ok(page) => {
+                        let has_text = page
+                            .text
+                            .as_deref()
+                            .is_some_and(|text| !text.trim().is_empty());
+                        if !page.images.is_empty() && !has_text {
+                            if let Some(store) = &state.store
+                                && let Err(error) =
+                                    store.save_chapter_images(&book, &url, &page.images)
                             {
                                 log::warn!("wenku8 cache: {error}");
                             }
+                            let images: Vec<RemoteImage> = page
+                                .images
+                                .into_iter()
+                                .enumerate()
+                                .map(|(position, url)| RemoteImage {
+                                    position,
+                                    url,
+                                    file: None,
+                                    width: 0,
+                                    height: 0,
+                                })
+                                .collect();
+                            state.chapter_notice.set(None);
+                            state.fill_images(&book, &url, images.clone());
+                            state.ensure_images(&book, &url, &images);
+                        } else {
+                            let text = page.text.unwrap_or_default();
+                            if let Some(store) = &state.store {
+                                let entry = ChapterEntry {
+                                    title: title.clone(),
+                                    url: url.clone(),
+                                };
+                                if let Err(error) =
+                                    store.save_chapter(&book, &entry, index, &text, now_ms())
+                                {
+                                    log::warn!("wenku8 cache: {error}");
+                                }
+                            }
+                            state.fill_chapter(&book, index, &url, text);
                         }
-                        state.fill_chapter(&book, index, &url, text);
                     }
                     Err(error) => {
                         log::warn!("wenku8: {error}");
                         let current = state.opened.get_untracked().is_some_and(|opened| {
                             opened.book.id == book
                                 && opened.chapter == index
-                                && opened
-                                    .current()
-                                    .is_some_and(|chapter| chapter.body.is_none())
+                                && opened.current().is_some_and(|chapter| {
+                                    chapter.body.is_none() && chapter.images.is_empty()
+                                })
                         });
                         if current {
                             state.chapter_notice.set(Some(error.into()));
@@ -999,6 +1325,9 @@ impl AppState {
     /// Turns `delta` pages; at a chapter's edges, turns the chapter.
     pub fn turn_page(&self, delta: isize) {
         if self.contents.get_untracked() || self.opened.get_untracked().is_none() {
+            return;
+        }
+        if self.current_has_images() {
             return;
         }
         if self.current_is_comic() {
@@ -1193,6 +1522,15 @@ impl AppState {
                 .current()
                 .and_then(|chapter| chapter.body.as_ref())
                 .is_some_and(|body| matches!(body, ChapterBody::Images(_)))
+        })
+    }
+
+    /// Whether the chapter in front is a remote illustration chapter.
+    pub fn current_has_images(&self) -> bool {
+        self.opened.get().is_some_and(|opened| {
+            opened
+                .current()
+                .is_some_and(|chapter| !chapter.images.is_empty())
         })
     }
 
@@ -1611,23 +1949,30 @@ impl AppState {
             return;
         };
         let chapter = opened.chapter;
-        let Some(body) = opened.current().and_then(|chapter| chapter.body.as_ref()) else {
+        let Some(current) = opened.current() else {
             return;
         };
-        let position = match body {
-            ChapterBody::Images(_) => {
-                let comic = self.comic.get_untracked();
-                Position::Page {
-                    index: if comic.mode == ComicMode::Strip {
-                        self.strip_page.get()
-                    } else {
-                        comic.page
-                    },
+        let position = if !current.images.is_empty() {
+            Position::Text { utf16_offset: 0 }
+        } else {
+            let Some(body) = current.body.as_ref() else {
+                return;
+            };
+            match body {
+                ChapterBody::Images(_) => {
+                    let comic = self.comic.get_untracked();
+                    Position::Page {
+                        index: if comic.mode == ComicMode::Strip {
+                            self.strip_page.get()
+                        } else {
+                            comic.page
+                        },
+                    }
                 }
+                _ => Position::Text {
+                    utf16_offset: self.pagination.get_untracked().start() as usize,
+                },
             }
-            _ => Position::Text {
-                utf16_offset: self.pagination.get_untracked().start() as usize,
-            },
         };
         if let Some(progress) = self
             .library
@@ -1721,6 +2066,11 @@ fn merge_catalog(opened: &Opened, chapters: &[ChapterRef]) -> (Vec<OpenedChapter
         .iter()
         .filter_map(|chapter| chapter.url.clone().zip(chapter.body.clone()))
         .collect();
+    let images: std::collections::HashMap<String, Vec<RemoteImage>> = opened
+        .chapters
+        .iter()
+        .filter_map(|chapter| chapter.url.clone().map(|url| (url, chapter.images.clone())))
+        .collect();
     let current = opened.current().and_then(|chapter| chapter.url.clone());
     let chapters: Vec<OpenedChapter> = chapters
         .iter()
@@ -1728,6 +2078,7 @@ fn merge_catalog(opened: &Opened, chapters: &[ChapterRef]) -> (Vec<OpenedChapter
             title: chapter.title.clone(),
             body: bodies.get(&chapter.url).cloned(),
             url: Some(chapter.url.clone()),
+            images: images.get(&chapter.url).cloned().unwrap_or_default(),
         })
         .collect();
     let chapter = current
@@ -1819,11 +2170,19 @@ mod tests {
                     title: "One".to_owned(),
                     body: Some(ChapterBody::Text("first".to_owned())),
                     url: Some("https://example.test/1.htm".to_owned()),
+                    images: Vec::new(),
                 },
                 OpenedChapter {
                     title: "Two".to_owned(),
                     body: Some(ChapterBody::Text("second".to_owned())),
                     url: Some("https://example.test/2.htm".to_owned()),
+                    images: vec![RemoteImage {
+                        position: 0,
+                        url: "https://pic.example/2.jpg".to_owned(),
+                        file: Some("/tmp/2.jpg".into()),
+                        width: 100,
+                        height: 200,
+                    }],
                 },
             ]),
             chapter: 1,
@@ -1846,6 +2205,8 @@ mod tests {
             chapters[1].body,
             Some(ChapterBody::Text("second".to_owned()))
         );
+        assert_eq!(chapters[1].images.len(), 1);
+        assert_eq!(chapters[1].images[0].url, "https://pic.example/2.jpg");
     }
 
     #[test]

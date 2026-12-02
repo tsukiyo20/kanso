@@ -13,8 +13,8 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use sukima_formats::CoverImage;
 use sukima_wenku8::{
-    BookId as WenkuBookId, BookInfo, ChapterRef, DEFAULT_BASE, Wenku8, decode_page,
-    has_chapter_content, parse_book, parse_catalog, parse_chapter,
+    BookId as WenkuBookId, BookInfo, ChapterPage, ChapterRef, DEFAULT_BASE, Wenku8, decode_page,
+    has_chapter_content, parse_book, parse_catalog, parse_chapter_page,
 };
 
 /// The user agent every request carries.
@@ -31,6 +31,15 @@ pub struct RemoteBook {
     pub info: BookInfo,
     /// Its chapters, in reading order.
     pub chapters: Vec<ChapterRef>,
+}
+
+/// An image as the site served it, still encoded.
+#[derive(Debug, Clone)]
+pub struct FetchedImage {
+    /// The encoded image.
+    pub bytes: Vec<u8>,
+    /// Its media type, e.g. `image/jpeg`.
+    pub media_type: String,
 }
 
 /// Fetches a book's page and then its catalog.
@@ -54,23 +63,35 @@ pub async fn book(id: WenkuBookId) -> Result<RemoteBook, String> {
     Ok(RemoteBook { info, chapters })
 }
 
-/// Fetches one chapter's text.
-pub async fn chapter(url: &str) -> Result<String, String> {
+/// Fetches one chapter's text and illustrations.
+pub async fn chapter_page(url: &str) -> Result<ChapterPage, String> {
     let html = fetch_html(url).await?;
-    match parse_chapter(&html) {
-        Some(text) => Ok(text),
-        // An illustration chapter has the content element but no text; it
-        // is still a chapter, and caching it empty lets a download go on.
-        None if has_chapter_content(&html) => Ok(String::new()),
-        None => Err(format!("{url}: the page had no text")),
+    let page = parse_chapter_page(&html, url);
+    if page.text.is_none() && page.images.is_empty() {
+        if has_chapter_content(&html) {
+            // An empty chapter still has its content element; caching an
+            // empty page lets a whole-book download continue.
+            return Ok(ChapterPage::default());
+        }
+        return Err(format!("{url}: the page had no chapter content"));
     }
+    Ok(page)
 }
 
 /// Fetches a cover image, still encoded as the site served it.
 pub async fn cover(url: &str) -> Result<CoverImage, String> {
+    let image = image(url).await?;
+    Ok(CoverImage {
+        bytes: image.bytes,
+        media_type: image.media_type,
+    })
+}
+
+/// Fetches an illustration, still encoded as the site served it.
+pub async fn image(url: &str) -> Result<FetchedImage, String> {
     let response = fetch_response(url).await?;
     if response.body.is_empty() {
-        return Err(format!("{url}: the cover was empty"));
+        return Err(format!("{url}: the image was empty"));
     }
     let media_type = response
         .header("content-type")
@@ -79,8 +100,8 @@ pub async fn cover(url: &str) -> Result<CoverImage, String> {
         .filter(|value| value.starts_with("image/"))
         .map(str::to_owned)
         .or_else(|| sniff_image(&response.body).map(str::to_owned))
-        .ok_or_else(|| format!("{url}: the cover was not an image"))?;
-    Ok(CoverImage {
+        .ok_or_else(|| format!("{url}: the response was not an image"))?;
+    Ok(FetchedImage {
         bytes: response.body,
         media_type,
     })

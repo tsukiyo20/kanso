@@ -10,6 +10,7 @@
 //! action, and SQLite's WAL mode lets reads proceed while a chapter is cached.
 
 mod covers;
+mod images;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use sukima_core::{
 };
 
 pub use covers::CoverCache;
+pub use images::ImageCache;
 
 /// One entry of a source's catalog, before or after its text is cached.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +49,34 @@ pub struct CachedChapter {
     pub fetched_at: Option<i64>,
 }
 
+/// A fetched illustration file to record in the cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageFile<'a> {
+    /// Its place in the chapter, counted from zero.
+    pub position: usize,
+    /// Its file on disk.
+    pub file: &'a Path,
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+}
+
+/// One illustration of a cached chapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedImage {
+    /// Its place in the chapter, counted from zero.
+    pub position: usize,
+    /// Its address at the source.
+    pub url: String,
+    /// The cached file, once it has been fetched.
+    pub file: Option<PathBuf>,
+    /// Its width in pixels, once known.
+    pub width: u32,
+    /// Its height in pixels, once known.
+    pub height: u32,
+}
+
 /// A remote book's cached catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachedCatalog {
@@ -69,7 +99,7 @@ impl CachedCatalog {
 }
 
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -111,9 +141,24 @@ CREATE TABLE IF NOT EXISTS remote_chapters (
     PRIMARY KEY (book_id, url)
 );
 
+CREATE TABLE IF NOT EXISTS remote_images (
+    book_id TEXT NOT NULL,
+    chapter_url TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    file TEXT,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    fetched_at INTEGER,
+    PRIMARY KEY (book_id, chapter_url, position),
+    FOREIGN KEY (book_id, chapter_url)
+        REFERENCES remote_chapters(book_id, url) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS books_last_opened ON books(last_opened_at DESC);
 CREATE INDEX IF NOT EXISTS progress_updated ON progress(updated_at DESC);
 CREATE INDEX IF NOT EXISTS remote_chapters_order ON remote_chapters(book_id, position);
+CREATE INDEX IF NOT EXISTS remote_images_order ON remote_images(book_id, chapter_url, position);
 "#;
 
 /// The library database at a path.
@@ -157,6 +202,17 @@ impl Store {
             )));
         }
         connection.execute_batch(SCHEMA).map_err(database)?;
+        if version < 3 {
+            // Before illustrations were cached, an image chapter was stored
+            // as an empty body; make it fetchable again now that it has
+            // images to read.
+            connection
+                .execute(
+                    "UPDATE remote_chapters SET body = NULL, fetched_at = NULL WHERE body = ''",
+                    [],
+                )
+                .map_err(database)?;
+        }
         if version < SCHEMA_VERSION {
             connection
                 .pragma_update(None, "user_version", SCHEMA_VERSION)
@@ -438,6 +494,145 @@ impl Store {
                 ],
             )
             .map_err(database)?;
+        Ok(())
+    }
+
+    /// Records a chapter's illustration URLs, keeping files for images whose
+    /// URL is still there.
+    pub fn save_chapter_images(
+        &self,
+        id: &BookId,
+        chapter_url: &str,
+        urls: &[String],
+    ) -> Result<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction().map_err(database)?;
+        for (position, url) in urls.iter().enumerate() {
+            transaction
+                .execute(
+                    "INSERT INTO remote_images
+                        (book_id, chapter_url, position, url, file, width, height, fetched_at)
+                     VALUES (?1, ?2, ?3, ?4, NULL, 0, 0, NULL)
+                     ON CONFLICT(book_id, chapter_url, position) DO UPDATE SET
+                         url = excluded.url,
+                         file = CASE WHEN remote_images.url = excluded.url
+                                     THEN remote_images.file ELSE NULL END,
+                         width = CASE WHEN remote_images.url = excluded.url
+                                      THEN remote_images.width ELSE 0 END,
+                         height = CASE WHEN remote_images.url = excluded.url
+                                       THEN remote_images.height ELSE 0 END,
+                         fetched_at = CASE WHEN remote_images.url = excluded.url
+                                           THEN remote_images.fetched_at ELSE NULL END",
+                    params![
+                        id.as_str(),
+                        chapter_url,
+                        i64::try_from(position).unwrap_or(i64::MAX),
+                        url.as_str(),
+                    ],
+                )
+                .map_err(database)?;
+        }
+
+        let current: HashSet<&str> = urls.iter().map(String::as_str).collect();
+        let stale: Vec<(i64, String)> = {
+            let mut statement = transaction
+                .prepare(
+                    "SELECT position, url FROM remote_images
+                     WHERE book_id = ?1 AND chapter_url = ?2",
+                )
+                .map_err(database)?;
+            let mut rows = statement
+                .query(params![id.as_str(), chapter_url])
+                .map_err(database)?;
+            let mut stale = Vec::new();
+            while let Some(row) = rows.next().map_err(database)? {
+                let position: i64 = row.get(0).map_err(database)?;
+                let url: String = row.get(1).map_err(database)?;
+                if !current.contains(url.as_str()) {
+                    stale.push((position, url));
+                }
+            }
+            stale
+        };
+        for (position, url) in stale {
+            transaction
+                .execute(
+                    "DELETE FROM remote_images
+                     WHERE book_id = ?1 AND chapter_url = ?2 AND position = ?3 AND url = ?4",
+                    params![id.as_str(), chapter_url, position, url],
+                )
+                .map_err(database)?;
+        }
+        transaction.commit().map_err(database)?;
+        Ok(())
+    }
+
+    /// The illustrations a chapter has, with their cached files when
+    /// fetched.
+    pub fn cached_chapter_images(
+        &self,
+        id: &BookId,
+        chapter_url: &str,
+    ) -> Result<Vec<CachedImage>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT position, url, file, width, height FROM remote_images
+                 WHERE book_id = ?1 AND chapter_url = ?2 ORDER BY position",
+            )
+            .map_err(database)?;
+        let mut rows = statement
+            .query(params![id.as_str(), chapter_url])
+            .map_err(database)?;
+        let mut images = Vec::new();
+        while let Some(row) = rows.next().map_err(database)? {
+            let position: i64 = row.get(0).map_err(database)?;
+            let url: String = row.get(1).map_err(database)?;
+            let file: Option<String> = row.get(2).map_err(database)?;
+            let width: i64 = row.get(3).map_err(database)?;
+            let height: i64 = row.get(4).map_err(database)?;
+            images.push(CachedImage {
+                position: usize::try_from(position).unwrap_or(0),
+                url,
+                file: file.map(PathBuf::from),
+                width: u32::try_from(width).unwrap_or(0),
+                height: u32::try_from(height).unwrap_or(0),
+            });
+        }
+        Ok(images)
+    }
+
+    /// Records the cached file and size of one illustration.
+    pub fn save_chapter_image(
+        &self,
+        id: &BookId,
+        chapter_url: &str,
+        image: ImageFile<'_>,
+        fetched_at: i64,
+    ) -> Result<()> {
+        let connection = self.connection()?;
+        let changed = connection
+            .execute(
+                "UPDATE remote_images
+                 SET file = ?4, width = ?5, height = ?6, fetched_at = ?7
+                 WHERE book_id = ?1 AND chapter_url = ?2 AND position = ?3",
+                params![
+                    id.as_str(),
+                    chapter_url,
+                    i64::try_from(image.position).unwrap_or(i64::MAX),
+                    image.file.to_string_lossy(),
+                    i64::from(image.width),
+                    i64::from(image.height),
+                    fetched_at,
+                ],
+            )
+            .map_err(database)?;
+        if changed == 0 {
+            return Err(Error::Corrupt(format!(
+                "chapter {chapter_url} has no illustration at {}",
+                image.position
+            )));
+        }
         Ok(())
     }
 
@@ -823,6 +1018,98 @@ mod tests {
                 .chapters
                 .len(),
             2
+        );
+    }
+
+    #[test]
+    fn illustrations_keep_their_files_when_their_urls_stay() {
+        let (directory, store) = store();
+        store.upsert_book(&remote_book()).unwrap();
+        store
+            .save_catalog(
+                &"wenku8:1".into(),
+                "https://example.test/index.htm",
+                &entries(),
+                10,
+            )
+            .unwrap();
+        let chapter = &entries()[0];
+        let urls = vec![
+            "https://pic.example/1.jpg".to_owned(),
+            "https://pic.example/2.jpg".to_owned(),
+        ];
+        store
+            .save_chapter_images(&"wenku8:1".into(), &chapter.url, &urls)
+            .unwrap();
+        let images = store
+            .cached_chapter_images(&"wenku8:1".into(), &chapter.url)
+            .unwrap();
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0].file, None);
+
+        let file = directory.path().join("one.jpg");
+        std::fs::write(&file, b"jpeg").unwrap();
+        store
+            .save_chapter_image(
+                &"wenku8:1".into(),
+                &chapter.url,
+                ImageFile {
+                    position: 0,
+                    file: &file,
+                    width: 100,
+                    height: 200,
+                },
+                30,
+            )
+            .unwrap();
+        store
+            .save_chapter_images(&"wenku8:1".into(), &chapter.url, &urls)
+            .unwrap();
+        let images = store
+            .cached_chapter_images(&"wenku8:1".into(), &chapter.url)
+            .unwrap();
+        assert_eq!(images[0].file.as_deref(), Some(file.as_path()));
+        assert_eq!((images[0].width, images[0].height), (100, 200));
+
+        store.remove_book(&"wenku8:1".into()).unwrap();
+        assert!(
+            store
+                .cached_chapter_images(&"wenku8:1".into(), &chapter.url)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn an_empty_chapter_from_version_two_is_fetched_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sukima.db");
+        {
+            let store = Store::open(&path).unwrap();
+            store.upsert_book(&remote_book()).unwrap();
+            store
+                .save_catalog(
+                    &"wenku8:1".into(),
+                    "https://example.test/index.htm",
+                    &entries(),
+                    10,
+                )
+                .unwrap();
+            store
+                .save_chapter(&"wenku8:1".into(), &entries()[0], 0, "", 20)
+                .unwrap();
+            // Pretend this is a version-two database: the image-cache
+            // columns do not exist yet, and an empty body meant an image
+            // chapter.
+            let connection = store.connection().unwrap();
+            connection.pragma_update(None, "user_version", 2).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store
+                .cached_chapter(&"wenku8:1".into(), &entries()[0].url)
+                .unwrap(),
+            None
         );
     }
 }

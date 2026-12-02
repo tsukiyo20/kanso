@@ -44,13 +44,16 @@ Done:
   SQLite cache when it is there, else fetched and cached, and the page shows the fetch and
   its errors.
 - **Download all** fills every missing chapter into SQLite, one request at a time and
-  resumable, so the book can be read offline.
+  resumable, so the book can be read offline. Illustration chapters download their JPEGs
+  into `illustrations/` as well.
+- Illustration chapters are shown as a vertical gallery; images are cached as files with
+  their URLs, paths and sizes in SQLite, so they work offline too.
 - Update checks: an open book's catalog is rechecked after six hours, or on demand from
   the contents panel; chapter text is kept by URL across a refresh.
 - `BookFormat::Web` and `BookSource::Wenku8` keep remote books on the same shelf and the
   same progress as imported ones.
-- A `network` capability for `www.wenku8.net` and `img.wenku8.com`, plus `picker`, window
-  and data-directory grants the app also uses.
+- A `network` capability for `www.wenku8.net`, `img.wenku8.com` and the illustration host,
+  plus `picker`, window and data-directory grants the app also uses.
 
 Left:
 

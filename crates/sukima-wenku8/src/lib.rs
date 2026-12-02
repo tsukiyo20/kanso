@@ -153,6 +153,53 @@ pub struct ChapterRef {
     pub url: String,
 }
 
+/// A chapter page: its text, and the illustrations it holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChapterPage {
+    /// The chapter's text, when it has any.
+    pub text: Option<String>,
+    /// The chapter's illustrations, in page order.
+    pub images: Vec<String>,
+}
+
+/// Reads a chapter page into its text and illustrations.
+pub fn parse_chapter_page(html: &str, page_url: &str) -> ChapterPage {
+    ChapterPage {
+        text: parse_chapter(html),
+        images: chapter_images(html, page_url),
+    }
+}
+
+/// The illustration URLs inside a chapter's content element.
+///
+/// Wenku8's illustration chapters put one image in each `divimage`, and mark
+/// the images `imagecontent`; that class is what tells them apart from the
+/// site's chrome and advertisements on other pages.
+fn chapter_images(html: &str, page_url: &str) -> Vec<String> {
+    let content = element_inner_by_id(html, "content").unwrap_or(html);
+    let mut found = Vec::new();
+    let mut rest = content;
+    while let Some(start) = find_ascii_case_insensitive(rest, "<img") {
+        let after = &rest[start..];
+        let Some(end) = after.find('>') else {
+            break;
+        };
+        let tag = &after[..end];
+        rest = &after[end + 1..];
+        if !attribute(tag, "class").is_some_and(|class| class.contains("imagecontent")) {
+            continue;
+        }
+        let Some(src) = attribute(tag, "src") else {
+            continue;
+        };
+        let url = resolve_url(page_url, &src);
+        if !found.contains(&url) {
+            found.push(url);
+        }
+    }
+    found
+}
+
 /// Reads a book's page.
 pub fn parse_book(html: &str, page_url: &str) -> BookInfo {
     let content = element_inner_by_id(html, "content").unwrap_or(html);
@@ -688,10 +735,23 @@ mod tests {
     }
 
     #[test]
-    fn an_illustration_page_has_content_but_no_text() {
-        let html = r#"<html><body><div id="content"><img src="/image/1.jpg"></div></body></html>"#;
+    fn an_illustration_page_has_images_but_no_text() {
+        let html = r#"<html><body><div id="content">
+            <div class="divimage"><a href="/image/1.jpg"><img src="/image/1.jpg" class="imagecontent"></a></div>
+            <div class="divimage"><a href="https://pic.example/2.jpg"><img src="https://pic.example/2.jpg" class="imagecontent"></a></div>
+            <img src="/themes/logo.gif">
+            </div></body></html>"#;
         assert!(has_chapter_content(html));
         assert_eq!(parse_chapter(html), None);
+        let page = parse_chapter_page(html, "https://www.wenku8.net/novel/0/1/2.htm");
+        assert_eq!(page.text, None);
+        assert_eq!(
+            page.images,
+            [
+                "https://www.wenku8.net/image/1.jpg",
+                "https://pic.example/2.jpg"
+            ]
+        );
         assert!(!has_chapter_content("<html><body>没有正文</body></html>"));
     }
 

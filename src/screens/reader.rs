@@ -129,11 +129,18 @@ fn body(state: AppState) -> impl IntoElement {
         .w_full()
         .items_center()
         .justify_center()
-        .on_wheel(move |event: &WheelEvent| wheeled.wheel(event.delta))
+        .on_wheel(move |event: &WheelEvent| {
+            if !wheeled.current_has_images() {
+                wheeled.wheel(event.delta);
+            }
+        })
         .on_layout(move |bounds: &Bounds<Points>| {
             measured.set_per_page(lines_per_page(bounds.size.height.0));
         })
         .child(dynamic(move || {
+            if page_state.current_has_images() {
+                return illustration(page_state.clone());
+            }
             let comic = page_state.opened.get().is_some_and(|opened| {
                 opened
                     .current()
@@ -208,6 +215,83 @@ fn page(state: AppState) -> View {
         )
         .child(content)
         .child(folio(state))
+}
+
+/// An illustration chapter: its pictures, one under the next.
+fn illustration(state: AppState) -> View {
+    let palette = palette();
+    let images = state
+        .opened
+        .get()
+        .and_then(|opened| opened.current().map(|chapter| chapter.images.clone()))
+        .unwrap_or_default();
+    let total = images.len();
+    let done = images.iter().filter(|image| image.file.is_some()).count();
+    let error = state.chapter_notice.get();
+
+    let mut column = view()
+        .w(px(MEASURE))
+        .flex_col()
+        .items_center()
+        .gap(px(18.0))
+        .py(px(22.0));
+    for (index, picture) in images.iter().enumerate() {
+        column = if let Some(path) = picture.path() {
+            let ratio = if picture.height > 0 {
+                picture.width as f32 / picture.height as f32
+            } else {
+                2.0 / 3.0
+            };
+            column.child(
+                view()
+                    .w_full()
+                    .rounded(px(3.0))
+                    .overflow_hidden()
+                    .shadow_md()
+                    .child(
+                        image(path.to_string_lossy().into_owned())
+                            .w_full()
+                            .aspect_ratio(ratio)
+                            .object_fit(ResizeMode::Contain),
+                    ),
+            )
+        } else {
+            column.child(
+                view()
+                    .w_full()
+                    .h(px(300.0))
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(3.0))
+                    .bg(palette.shelf)
+                    .child(
+                        text(format!("Illustration {} of {total}…", index + 1))
+                            .text_size(px(12.0))
+                            .text_color(palette.faint),
+                    ),
+            )
+        };
+    }
+
+    let status = if let Some(error) = error {
+        text(error).text_size(px(11.0)).text_color(palette.accent)
+    } else {
+        text(format!("{done} / {total} illustrations"))
+            .text_size(px(11.0))
+            .text_color(palette.muted)
+    };
+    view()
+        .flex_1()
+        .w_full()
+        .flex_col()
+        .items_center()
+        .child(view().py(px(8.0)).child(status))
+        .child(
+            scroll()
+                .flex_1()
+                .w_full()
+                .child(view().w_full().items_center().child(column)),
+        )
 }
 
 /// A chapter that has its content element but no text: illustrations, or
@@ -506,6 +590,13 @@ fn footer_hint(state: AppState) -> View {
         return crate::screens::comic::controls(state);
     }
     let palette = palette();
+    if state.current_has_images() {
+        return view().child(
+            text("scroll to see the illustrations")
+                .text_size(px(11.0))
+                .text_color(palette.faint),
+        );
+    }
     if let Some(notice) = state.notice.get() {
         return view().child(
             text(notice)
