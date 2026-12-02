@@ -1,0 +1,74 @@
+//! The line icons the interface draws.
+//!
+//! Each is inline SVG, stroked in `currentColor` so it takes the ink of the
+//! control it sits in. Inline markup draws in the first frame, with no load
+//! and no asset lookup.
+
+use nsh_core::element::ImageSrc;
+use nsh_core::prelude::*;
+
+/// One icon in the interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Glyph {
+    /// A magnifier.
+    Search,
+    /// A plus.
+    Plus,
+    /// A globe: the web source.
+    Globe,
+    /// Three sliders: settings.
+    Sliders,
+    /// A left chevron.
+    ChevronLeft,
+    /// A right chevron.
+    ChevronRight,
+    /// An open book.
+    BookOpen,
+    /// A bookmark.
+    Bookmark,
+    /// A checkmark.
+    Check,
+    /// Shelves seen from the front.
+    Library,
+    /// A cross.
+    Xmark,
+    /// An arrow pointing right.
+    ArrowRight,
+    /// A display: the system appearance.
+    System,
+    /// A sun.
+    Sun,
+    /// A moon.
+    Moon,
+}
+
+impl Glyph {
+    /// The SVG document of the icon.
+    fn markup(self) -> &'static str {
+        match self {
+            Self::Search => include_str!("../../assets/icons/search.svg"),
+            Self::Plus => include_str!("../../assets/icons/plus.svg"),
+            Self::Globe => include_str!("../../assets/icons/globe.svg"),
+            Self::Sliders => include_str!("../../assets/icons/sliders.svg"),
+            Self::ChevronLeft => include_str!("../../assets/icons/chevron-left.svg"),
+            Self::ChevronRight => include_str!("../../assets/icons/chevron-right.svg"),
+            Self::BookOpen => include_str!("../../assets/icons/book-open.svg"),
+            Self::Bookmark => include_str!("../../assets/icons/bookmark.svg"),
+            Self::Check => include_str!("../../assets/icons/check.svg"),
+            Self::Library => include_str!("../../assets/icons/library.svg"),
+            Self::Xmark => include_str!("../../assets/icons/xmark.svg"),
+            Self::ArrowRight => include_str!("../../assets/icons/arrow-right.svg"),
+            Self::System => include_str!("../../assets/icons/system.svg"),
+            Self::Sun => include_str!("../../assets/icons/sun.svg"),
+            Self::Moon => include_str!("../../assets/icons/moon.svg"),
+        }
+    }
+}
+
+/// `glyph`, `size` points across, in `color`.
+pub fn icon(glyph: Glyph, size: f32, color: AdaptiveColor) -> Svg {
+    svg(ImageSrc::svg_markup(glyph.markup()))
+        .w(px(size))
+        .h(px(size))
+        .text_color(color)
+}

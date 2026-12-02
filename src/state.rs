@@ -28,6 +28,7 @@ use sukima_wenku8::{BookId as WenkuBookId, ChapterRef};
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
+use crate::preferences::{AppearanceMode, Language};
 
 /// How old a cached Wenku8 catalog may be before opening checks it again.
 const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
@@ -39,6 +40,22 @@ pub enum Screen {
     Library,
     /// The open book.
     Reader,
+}
+
+/// Which books the shelf shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShelfFilter {
+    /// Every book.
+    #[default]
+    All,
+    /// Books the reader has started and not finished.
+    Reading,
+    /// Books whose last chapter the reader reached.
+    Finished,
+    /// Books imported from this machine.
+    Local,
+    /// Books read from Wenku8.
+    Wenku8,
 }
 
 /// One illustration of a remote chapter.
@@ -191,6 +208,14 @@ pub struct AppState {
     pub search_field: ElementRef,
     /// The order the shelf is in.
     pub sort: Signal<Sort>,
+    /// Which books the shelf shows.
+    pub filter: Signal<ShelfFilter>,
+    /// The language the app speaks.
+    pub language: Signal<Language>,
+    /// The light the app is drawn in.
+    pub appearance: Signal<AppearanceMode>,
+    /// Whether the settings sheet is open.
+    pub settings_open: Signal<bool>,
     /// A message for the reader: an import that failed, or what is coming.
     pub notice: Signal<Option<SharedString>>,
     /// Why the remote chapter in front could not be fetched.
@@ -264,6 +289,18 @@ impl AppState {
                 }
             })
             .unwrap_or_default();
+        let language = store
+            .as_ref()
+            .and_then(|store| store.setting("language").ok().flatten())
+            .and_then(|key| Language::from_key(&key))
+            .unwrap_or_default();
+        let appearance = store
+            .as_ref()
+            .and_then(|store| store.setting("appearance").ok().flatten())
+            .and_then(|key| AppearanceMode::from_key(&key))
+            .unwrap_or_default();
+        language.apply();
+        appearance.apply();
         Self {
             screen: signal(Screen::Library),
             library: signal(library),
@@ -274,6 +311,10 @@ impl AppState {
             search: signal(String::new()),
             search_field: element_ref(),
             sort: signal(Sort::RecentlyOpened),
+            filter: signal(ShelfFilter::All),
+            language: signal(language),
+            appearance: signal(appearance),
+            settings_open: signal(false),
             notice: signal(None),
             chapter_notice: signal(None),
             download: signal(None),
@@ -304,16 +345,67 @@ impl AppState {
         }
     }
 
-    /// The shelf's books: those matching the search, in the chosen order.
+    /// The shelf's books: those matching the search and filter, in the
+    /// chosen order.
     pub fn visible_books(&self) -> Vec<Book> {
         let query = self.search.get();
+        let filter = self.filter.get();
         self.library
             .get()
             .sorted(self.sort.get())
             .into_iter()
-            .filter(|book| matches(book, &query))
+            .filter(|book| matches(book, &query) && self.shows(filter, book))
             .cloned()
             .collect()
+    }
+
+    /// How many books a filter holds, whatever the search says.
+    pub fn filter_count(&self, filter: ShelfFilter) -> usize {
+        self.library
+            .get()
+            .books()
+            .filter(|book| self.shows(filter, book))
+            .count()
+    }
+
+    /// Whether `filter` shows `book`.
+    fn shows(&self, filter: ShelfFilter, book: &Book) -> bool {
+        let library = self.library.get();
+        visible_in(filter, book, library.progress(&book.id))
+    }
+
+    /// Shows the settings sheet.
+    pub fn open_settings(&self) {
+        self.settings_open.set(true);
+    }
+
+    /// Hides the settings sheet.
+    pub fn close_settings(&self) {
+        self.settings_open.set(false);
+    }
+
+    /// Makes the app speak `language`, and remembers it.
+    pub fn set_language(&self, language: Language) {
+        self.language.set(language);
+        language.apply();
+        self.remember("language", language.key());
+    }
+
+    /// Draws the app in `appearance`, and remembers it.
+    pub fn set_appearance(&self, appearance: AppearanceMode) {
+        self.appearance.set(appearance);
+        appearance.apply();
+        self.remember("appearance", appearance.key());
+    }
+
+    /// Saves one preference in the library database.
+    fn remember(&self, key: &str, value: &str) {
+        let Some(store) = self.store.as_ref() else {
+            return;
+        };
+        if let Err(error) = store.set_setting(key, value) {
+            log::warn!("preference {key}: {error}");
+        }
     }
 
     /// The book the reader was last in, and how far, when one was started.
@@ -418,9 +510,11 @@ impl AppState {
                     }
                     Ok(Err(error)) => {
                         log::warn!("sukima: import failed: {error}");
-                        state
-                            .notice
-                            .set(Some(format!("Could not open {label}: {error}").into()));
+                        state.notice.set(Some(
+                            t!("notice.open_failed", title = label, error = error)
+                                .to_string()
+                                .into(),
+                        ));
                     }
                     Err(error) => {
                         log::warn!("sukima: task failed: {error}");
@@ -446,9 +540,9 @@ impl AppState {
                     Ok(Some(paths)) => paths,
                     Ok(None) => return,
                     Err(error) => {
-                        state
-                            .notice
-                            .set(Some(format!("No file dialog: {error}").into()));
+                        state.notice.set(Some(
+                            t!("notice.no_dialog", error = error).to_string().into(),
+                        ));
                         return;
                     }
                 };
@@ -465,10 +559,16 @@ impl AppState {
                             state.library.set(library);
                             state.save_book(&book);
                         }
-                        Ok(Err(error)) => {
-                            state.notice.set(Some(format!("{label}: {error}").into()))
-                        }
-                        Err(error) => state.notice.set(Some(format!("{label}: {error}").into())),
+                        Ok(Err(error)) => state.notice.set(Some(
+                            t!("notice.import_one", name = label, error = error)
+                                .to_string()
+                                .into(),
+                        )),
+                        Err(error) => state.notice.set(Some(
+                            t!("notice.import_one", name = label, error = error)
+                                .to_string()
+                                .into(),
+                        )),
                     }
                 }
             });
@@ -493,12 +593,12 @@ impl AppState {
         let input = self.wenku8_input.get_untracked();
         if input.trim().is_empty() {
             self.wenku8_error
-                .set(Some("Paste a book's address or its number.".into()));
+                .set(Some(t!("wenku.body").to_string().into()));
             return;
         }
         let Some(id) = sukima_wenku8::parse_book_id(&input) else {
             self.wenku8_error
-                .set(Some(format!("{input} is not a Wenku8 book.").into()));
+                .set(Some(t!("wenku.invalid", input = input).to_string().into()));
             return;
         };
         self.close_wenku8();
@@ -510,7 +610,7 @@ impl AppState {
             spawn(async move {
                 state
                     .notice
-                    .set(Some(format!("Looking for Wenku8 book {id}…").into()));
+                    .set(Some(t!("notice.searching", id = id).to_string().into()));
                 let remote = match crate::source::book(id).await {
                     Ok(remote) => remote,
                     Err(error) => {
@@ -815,9 +915,9 @@ impl AppState {
                                 }
                                 (Err(error), _) | (_, Err(error)) => {
                                     log::warn!("wenku8 illustration: {error}");
-                                    state.chapter_notice.set(Some(
-                                        "Some illustrations could not be loaded.".into(),
-                                    ));
+                                    state
+                                        .chapter_notice
+                                        .set(Some(t!("notice.images_failed").to_string().into()));
                                 }
                             }
                         }
@@ -859,11 +959,11 @@ impl AppState {
         let store = self
             .store
             .as_ref()
-            .ok_or_else(|| "No library database.".to_owned())?;
+            .ok_or_else(|| t!("notice.no_database").to_string())?;
         let cache = self
             .images
             .as_ref()
-            .ok_or_else(|| "No illustration cache.".to_owned())?;
+            .ok_or_else(|| t!("notice.no_images").to_string())?;
         let entry = ChapterEntry {
             title: chapter.title.clone(),
             url: chapter.url.clone(),
@@ -996,18 +1096,19 @@ impl AppState {
             .is_some_and(|download| download.running)
         {
             self.notice
-                .set(Some("A download is already running.".into()));
+                .set(Some(t!("notice.download_running").to_string().into()));
             return;
         }
         let Some(store) = self.store.clone() else {
-            self.notice.set(Some("No library database.".into()));
+            self.notice
+                .set(Some(t!("notice.no_database").to_string().into()));
             return;
         };
         let catalog = match store.cached_catalog(&opened.book.id) {
             Ok(Some(catalog)) => catalog,
             Ok(None) => {
                 self.notice
-                    .set(Some("Open the book once so its catalog is cached.".into()));
+                    .set(Some(t!("notice.open_once").to_string().into()));
                 return;
             }
             Err(error) => {
@@ -1032,7 +1133,7 @@ impl AppState {
                 running: false,
             }));
             self.notice
-                .set(Some("Every chapter is already downloaded.".into()));
+                .set(Some(t!("notice.all_downloaded").to_string().into()));
             return;
         }
 
@@ -1043,8 +1144,11 @@ impl AppState {
             total,
             running: true,
         }));
-        self.notice
-            .set(Some(format!("Downloading {}…", book.title).into()));
+        self.notice.set(Some(
+            t!("notice.downloading", title = book.title)
+                .to_string()
+                .into(),
+        ));
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
@@ -1077,9 +1181,11 @@ impl AppState {
                     total,
                     running: false,
                 }));
-                state
-                    .notice
-                    .set(Some(format!("Downloaded {}.", book.title).into()));
+                state.notice.set(Some(
+                    t!("notice.downloaded", title = book.title)
+                        .to_string()
+                        .into(),
+                ));
             });
         });
     }
@@ -1089,7 +1195,7 @@ impl AppState {
         if self.refresh_inflight.replace(true) {
             if manual {
                 self.notice
-                    .set(Some("A catalog check is already running.".into()));
+                    .set(Some(t!("notice.check_running").to_string().into()));
             }
             return;
         }
@@ -1104,7 +1210,8 @@ impl AppState {
                         state.update_catalog(&book.id, &remote, token);
                         if manual && state.open_token.get() == token {
                             state.notice.set(Some(
-                                format!("Wenku8 catalog has {} chapters.", remote.chapters.len())
+                                t!("notice.catalog", count = remote.chapters.len())
+                                    .to_string()
                                     .into(),
                             ));
                         }
@@ -1470,12 +1577,15 @@ impl AppState {
         on_key_with("escape", keys(), move |_| {
             list.close_contents();
             list.close_wenku8();
+            list.close_settings();
             if !list.search.get_untracked().is_empty() {
                 list.search.set(String::new());
             }
         });
         let search = self.clone();
         on_key_with("mod+f", keys(), move |_| search.focus_search());
+        let settings = self.clone();
+        on_key_with("mod+,", keys(), move |_| settings.open_settings());
 
         for (name, mode) in [
             ("1", ComicMode::Single),
@@ -2106,6 +2216,19 @@ fn chapter_refs(catalog: &CachedCatalog) -> Vec<ChapterRef> {
 
 /// Whether `book` is what the search field asks for: a title or an author
 /// that contains the query, case aside.
+/// Whether a shelf filter shows `book`, given the reader's place in it.
+fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgress>) -> bool {
+    let finished = book.chapter_count > 0
+        && progress.is_some_and(|progress| progress.chapter + 1 >= book.chapter_count);
+    match filter {
+        ShelfFilter::All => true,
+        ShelfFilter::Reading => progress.is_some() && !finished,
+        ShelfFilter::Finished => finished,
+        ShelfFilter::Local => matches!(book.source, BookSource::Local { .. }),
+        ShelfFilter::Wenku8 => matches!(book.format, BookFormat::Web),
+    }
+}
+
 fn matches(book: &Book, query: &str) -> bool {
     let query = query.trim().to_lowercase();
     query.is_empty()
@@ -2145,6 +2268,32 @@ mod tests {
         assert!(matches(&book, "纸上"));
         assert!(matches(&book, "sukima"), "authors are searched case aside");
         assert!(!matches(&book, "长夜"));
+    }
+
+    #[test]
+    fn the_shelf_filters_by_progress_and_source() {
+        let mut local = book("A Local Book", None);
+        local.chapter_count = 4;
+        let reading = ReadingProgress::text(1, 0, 0);
+        assert!(visible_in(ShelfFilter::Reading, &local, Some(&reading)));
+        assert!(!visible_in(ShelfFilter::Finished, &local, Some(&reading)));
+        assert!(visible_in(ShelfFilter::Local, &local, None));
+        assert!(!visible_in(ShelfFilter::Wenku8, &local, None));
+
+        let finished = ReadingProgress::text(3, 0, 0);
+        assert!(!visible_in(ShelfFilter::Reading, &local, Some(&finished)));
+        assert!(visible_in(ShelfFilter::Finished, &local, Some(&finished)));
+
+        let remote = Book::new(
+            "wenku8:1",
+            "A Web Book",
+            BookFormat::Web,
+            BookSource::Wenku8 { id: 1 },
+            0,
+        );
+        assert!(visible_in(ShelfFilter::Wenku8, &remote, None));
+        assert!(!visible_in(ShelfFilter::Local, &remote, None));
+        assert!(!visible_in(ShelfFilter::Reading, &remote, None));
     }
 
     #[test]

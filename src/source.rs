@@ -49,16 +49,16 @@ pub async fn book(id: WenkuBookId) -> Result<RemoteBook, String> {
     let html = fetch_html(&page_url).await?;
     let info = parse_book(&html, &page_url);
     if info.title.trim().is_empty() {
-        return Err(format!("{page_url}: the page had no title"));
+        return Err(t!("source.no_title", url = page_url).to_string());
     }
     let catalog_url = info
         .catalog
         .clone()
-        .ok_or_else(|| format!("{page_url}: the page had no catalog link"))?;
+        .ok_or_else(|| t!("source.no_catalog", url = page_url).to_string())?;
     let catalog_html = fetch_html(&catalog_url).await?;
     let chapters = parse_catalog(&catalog_html, &catalog_url);
     if chapters.is_empty() {
-        return Err(format!("{catalog_url}: the catalog had no chapters"));
+        return Err(t!("source.no_chapters", url = catalog_url).to_string());
     }
     Ok(RemoteBook { info, chapters })
 }
@@ -73,7 +73,7 @@ pub async fn chapter_page(url: &str) -> Result<ChapterPage, String> {
             // empty page lets a whole-book download continue.
             return Ok(ChapterPage::default());
         }
-        return Err(format!("{url}: the page had no chapter content"));
+        return Err(t!("source.no_content", url = url).to_string());
     }
     Ok(page)
 }
@@ -91,7 +91,7 @@ pub async fn cover(url: &str) -> Result<CoverImage, String> {
 pub async fn image(url: &str) -> Result<FetchedImage, String> {
     let response = fetch_response(url).await?;
     if response.body.is_empty() {
-        return Err(format!("{url}: the image was empty"));
+        return Err(t!("source.empty_image", url = url).to_string());
     }
     let media_type = response
         .header("content-type")
@@ -100,7 +100,7 @@ pub async fn image(url: &str) -> Result<FetchedImage, String> {
         .filter(|value| value.starts_with("image/"))
         .map(str::to_owned)
         .or_else(|| sniff_image(&response.body).map(str::to_owned))
-        .ok_or_else(|| format!("{url}: the response was not an image"))?;
+        .ok_or_else(|| t!("source.not_image", url = url).to_string())?;
     Ok(FetchedImage {
         bytes: response.body,
         media_type,
@@ -138,12 +138,10 @@ async fn fetch_html(url: &str) -> Result<String, String> {
     let response = fetch_response(url).await?;
     let html = decode_page(&response.body);
     if looks_like_a_challenge(&html) {
-        return Err(format!(
-            "{url}: Wenku8 answered with a Cloudflare challenge"
-        ));
+        return Err(t!("source.challenge", url = url).to_string());
     }
     if html.trim().is_empty() {
-        return Err(format!("{url}: the page was empty"));
+        return Err(t!("source.empty_page", url = url).to_string());
     }
     Ok(html)
 }
@@ -169,15 +167,15 @@ async fn fetch_response(url: &str) -> Result<HttpResponse, String> {
             Ok(response) => {
                 let status = response.status();
                 let hint = match status {
-                    403 => " (the site may be challenging this network)",
-                    404 => " (no such page)",
-                    429 => " (too many requests)",
-                    500..=599 => " (the site is having trouble)",
-                    _ => "",
+                    403 => t!("source.hint_challenge").to_string(),
+                    404 => t!("source.hint_missing").to_string(),
+                    429 => t!("source.hint_limited").to_string(),
+                    500..=599 => t!("source.hint_trouble").to_string(),
+                    _ => String::new(),
                 };
                 (
                     status == 429 || (500..=599).contains(&status),
-                    format!("{url}: HTTP {status}{hint}"),
+                    t!("source.http", url = url, status = status, hint = hint).to_string(),
                 )
             }
             Err(error) => {

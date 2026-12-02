@@ -28,8 +28,12 @@ const fn tone(light: u32, dark: u32) -> AdaptiveColor {
 pub struct Palette {
     /// The page behind everything.
     pub paper: AdaptiveColor,
+    /// The navigation rail beside the shelf.
+    pub sidebar: AdaptiveColor,
     /// A raised surface: the reader's page, a card.
     pub card: AdaptiveColor,
+    /// The selected row of a list, or a hovered control.
+    pub selection: AdaptiveColor,
     /// The text.
     pub ink: AdaptiveColor,
     /// Supporting text: authors, counts, hints.
@@ -42,21 +46,38 @@ pub struct Palette {
     pub accent: AdaptiveColor,
     /// Text drawn on the accent.
     pub on_accent: AdaptiveColor,
-    /// The shelf's back panel.
+    /// The recessed back of the shelf, and quiet fills.
     pub shelf: AdaptiveColor,
+    /// The cabinet's wood.
+    pub wood: AdaptiveColor,
+    /// The lit top of a shelf board.
+    pub wood_top: AdaptiveColor,
+    /// The shadowed front edge of a shelf board.
+    pub wood_edge: AdaptiveColor,
+    /// The cut edge of a book's pages.
+    pub pages: AdaptiveColor,
+    /// Stamped details: a small rule, an edition mark.
+    pub gold: AdaptiveColor,
 }
 
 /// The palette.
 pub const PALETTE: Palette = Palette {
-    paper: tone(0xf7f2e7, 0x12110f),
-    card: tone(0xfffdf8, 0x1b1917),
-    ink: tone(0x211e1a, 0xede7da),
-    muted: tone(0x6e6559, 0x9a917f),
-    faint: tone(0x9a8f7e, 0x6b6458),
-    line: tone(0xe0d6c4, 0x2c2823),
-    accent: tone(0xb04a33, 0xe2795e),
-    on_accent: tone(0xfff8ef, 0x1b0e09),
-    shelf: tone(0xefe7d8, 0x171512),
+    paper: tone(0xf5f2ec, 0x0e0e10),
+    sidebar: tone(0xece7de, 0x141416),
+    card: tone(0xfffdfa, 0x1b1b1e),
+    selection: tone(0xe5ded2, 0x29292d),
+    ink: tone(0x1d1c19, 0xf2eee5),
+    muted: tone(0x6f6a61, 0xa39d92),
+    faint: tone(0x9b9488, 0x706c63),
+    line: tone(0xded7ca, 0x2d2c2a),
+    accent: tone(0xb3472f, 0xe37a5f),
+    on_accent: tone(0xfffaf3, 0x1a0d08),
+    shelf: tone(0xe9e2d6, 0x1d1a16),
+    wood: tone(0xc7a47b, 0x4a3728),
+    wood_top: tone(0xdfc5a0, 0x5f4731),
+    wood_edge: tone(0xa07c54, 0x2c2017),
+    pages: tone(0xefe6d2, 0xcfc6b2),
+    gold: tone(0xa9854d, 0xb08a54),
 };
 
 /// The app's palette.

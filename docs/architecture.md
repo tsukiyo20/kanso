@@ -81,16 +81,37 @@ older cover of another format is removed, so an import that changes a cover does
 confuse a lookup.
 
 The books lean into the room with `rotate_y` and a perspective; hovering one lifts it
-and turns it to face the reader. Each row sits on a board drawn at the height of the
-covers. Behind the rows a shader draws a warm light that follows the pointer: the
-element's `on_mouse_move` normalizes the position into a `vec2f` uniform, and the WGSL
-glow redraws only when the pointer moves. `src/screens/library.rs` computes how many
-books fit a row from the measured width and re-chunks on resize.
+and turns it to face the reader. The cabinet is drawn in planes: a frame and boards
+with a WGSL wood grain, a recessed back with inner shadow, a lit board top, a shadowed
+front edge, and a contact shadow under each book. A book's page block is a pale strip
+on its cut edge; its spine is the dark hinge on the left. Covers with no art are cloth
+bindings: the title in the book face, the author, and the small marks of an edition.
+
+`src/screens/library.rs` measures the content width, derives how many books fit a row
+and how wide each may stand, and re-chunks on resize. The shelf's `dynamic` region
+rebuilds on a filter, a search or a sort; the search field stays outside it, so the
+cursor is not disturbed.
 
 Search matches titles and authors, case aside; the sort is recent (last opened), added
-or title. Both are signals, so the shelf's results rebuild as they change while the
-search field itself stays put and keeps the cursor. `⌘F` puts the cursor in it and
-`Escape` clears it.
+or title. `⌘F` puts the cursor in the search field and `Escape` clears it. The left rail
+filters by all, reading, finished, local or Wenku8 books; a filter with no books gets
+its own empty state, and a search with no matches offers to clear itself.
+
+## Language and light
+
+Every string the app shows comes from `t!` in `locales/app.yml`; the file holds English,
+Simplified Chinese and Traditional Chinese under keys that name their purpose. NSH's
+i18n reads the system's preferred languages unless the reader picks one; `set_locale`
+changes it at once, and views that read `t!` update in place. `src/preferences.rs`
+holds the two choices as small enums, applies them through NSH, and saves their keys in
+the `settings` table of the library database. `AppState::new` reads them before the
+first frame, so the app opens in the language and light it was left in.
+
+The palette in `src/theme.rs` is a list of `AdaptiveColor`s: each has a light and a
+dark value, so the platform switches the whole app with no work in the views. The
+settings sheet offers system, light and dark; `set_color_scheme` applies the choice.
+A transparent shader grain over an adaptive wood or paper color keeps the cabinet and
+the page in the same light as everything else.
 
 ## The book face
 

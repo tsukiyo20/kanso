@@ -43,15 +43,6 @@ pub enum ComicMode {
 impl ComicMode {
     /// Every mode, in the order the interface offers them.
     pub const ALL: [Self; 3] = [Self::Single, Self::Spread, Self::Strip];
-
-    /// The mode's name in the interface.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Single => "Single",
-            Self::Spread => "Spread",
-            Self::Strip => "Strip",
-        }
-    }
 }
 
 /// Which way a spread and the page turns read.

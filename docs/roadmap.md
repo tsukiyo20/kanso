@@ -64,6 +64,19 @@ Left:
 - Exporting a downloaded book to TXT or EPUB, if it is wanted outside Sukima.
 - Discovering books from inside the app (search or lists), not just a known address.
 
-## M5 — Typography
+## M5 — Languages and light (done)
+
+- English, Simplified Chinese and Traditional Chinese, following the system or chosen
+  in Settings; every string and user-facing error is translated.
+- A `settings` table in SQLite remembers the language and the appearance; both apply
+  before the first frame.
+- Light, dark and system appearance through adaptive colors, with a settings sheet that
+  changes them at once.
+- An Apple-inspired reading room: a left rail for filters and sources, a continuous
+  header, cloth covers and a wooden cabinet with page edges, grain and contact shadows.
+- A responsive layout: the header wraps, books resize and re-chunk, and the settings
+  sheet scrolls in a short window.
+
+## M6 — Typography
 
 - Ruby and vertical writing. Both need NSH text support; see `docs/nsh-support.md`.

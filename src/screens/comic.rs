@@ -15,7 +15,7 @@ use crate::comic::{
 };
 use crate::state::AppState;
 use crate::theme::{clear, palette};
-use crate::widgets::button::ghost_button;
+use crate::widgets::controls::ghost_button;
 
 /// The gutter between the two pages of a spread.
 const GUTTER: f32 = 8.0;
@@ -137,7 +137,7 @@ fn loading(state: &AppState, page: usize) -> View {
     let total = comic_total(state);
     let notice = state.notice.get();
     let status = notice.map_or_else(
-        || ("Decoding the page…".to_owned(), palette.faint),
+        || (t!("comic.decoding").to_string(), palette.faint),
         |notice| (notice.to_string(), palette.accent),
     );
     view()
@@ -147,7 +147,7 @@ fn loading(state: &AppState, page: usize) -> View {
         .justify_center()
         .gap(px(6.0))
         .child(
-            text(format!("Page {} of {}", page + 1, total))
+            text(t!("comic.page_of", page = page + 1, total = total))
                 .text_size(px(13.0))
                 .text_color(palette.muted),
         )
@@ -267,7 +267,7 @@ fn measuring() -> View {
         .items_center()
         .justify_center()
         .child(
-            text("Measuring the pages…")
+            text(move || t!("comic.measuring"))
                 .text_size(px(12.0))
                 .text_color(palette().faint),
         )
@@ -315,13 +315,18 @@ pub fn controls(state: AppState) -> View {
     for mode in ComicMode::ALL {
         let active = comic.mode == mode;
         let pick = state.clone();
-        row = row.child(chip(mode.label(), active, move || {
+        row = row.child(chip(mode_name(mode), active, move || {
             pick.set_comic_mode(mode)
         }));
     }
     let flipping = state.clone();
     let rtl = comic.direction == Direction::Rtl;
-    row = row.child(chip(if rtl { "RTL" } else { "LTR" }, false, move || {
+    let direction: SharedString = if rtl {
+        t!("comic.rtl").into()
+    } else {
+        t!("comic.ltr").into()
+    };
+    row = row.child(chip(direction, false, move || {
         flipping.flip_comic_direction()
     }));
     if comic.mode != ComicMode::Strip {
@@ -340,8 +345,21 @@ pub fn controls(state: AppState) -> View {
     row
 }
 
+/// The mode's name in the language the app speaks.
+fn mode_name(mode: ComicMode) -> SharedString {
+    match mode {
+        ComicMode::Single => t!("comic.single").into(),
+        ComicMode::Spread => t!("comic.spread").into(),
+        ComicMode::Strip => t!("comic.strip").into(),
+    }
+}
+
 /// A small mode or direction button.
-fn chip(label: &'static str, active: bool, on_press: impl Fn() + 'static) -> View {
+fn chip(
+    label: impl IntoReactive<SharedString> + 'static,
+    active: bool,
+    on_press: impl Fn() + 'static,
+) -> View {
     let palette = palette();
     view()
         .px(px(8.0))

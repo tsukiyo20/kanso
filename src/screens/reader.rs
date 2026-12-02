@@ -16,7 +16,8 @@ use sukima_formats::ChapterBody;
 
 use crate::state::AppState;
 use crate::theme::{book_family, palette};
-use crate::widgets::button::ghost_button;
+use crate::widgets::controls::{ghost_button, icon_button};
+use crate::widgets::icons::Glyph;
 
 /// The book's measure: how wide a page is, in points.
 const MEASURE: f32 = 760.0;
@@ -66,7 +67,7 @@ pub fn reader(state: AppState) -> impl IntoElement {
         .relative()
         .child(top_bar(back))
         .child(body(body_state))
-        .child(footer(footer_state))
+        .child(dynamic(move || footer(footer_state.clone())))
         .child(dynamic(move || contents_overlay(overlay_state.clone())))
 }
 
@@ -82,12 +83,19 @@ fn top_bar(state: AppState) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
-        .gap(px(18.0))
-        .px(px(28.0))
-        .py(px(12.0))
-        .child(ghost_button("Library", move || back.close()))
+        .gap(px(10.0))
+        .px(px(22.0))
+        .h(px(50.0))
+        .bg(palette.paper)
+        .border_b_1()
+        .border_color(palette.line)
+        .child(icon_button(
+            Glyph::ChevronLeft,
+            move || t!("reader.library"),
+            move || back.close(),
+        ))
         .child(
-            view().flex_1().items_center().child(
+            view().flex_col().gap(px(1.0)).min_w(px(0.0)).child(
                 text(move || {
                     title
                         .opened
@@ -95,27 +103,40 @@ fn top_bar(state: AppState) -> impl IntoElement {
                         .map_or_else(String::new, |opened| opened.book.title.clone())
                 })
                 .number_of_lines(1)
-                .text_size(px(13.0))
-                .text_color(palette.muted),
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette.ink),
             ),
         )
+        .child(view().flex_1())
         .child(
             view()
                 .flex_row()
                 .items_center()
-                .gap(px(6.0))
-                .child(ghost_button("Contents", move || contents.toggle_contents()))
-                .child(ghost_button("‹", move || previous.turn(-1)))
+                .gap(px(4.0))
+                .child(ghost_button(
+                    move || t!("reader.contents"),
+                    move || contents.toggle_contents(),
+                ))
+                .child(icon_button(
+                    Glyph::ChevronLeft,
+                    move || t!("reader.previous_chapter"),
+                    move || previous.turn(-1),
+                ))
                 .child(
                     text(move || {
                         counter.opened.get().map_or_else(String::new, |opened| {
                             format!("{} / {}", opened.chapter + 1, opened.chapters.len())
                         })
                     })
-                    .text_size(px(12.0))
+                    .text_size(px(11.0))
                     .text_color(palette.faint),
                 )
-                .child(ghost_button("›", move || next.turn(1))),
+                .child(icon_button(
+                    Glyph::ChevronRight,
+                    move || t!("reader.next_chapter"),
+                    move || next.turn(1),
+                )),
         )
 }
 
@@ -172,7 +193,10 @@ fn page(state: AppState) -> View {
 
     let Some(opened) = opened else {
         let notice = state.notice.get();
-        let message = notice.map_or_else(|| "Opening…".to_owned(), |notice| notice.to_string());
+        let message = notice.map_or_else(
+            || t!("reader.opening").to_string(),
+            |notice| notice.to_string(),
+        );
         return sheet
             .h(px(360.0))
             .items_center()
@@ -188,13 +212,10 @@ fn page(state: AppState) -> View {
     let content = match chapter.and_then(|chapter| chapter.body) {
         Some(ChapterBody::Text(body)) if body.trim().is_empty() => empty_chapter(),
         Some(ChapterBody::Text(body)) => text_column(state.clone(), body),
-        Some(ChapterBody::Images(pages)) => view().flex_1().items_center().justify_center().child(
-            text(format!(
-                "{} pages · the comic reader is the next milestone",
-                pages.len()
-            ))
-            .text_size(px(14.0))
-            .text_color(palette.muted),
+        Some(ChapterBody::Images(_)) => view().flex_1().items_center().justify_center().child(
+            text(move || t!("reader.no_text"))
+                .text_size(px(14.0))
+                .text_color(palette.muted),
         ),
         None => chapter_loading(state.clone()),
     };
@@ -265,9 +286,13 @@ fn illustration(state: AppState) -> View {
                     .rounded(px(3.0))
                     .bg(palette.shelf)
                     .child(
-                        text(format!("Illustration {} of {total}…", index + 1))
-                            .text_size(px(12.0))
-                            .text_color(palette.faint),
+                        text(t!(
+                            "reader.illustration_loading",
+                            index = index + 1,
+                            total = total
+                        ))
+                        .text_size(px(12.0))
+                        .text_color(palette.faint),
                     ),
             )
         };
@@ -276,7 +301,7 @@ fn illustration(state: AppState) -> View {
     let status = if let Some(error) = error {
         text(error).text_size(px(11.0)).text_color(palette.accent)
     } else {
-        text(format!("{done} / {total} illustrations"))
+        text(t!("reader.illustrations", done = done, total = total))
             .text_size(px(11.0))
             .text_color(palette.muted)
     };
@@ -304,7 +329,7 @@ fn empty_chapter() -> View {
         .justify_center()
         .px(px(24.0))
         .child(
-            text("This chapter has no text.")
+            text(move || t!("reader.no_text"))
                 .text_size(px(13.0))
                 .text_color(palette.muted),
         )
@@ -315,7 +340,7 @@ fn chapter_loading(state: AppState) -> View {
     let palette = palette();
     let error = state.chapter_notice.get();
     let message = error.as_ref().map_or_else(
-        || "Fetching this chapter from Wenku8…".to_owned(),
+        || t!("reader.fetching").to_string(),
         |error| error.to_string(),
     );
     let retry = state.clone();
@@ -335,7 +360,7 @@ fn chapter_loading(state: AppState) -> View {
                 }),
         )
         .child(if error.is_some() {
-            ghost_button("Try again", move || retry.ensure_chapter()).into_element()
+            ghost_button(move || t!("reader.retry"), move || retry.ensure_chapter()).into_element()
         } else {
             view().into_element()
         })
@@ -434,7 +459,10 @@ fn contents_header(state: AppState) -> impl IntoElement {
             .items_center()
             .gap(px(4.0))
             .pt(px(7.0))
-            .child(ghost_button("Check", move || check.check_updates()))
+            .child(ghost_button(
+                move || t!("reader.check"),
+                move || check.check_updates(),
+            ))
             .child(dynamic(move || download_control(download.clone())))
     } else {
         view()
@@ -451,16 +479,20 @@ fn contents_header(state: AppState) -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .child(
-                    text("Contents")
+                    text(move || t!("reader.contents"))
                         .text_size(px(16.0))
                         .font_weight(FontWeight::MEDIUM),
                 )
-                .child(ghost_button("✕", move || close.close_contents())),
+                .child(icon_button(
+                    Glyph::Xmark,
+                    move || t!("reader.close_contents"),
+                    move || close.close_contents(),
+                )),
         )
         .child(
             text(move || {
                 counter.opened.get().map_or_else(String::new, |opened| {
-                    format!("{} chapters", opened.chapters.len())
+                    t!("reader.chapters", count = opened.chapters.len()).to_string()
                 })
             })
             .text_size(px(11.0))
@@ -480,9 +512,19 @@ fn download_control(state: AppState) -> AnyElement {
         .filter(|download| Some(&download.book) == current.as_ref())
     {
         let label = if download.running {
-            format!("Downloading {} / {}", download.done, download.total)
+            t!(
+                "reader.downloading",
+                done = download.done,
+                total = download.total
+            )
+            .to_string()
         } else {
-            format!("Downloaded {} / {}", download.done, download.total)
+            t!(
+                "reader.downloaded",
+                done = download.done,
+                total = download.total
+            )
+            .to_string()
         };
         return text(label)
             .text_size(px(11.0))
@@ -490,7 +532,11 @@ fn download_control(state: AppState) -> AnyElement {
             .into_element();
     }
     let press = state;
-    ghost_button("Download all", move || press.download_book()).into_element()
+    ghost_button(
+        move || t!("reader.download_all"),
+        move || press.download_book(),
+    )
+    .into_element()
 }
 
 /// Every chapter, the one in front marked, scrolled into view.
@@ -566,7 +612,9 @@ fn footer(state: AppState) -> impl IntoElement {
     let palette = palette();
     let previous = state.clone();
     let middle = state.clone();
-    let next = state;
+    let next = state.clone();
+    let hint = state;
+    let paging = !hint.current_has_images();
     view()
         .flex_col()
         .child(view().h(px(1.0)).w_full().bg(palette.line))
@@ -577,9 +625,22 @@ fn footer(state: AppState) -> impl IntoElement {
                 .justify_between()
                 .px(px(28.0))
                 .py(px(8.0))
-                .child(ghost_button("‹ Page", move || previous.turn_page(-1)))
+                .child(if paging {
+                    ghost_button(
+                        move || t!("reader.previous_page"),
+                        move || previous.turn_page(-1),
+                    )
+                    .into_element()
+                } else {
+                    view().into_element()
+                })
                 .child(dynamic(move || footer_hint(middle.clone())))
-                .child(ghost_button("Page ›", move || next.turn_page(1))),
+                .child(if paging {
+                    ghost_button(move || t!("reader.next_page"), move || next.turn_page(1))
+                        .into_element()
+                } else {
+                    view().into_element()
+                }),
         )
 }
 
@@ -592,7 +653,7 @@ fn footer_hint(state: AppState) -> View {
     let palette = palette();
     if state.current_has_images() {
         return view().child(
-            text("scroll to see the illustrations")
+            text(move || t!("reader.scroll_illustrations"))
                 .text_size(px(11.0))
                 .text_color(palette.faint),
         );
@@ -606,14 +667,8 @@ fn footer_hint(state: AppState) -> View {
         );
     }
     view().child(
-        text(format!(
-            "{} {} pages · {} {} chapters · space or scroll",
-            key_label("left"),
-            key_label("right"),
-            key_label("mod+left"),
-            key_label("mod+right"),
-        ))
-        .text_size(px(11.0))
-        .text_color(palette.faint),
+        text(move || t!("reader.keys"))
+            .text_size(px(11.0))
+            .text_color(palette.faint),
     )
 }

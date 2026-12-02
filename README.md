@@ -23,10 +23,15 @@ What works today:
   `⌘←`/`⌘→` turn chapters, and the page you stopped on is remembered through reopens
   and resizes.
 - A chapter list beside the page, with the chapter in front in view and a press to jump.
-- Covers come out of EPUBs and CBZs and are kept beside the library; a shelf of books
-  set on boards, turned a little, lifting under the pointer, lit by a shader light.
-- Search by title or author (`⌘F`), three orders, and a continue-reading band with the
-  page you left off on.
+- Covers come out of EPUBs and CBZs and are kept beside the library; books stand in a
+  warm wooden cabinet with a linen back, real page edges and a spine, turned a little
+  into the room and lifting when the pointer finds them.
+- A quiet left rail filters the shelf by all, reading, finished, local or Wenku8 books;
+  search by title or author (`⌘F`), three orders, and a continue-reading band.
+- **English, 简体中文 and 繁體中文**, following the system or chosen in Settings; every
+  label and error the reader sees is translated. The app remembers the choice.
+- **Light, dark or system appearance**, chosen in the same sheet and applied at once;
+  every surface adapts.
 - Comics: one page, a spread (left to right or right to left) or a vertical strip;
   pages decoded off the main thread with the next spread ready; zoom with `+`/`−` or a
   pinch, pan by dragging or with two fingers.
@@ -62,16 +67,18 @@ the platform crate directly.
 .
 ├── src/                  the app (NSH root component, screens, widgets)
 │   ├── lib.rs            `App`, mounted by nsh and by main.rs
-│   ├── state.rs          the shelf and the open book, as signals
+│   ├── state.rs          the shelf, filters and the open book, as signals
+│   ├── preferences.rs    language and appearance, remembered in SQLite
 │   ├── source.rs         Wenku8 over NSH's network stack
-│   ├── theme.rs          the palette
-│   ├── screens/          library, reader
-│   └── widgets/          book card, buttons
+│   ├── theme.rs          the adaptive palette
+│   ├── screens/          library, reader, settings
+│   └── widgets/          the cabinet, covers, icons, controls
 ├── crates/
 │   ├── sukima-core/      the domain: Book, Library, progress
 │   ├── sukima-formats/   TXT, EPUB and CBZ importers
 │   ├── sukima-store/     the SQLite library and source cache
 │   └── sukima-wenku8/    Wenku8 URLs, page decoding and parsers
+├── locales/app.yml       every string, in English, 简体中文 and 繁體中文
 ├── docs/                 architecture, roadmap, what Sukima asks of NSH
 ├── nsh.json              the NSH app: name, id, window, file types
 └── theme.json            design tokens

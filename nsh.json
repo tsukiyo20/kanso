@@ -8,6 +8,7 @@
   "root": "App",
   "theme": "theme.json",
   "appearance": "system",
+  "locales": ["en", "zh-CN", "zh-Hant"],
   "window": {
     "title": "Sukima",
     "defaultSize": { "width": 1120, "height": 760 },
