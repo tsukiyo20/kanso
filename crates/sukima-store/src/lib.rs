@@ -99,7 +99,7 @@ impl CachedCatalog {
 }
 
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -139,6 +139,11 @@ CREATE TABLE IF NOT EXISTS remote_chapters (
     body TEXT,
     fetched_at INTEGER,
     PRIMARY KEY (book_id, url)
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS remote_images (
@@ -636,6 +641,30 @@ impl Store {
         Ok(())
     }
 
+    /// A preference the reader set, when it has been saved.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        let connection = self.connection()?;
+        connection
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(database)
+    }
+
+    /// Saves a preference the reader set.
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map_err(database)?;
+        Ok(())
+    }
+
     /// Removes a book and the reader's place in it.
     pub fn remove_book(&self, id: &BookId) -> Result<()> {
         let connection = self.connection()?;
@@ -752,6 +781,29 @@ mod tests {
         }
         let store = Store::open(&path).unwrap();
         assert_eq!(store.load().unwrap(), library);
+    }
+
+    #[test]
+    fn preferences_survive_reopening() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sukima.db");
+        {
+            let store = Store::open(&path).unwrap();
+            assert_eq!(store.setting("locale").unwrap(), None);
+            store.set_setting("locale", "zh").unwrap();
+            store.set_setting("appearance", "dark").unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.setting("locale").unwrap().as_deref(), Some("zh"));
+        assert_eq!(
+            store.setting("appearance").unwrap().as_deref(),
+            Some("dark")
+        );
+        store.set_setting("appearance", "light").unwrap();
+        assert_eq!(
+            store.setting("appearance").unwrap().as_deref(),
+            Some("light")
+        );
     }
 
     #[test]
