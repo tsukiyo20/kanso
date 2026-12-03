@@ -25,7 +25,7 @@ pub fn settings_sheet(state: AppState) -> Vec<View> {
         .backdrop_blur(px(3.0))
         .on_press(move || close.close_settings());
 
-    let card_height = (window().height.0 - 100.0).clamp(360.0, 480.0);
+    let card_height = (window().height.0 - 100.0).clamp(360.0, 560.0);
     let card = view()
         .w(px(560.0))
         .h(px(card_height))

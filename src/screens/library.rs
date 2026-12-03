@@ -364,8 +364,8 @@ fn settings_row(state: AppState, layout: Layout) -> View {
     let compact = layout.compact;
     let mut row = view()
         .h(px(30.0))
+        .flex_row()
         .items_center()
-        .justify_center()
         .gap(px(9.0))
         .px(px(if compact { 0.0 } else { 6.0 }))
         .hover(|style| style.bg(palette.selection))
@@ -383,7 +383,7 @@ fn settings_row(state: AppState, layout: Layout) -> View {
                 .into_element()
         });
     row = if compact {
-        row.w(px(36.0))
+        row.w(px(36.0)).justify_center()
     } else {
         row.w_full().justify_start()
     };
