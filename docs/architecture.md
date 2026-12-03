@@ -73,12 +73,19 @@ across a trackpad works like a vertical one.
 ## The interface layer
 
 `src/ui/` is the app's visual component layer on top of `nsh/base`: the buttons,
-menu, dialog, segmented control, radio choices, icon set, title bar and token
-scales. Screens compose those components; they do not import `nsh/base`
-controls or define colors, radii and type sizes of their own. Colors are
-resolved from the theme tokens in `theme.json`, including the app roles for
-the rail, selection, quiet text, rules and the shelf. The component rules and
-scales are written down in `docs/design-system.md`.
+menu, dialog, segmented control, radio choices, appearance preview, icon set,
+title bar and token scales. Screens compose those components; they do not
+import `nsh/base` controls or define colors, radii and type sizes of their
+own. Colors are resolved from the theme tokens in `theme.json`, including the
+app roles for the rail, selection, quiet text, rules and the shelf. The
+component rules and scales are written down in `docs/design-system.md`.
+
+`src/state.rs` is the store. Its signals are private; screens call tracked
+reads (for bindings) and named actions (for writes), so they cannot write a
+signal past the operation that owns its invariants. Async work holds the
+store and writes through the same actions, or through private bookkeeping in
+the store. The boundary and its reasons are in
+`docs/engineering-standards.md`.
 
 The desktop window uses an app-drawn title bar: `nsh.json` hides the system
 one, `ui::titlebar` reserves the native controls' inset and provides the drag

@@ -27,6 +27,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Standards
+        run: python3 scripts/check-standards.py
       - name: Clippy
         run: >-
           cargo clippy
@@ -36,3 +38,17 @@ jobs:
         run: >-
           cargo test
           -p sukima-core -p sukima-formats -p sukima-store -p sukima-wenku8
+
+  app:
+    name: app (macos)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy -p sukima --all-targets -- -D warnings
+      - name: Test
+        run: cargo test -p sukima

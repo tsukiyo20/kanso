@@ -1,9 +1,10 @@
-//! What the app holds while it runs: the shelf, the open book and the
-//! screen in front.
+//! The app's store: the shelf, the open book and the screen in front.
 //!
-//! The state is a handful of signals. Views read them; handlers change them;
-//! work that would block (reading a file, downloading a chapter) runs on a
-//! background thread and writes back through the same signals.
+//! The signals are private. Screens call tracked read methods from bindings
+//! and named actions for writes, so a view cannot change one field past the
+//! operation that owns its invariants. Work that would block (reading a
+//! file, downloading a chapter) holds the store and writes through the same
+//! actions; the rules are in `docs/engineering-standards.md`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -32,6 +33,9 @@ use crate::preferences::{AppearanceMode, Language, ViewMode};
 
 /// How old a cached Wenku8 catalog may be before opening checks it again.
 const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
+
+/// Catalog titles and their one-based chapter numbers, kept for previews.
+type CatalogEntries = Vec<(String, usize)>;
 
 /// Which screen is in front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,83 +204,84 @@ pub struct Excerpt {
     pub cite: String,
 }
 
-/// The app's state.
+/// The app's store. Its fields stay private: see the read and action
+/// sections in `impl AppState`.
 #[derive(Clone)]
 pub struct AppState {
     /// The screen in front.
-    pub screen: Signal<Screen>,
+    screen: Signal<Screen>,
     /// Every book on the shelf.
-    pub library: Signal<Library>,
+    library: Signal<Library>,
     /// The book being read, when its chapters are loaded.
-    pub opened: Signal<Option<Opened>>,
+    opened: Signal<Option<Opened>>,
     /// Where the open book's chapter falls on the reader's pages.
-    pub pagination: Signal<Pagination>,
+    pagination: Signal<Pagination>,
     /// Whether the chapter list is open.
-    pub contents: Signal<bool>,
+    contents: Signal<bool>,
     /// The chapter list's scroll view, scrolled to the chapter in front.
-    pub contents_scroll: ElementRef,
+    contents_scroll: ElementRef,
     /// How the open comic is shown and where the reader is in it.
-    pub comic: Signal<Comic>,
+    comic: Signal<Comic>,
     /// The decoded pages of the current comic view.
-    pub comic_view: Signal<Option<ComicPages>>,
+    comic_view: Signal<Option<ComicPages>>,
     /// The page sizes of the open comic chapter, for the strip.
-    pub strip_sizes: Signal<Option<Sizes>>,
+    strip_sizes: Signal<Option<Sizes>>,
     /// Counts changes to the strip's decoded pages.
-    pub comic_epoch: Signal<u64>,
+    comic_epoch: Signal<u64>,
     /// The strip's scroll view, scrolled to the page the reader is on.
-    pub strip_scroll: ElementRef,
+    strip_scroll: ElementRef,
     /// What the shelf's search field holds.
-    pub search: Signal<String>,
+    search: Signal<String>,
     /// Whether the compact window's search field is in front.
-    pub search_open: Signal<bool>,
+    search_open: Signal<bool>,
     /// Whether the search field has the keyboard focus.
-    pub search_focused: Signal<bool>,
+    search_focused: Signal<bool>,
     /// The shelf's search field, so a key can put the cursor in it.
-    pub search_field: ElementRef,
+    search_field: ElementRef,
     /// The book in front on the shelf: its place in the visible list.
-    pub selected: Signal<usize>,
+    selected: Signal<usize>,
     /// Whether the book-detail sheet is on screen.
-    pub detail_open: Signal<bool>,
+    detail_open: Signal<bool>,
     /// How the book-detail sheet is on screen.
-    pub detail_phase: Signal<DetailPhase>,
+    detail_phase: Signal<DetailPhase>,
     /// The sheet's close button, focused when the sheet finishes opening.
-    pub detail_close: ElementRef,
+    detail_close: ElementRef,
     /// The sheet's "show on shelf" button.
-    pub detail_shelf: ElementRef,
+    detail_shelf: ElementRef,
     /// The sheet's "continue reading" button.
-    pub detail_continue: ElementRef,
+    detail_continue: ElementRef,
     /// The control that opened the sheet, focused when it closes.
-    pub detail_trigger: ElementRef,
+    detail_trigger: ElementRef,
     /// The order the shelf is in.
-    pub sort: Signal<Sort>,
+    sort: Signal<Sort>,
     /// Whether the collection bar's sort menu is open.
-    pub sort_open: Signal<bool>,
+    sort_open: Signal<bool>,
     /// Which books the shelf shows.
-    pub filter: Signal<ShelfFilter>,
+    filter: Signal<ShelfFilter>,
     /// The language the app speaks.
-    pub language: Signal<Language>,
+    language: Signal<Language>,
     /// The light the app is drawn in.
-    pub appearance: Signal<AppearanceMode>,
+    appearance: Signal<AppearanceMode>,
     /// How the library is shown: a cover catalog or a flat shelf.
-    pub view_mode: Signal<ViewMode>,
+    view_mode: Signal<ViewMode>,
     /// Whether the settings sheet is open.
-    pub settings_open: Signal<bool>,
+    settings_open: Signal<bool>,
     /// Whether the developer UI gallery is open.
-    pub gallery_open: Signal<bool>,
+    gallery_open: Signal<bool>,
     /// The settings dialog's close button, focused when it opens.
-    pub settings_close: ElementRef,
+    settings_close: ElementRef,
     /// A message for the reader: an import that failed, or what is coming.
-    pub notice: Signal<Option<SharedString>>,
+    notice: Signal<Option<SharedString>>,
     /// Why the remote chapter in front could not be fetched.
-    pub chapter_notice: Signal<Option<SharedString>>,
+    chapter_notice: Signal<Option<SharedString>>,
     /// The whole-book download in progress or just finished.
-    pub download: Signal<Option<Download>>,
+    download: Signal<Option<Download>>,
     /// Whether the Wenku8 address form is open.
-    pub wenku8_open: Signal<bool>,
+    wenku8_open: Signal<bool>,
     /// What the Wenku8 address form holds.
-    pub wenku8_input: Signal<String>,
+    wenku8_input: Signal<String>,
     /// Why the Wenku8 address form's text is not a book.
-    pub wenku8_error: Signal<Option<SharedString>>,
+    wenku8_error: Signal<Option<SharedString>>,
     /// The remote chapters being fetched now, by URL.
     remote_inflight: Rc<RefCell<HashSet<String>>>,
     /// The remote chapters whose illustrations are being fetched now.
@@ -300,13 +305,13 @@ pub struct AppState {
     /// The current comic view's token: a late page is dropped.
     comic_token: Rc<Cell<u64>>,
     /// The size the comic stage last laid out at.
-    pub comic_size: Signal<(f32, f32)>,
+    comic_size: Signal<(f32, f32)>,
     /// A drag that pans a zoomed page: where it started and the pan then.
     comic_drag: Rc<Cell<Option<Drag>>>,
     /// Excerpts already read from the cache, by book.
     excerpts: Rc<RefCell<HashMap<BookId, Option<Excerpt>>>>,
     /// Catalog titles already read from the cache, by book.
-    catalogs: Rc<RefCell<HashMap<BookId, Vec<(String, usize)>>>>,
+    catalogs: Rc<RefCell<HashMap<BookId, CatalogEntries>>>,
     /// Where the library is saved, when there is a data directory.
     store: Option<Arc<Store>>,
     /// Where book covers are kept, beside the library.
@@ -422,6 +427,251 @@ impl AppState {
             state.select_book(&book.id);
         }
         state
+    }
+
+    // -----------------------------------------------------------------------
+    // Store reads
+    //
+    // Views never see a writable signal. Every read below is tracked: call
+    // it inside a text/style/dynamic binding and that binding follows the
+    // value. Listeners use the explicit `*_untracked` reads where noted.
+
+    /// The screen in front.
+    pub fn screen(&self) -> Screen {
+        self.screen.get()
+    }
+
+    /// Whether the developer gallery is open.
+    pub fn gallery_open(&self) -> bool {
+        self.gallery_open.get()
+    }
+
+    /// How many books the library holds, whatever the filter or search.
+    pub fn library_len(&self) -> usize {
+        self.library.get().len()
+    }
+
+    /// The reader's saved place in `id`.
+    pub fn progress(&self, id: &BookId) -> Option<ReadingProgress> {
+        self.library.get().progress(id).copied()
+    }
+
+    /// The open book, when its chapters are loaded.
+    pub fn opened(&self) -> Option<Opened> {
+        self.opened.get()
+    }
+
+    /// The open book, for an event listener: reading it subscribes nothing.
+    pub fn opened_untracked(&self) -> Option<Opened> {
+        self.opened.get_untracked()
+    }
+
+    /// Where the open chapter falls on the reader's pages.
+    pub fn pagination(&self) -> Pagination {
+        self.pagination.get()
+    }
+
+    /// Whether the chapter list is open.
+    pub fn contents_open(&self) -> bool {
+        self.contents.get()
+    }
+
+    /// The chapter list's scroll view.
+    pub fn contents_scroll(&self) -> ElementRef {
+        self.contents_scroll
+    }
+
+    /// How the open comic is shown and where the reader is in it.
+    pub fn comic(&self) -> Comic {
+        self.comic.get()
+    }
+
+    /// The open comic, for an event listener: reading it subscribes nothing.
+    pub fn comic_untracked(&self) -> Comic {
+        self.comic.get_untracked()
+    }
+
+    /// The decoded pages of the current comic view.
+    pub fn comic_view(&self) -> Option<ComicPages> {
+        self.comic_view.get()
+    }
+
+    /// The page sizes of the open comic chapter, for the strip.
+    pub fn strip_sizes(&self) -> Option<Sizes> {
+        self.strip_sizes.get()
+    }
+
+    /// Counts changes to the strip's decoded pages.
+    pub fn comic_epoch(&self) -> u64 {
+        self.comic_epoch.get()
+    }
+
+    /// The strip's scroll view.
+    pub fn strip_scroll(&self) -> ElementRef {
+        self.strip_scroll
+    }
+
+    /// What the library's search field holds.
+    pub fn search(&self) -> String {
+        self.search.get()
+    }
+
+    /// Whether the compact window's search field is in front.
+    pub fn search_open(&self) -> bool {
+        self.search_open.get()
+    }
+
+    /// The library's search field.
+    pub fn search_field(&self) -> ElementRef {
+        self.search_field
+    }
+
+    /// The order the shelf is in.
+    pub fn sort(&self) -> Sort {
+        self.sort.get()
+    }
+
+    /// Whether the sort menu is open.
+    pub fn sort_menu_open(&self) -> bool {
+        self.sort_open.get()
+    }
+
+    /// Which books the shelf shows.
+    pub fn filter(&self) -> ShelfFilter {
+        self.filter.get()
+    }
+
+    /// The language the app speaks.
+    pub fn language(&self) -> Language {
+        self.language.get()
+    }
+
+    /// The light the app is drawn in.
+    pub fn appearance(&self) -> AppearanceMode {
+        self.appearance.get()
+    }
+
+    /// How the library is shown.
+    pub fn view_mode(&self) -> ViewMode {
+        self.view_mode.get()
+    }
+
+    /// Whether the settings dialog is open.
+    pub fn settings_open(&self) -> bool {
+        self.settings_open.get()
+    }
+
+    /// The settings dialog's close button.
+    pub fn settings_close(&self) -> ElementRef {
+        self.settings_close
+    }
+
+    /// Whether the book-detail sheet is on screen.
+    pub fn detail_open(&self) -> bool {
+        self.detail_open.get()
+    }
+
+    /// The detail sheet's close button.
+    pub fn detail_close(&self) -> ElementRef {
+        self.detail_close
+    }
+
+    /// The detail sheet's "show on shelf" button.
+    pub fn detail_shelf(&self) -> ElementRef {
+        self.detail_shelf
+    }
+
+    /// The detail sheet's "continue reading" button.
+    pub fn detail_continue(&self) -> ElementRef {
+        self.detail_continue
+    }
+
+    /// The control that opened the detail sheet.
+    pub fn detail_trigger(&self) -> ElementRef {
+        self.detail_trigger
+    }
+
+    /// A message for the reader.
+    pub fn notice(&self) -> Option<SharedString> {
+        self.notice.get()
+    }
+
+    /// Why the remote chapter in front could not be fetched.
+    pub fn chapter_notice(&self) -> Option<SharedString> {
+        self.chapter_notice.get()
+    }
+
+    /// The whole-book download in progress or just finished.
+    pub fn download(&self) -> Option<Download> {
+        self.download.get()
+    }
+
+    /// Whether the Wenku8 address form is open.
+    pub fn wenku8_open(&self) -> bool {
+        self.wenku8_open.get()
+    }
+
+    /// What the Wenku8 address form holds.
+    pub fn wenku8_input(&self) -> String {
+        self.wenku8_input.get()
+    }
+
+    /// Why the Wenku8 address form's text is not a book.
+    pub fn wenku8_error(&self) -> Option<SharedString> {
+        self.wenku8_error.get()
+    }
+
+    // -----------------------------------------------------------------------
+    // Store actions
+    //
+    // A view calls one of these; it never writes a field. Each action owns its
+    // invariants (for example, a new filter resets the selection).
+
+    /// Shows only `filter`'s books, at the first one.
+    pub fn set_filter(&self, filter: ShelfFilter) {
+        self.filter.set(filter);
+        self.reset_selection();
+    }
+
+    /// Orders the shelf by `sort` and closes the sort menu.
+    pub fn choose_sort(&self, sort: Sort) {
+        self.sort_open.set(false);
+        self.sort.set(sort);
+        self.reset_selection();
+    }
+
+    /// Opens or closes the sort menu.
+    pub fn set_sort_menu_open(&self, open: bool) {
+        self.sort_open.set(open);
+    }
+
+    /// Replaces the search text and returns to the first result.
+    pub fn set_search(&self, query: String) {
+        self.search.set(query);
+        self.reset_selection();
+    }
+
+    /// Clears the search and shows every book again.
+    pub fn clear_library_filters(&self) {
+        self.search.set(String::new());
+        self.filter.set(ShelfFilter::All);
+        self.reset_selection();
+    }
+
+    /// Records whether the search field holds the keyboard focus.
+    pub fn search_focus_changed(&self, focused: bool) {
+        self.search_focused.set(focused);
+    }
+
+    /// Edits the Wenku8 address, clearing the error its last submission left.
+    pub fn edit_wenku8_address(&self, address: &str) {
+        self.wenku8_input.set(address.to_owned());
+        self.wenku8_error.set(None);
+    }
+
+    /// Dismisses the reader's current notice.
+    pub fn dismiss_notice(&self) {
+        self.notice.set(None);
     }
 
     /// The shelf's books: those matching the search and filter, in the
@@ -2215,9 +2465,10 @@ impl AppState {
         self.load_strip_pages(path, wanted);
     }
 
-    /// The strip's decoded pages.
-    pub fn strip_pages(&self) -> std::cell::Ref<'_, BTreeMap<usize, Page>> {
-        self.strip_pages.borrow()
+    /// One decoded strip page, cloned (its pixels are shared), or `None`
+    /// while it is still being decoded.
+    pub fn strip_page(&self, index: usize) -> Option<Page> {
+        self.strip_pages.borrow().get(&index).cloned()
     }
 
     /// Whether the strip still has to scroll to the reader's page.

@@ -7,6 +7,7 @@ pub mod dialog;
 pub mod gallery;
 pub mod icon;
 pub mod menu;
+pub mod preview;
 pub mod radio;
 pub mod segmented;
 pub mod titlebar;

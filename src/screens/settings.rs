@@ -14,12 +14,13 @@ use crate::state::AppState;
 use crate::ui::button;
 use crate::ui::dialog;
 use crate::ui::icon::Glyph;
+use crate::ui::preview::{self, PreviewTone};
 use crate::ui::radio;
-use crate::ui::tokens::{PreviewTone, palette, preview, radius, space, type_size};
+use crate::ui::tokens::{palette, radius, space, type_size};
 
 /// The settings dialog over the library, when it is open.
 pub fn settings_sheet(state: AppState) -> AnyElement {
-    if !state.settings_open.get() {
+    if !state.settings_open() {
         return view().into_element();
     }
     let close = state.clone();
@@ -53,7 +54,7 @@ pub fn settings_sheet(state: AppState) -> AnyElement {
 /// The dialog's name and the way out.
 fn header(state: AppState) -> View {
     let palette = palette();
-    let close_ref = state.settings_close;
+    let close_ref = state.settings_close();
     let close = state;
     view()
         .flex_row()
@@ -95,7 +96,7 @@ fn appearance_section(state: AppState) -> View {
     for mode in AppearanceMode::ALL {
         let active = state.clone();
         let pick = state.clone();
-        let checked = computed(move || active.appearance.get() == mode);
+        let checked = computed(move || active.appearance() == mode);
         cards.push(
             radio::card(
                 appearance_name(mode),
@@ -124,68 +125,7 @@ fn appearance_preview(mode: AppearanceMode) -> View {
         AppearanceMode::Light => PreviewTone::Light,
         AppearanceMode::Dark => PreviewTone::Dark,
     };
-    let sample = preview(tone);
-    view()
-        .h(px(54.0))
-        .w_full()
-        .rounded(px(radius::CONTROL))
-        .overflow_hidden()
-        .bg(sample.paper)
-        .child(
-            view()
-                .absolute()
-                .top(px(6.0))
-                .left(px(7.0))
-                .right(px(7.0))
-                .h(px(18.0))
-                .rounded(px(radius::SM))
-                .bg(sample.card),
-        )
-        .child(
-            view()
-                .absolute()
-                .top(px(12.0))
-                .left(px(12.0))
-                .w(px(22.0))
-                .h(px(2.0))
-                .rounded(px(1.0))
-                .bg(sample.ink),
-        )
-        .child(
-            view()
-                .absolute()
-                .top(px(18.0))
-                .left(px(12.0))
-                .w(px(14.0))
-                .h(px(2.0))
-                .rounded(px(1.0))
-                .bg(sample.ink)
-                .opacity(0.42),
-        )
-        .child(
-            view()
-                .absolute()
-                .top(px(30.0))
-                .left(px(7.0))
-                .right(px(7.0))
-                .bottom(px(6.0))
-                .flex_row()
-                .gap(px(space::XS))
-                .child(
-                    view()
-                        .flex_1()
-                        .rounded(px(radius::SM))
-                        .bg(sample.ink)
-                        .opacity(0.14),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .rounded(px(radius::SM))
-                        .bg(sample.ink)
-                        .opacity(0.09),
-                ),
-        )
+    preview::appearance(tone)
 }
 
 /// The name of an appearance in the language the app speaks.
@@ -204,7 +144,7 @@ fn language_section(state: AppState) -> View {
     for (index, language) in Language::ALL.into_iter().enumerate() {
         let active = state.clone();
         let pick = state.clone();
-        let checked = computed(move || active.language.get() == language);
+        let checked = computed(move || active.language() == language);
         if index > 0 {
             choices.push(view().h(px(1.0)).w_full().bg(palette.line).into_element());
         }

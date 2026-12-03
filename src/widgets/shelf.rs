@@ -12,13 +12,51 @@ use crate::theme::cover_tint;
 use crate::ui::tokens::{display_family, mono_family, palette};
 use crate::widgets::cover::book_face;
 
-/// The design size of the bank. The actual bank is scaled to the stage.
-const BANK_WIDTH: f32 = 700.0;
-const BANK_HEIGHT: f32 = 390.0;
-const COVER: f32 = 210.0;
-const HEIGHT: f32 = 300.0;
-const SPINE: f32 = 38.0;
-const PITCH: f32 = 124.0;
+/// The shelf in its own design space, in points. It is one illustration:
+/// the stage scales the whole board uniformly, so every drawn dimension is
+/// derived from this scene rather than from the UI scales. See
+/// `docs/engineering-standards.md` before changing a value here.
+#[derive(Debug, Clone, Copy)]
+struct ShelfScene {
+    /// The board the bank is composed on.
+    width: f32,
+    /// The board's height; the bank must fit inside it.
+    height: f32,
+    /// The full cover width before the shallow face projection.
+    cover: f32,
+    /// The standing height of every book.
+    book: f32,
+    /// The narrow sheared spine.
+    spine: f32,
+    /// The distance between neighbouring spines.
+    pitch: f32,
+    /// The space above the tallest book.
+    top: f32,
+}
+
+const SHELF: ShelfScene = ShelfScene {
+    width: 700.0,
+    height: 390.0,
+    cover: 210.0,
+    book: 300.0,
+    spine: 38.0,
+    pitch: 124.0,
+    top: 27.0,
+};
+
+/// How much of the cover's width the face projection keeps.
+const FACE_PROJECTION: f32 = 0.66;
+/// How far the cover face projects below the standing book.
+const FACE_OVERHANG: f32 = 0.30;
+/// How far the cover face starts below the spine's top edge.
+const FACE_LIFT: f32 = 0.10;
+/// How far the selected book is pulled out of the bank.
+const PULL: (f32, f32) = (-14.0, 10.0);
+/// The rule below the bank, and the accent mark below it.
+const FLOOR_GAP: f32 = 18.0;
+const MARK_GAP: f32 = 30.0;
+/// The smallest the whole drawing may shrink at the compact stage.
+const MIN_SCALE: f32 = 0.42;
 
 /// Draws up to five books around `selected`, as a flat isometric bank.
 pub fn archive_bank(
@@ -39,24 +77,24 @@ pub fn archive_bank(
     } else {
         selected.saturating_sub(slots[0]).min(visible - 1)
     };
-    let scale = (width / BANK_WIDTH)
-        .min(stage_height / BANK_HEIGHT)
-        .clamp(0.42, 1.0);
-    let cover = COVER * scale;
-    let h = HEIGHT * scale;
-    let spine = SPINE * scale;
-    let pitch = PITCH * scale;
-    let visual_width = (visible.saturating_sub(1)) as f32 * pitch + spine + cover * 0.66;
+    let scale = (width / SHELF.width)
+        .min(stage_height / SHELF.height)
+        .clamp(MIN_SCALE, 1.0);
+    let cover = SHELF.cover * scale;
+    let h = SHELF.book * scale;
+    let spine = SHELF.spine * scale;
+    let pitch = SHELF.pitch * scale;
+    let visual_width = (visible.saturating_sub(1)) as f32 * pitch + spine + cover * FACE_PROJECTION;
     let left = (width - visual_width) / 2.0;
-    let top = 30.0 * scale;
+    let top = SHELF.top * scale;
     let mut bank = view().absolute().inset_0();
     for (slot, &index) in slots.iter().enumerate() {
         let Some(book) = books.get(index) else {
             continue;
         };
         let active = slot == selected_slot;
-        let pull_x = if active { -14.0 * scale } else { 0.0 };
-        let pull_y = if active { 10.0 * scale } else { 0.0 };
+        let pull_x = if active { PULL.0 * scale } else { 0.0 };
+        let pull_y = if active { PULL.1 * scale } else { 0.0 };
         let x = left + slot as f32 * pitch + pull_x;
         let y = top + pull_y;
         bank = bank.child(bank_book(
@@ -78,7 +116,7 @@ pub fn archive_bank(
             view()
                 .absolute()
                 .left(px(left + spine))
-                .top(px(top + h + 18.0 * scale))
+                .top(px(top + h + FLOOR_GAP * scale))
                 .w(px((visual_width - spine).max(1.0)))
                 .h(px(1.0))
                 .bg(palette().line),
@@ -91,7 +129,7 @@ pub fn archive_bank(
                     + spine
                     + cover * 0.33
                     - 10.0 * scale))
-                .top(px(top + h + 30.0 * scale))
+                .top(px(top + h + MARK_GAP * scale))
                 .w(px(21.0 * scale))
                 .h(px(2.0 * scale))
                 .bg(palette().accent),
@@ -164,7 +202,7 @@ fn bank_book(
         .left(px(x))
         .top(px(y))
         .w(px(spine + cover))
-        .h(px(height + cover * 0.30))
+        .h(px(height + cover * FACE_OVERHANG))
         .z_index(if selected { 50 } else { 10 + index as i32 })
         .role(AccessibilityRole::Button)
         .label({
@@ -230,11 +268,11 @@ fn bank_book(
             view()
                 .absolute()
                 .left(px(spine))
-                .top(px(spine * 0.10))
+                .top(px(spine * FACE_LIFT))
                 .w(px(cover))
                 .h(px(height))
                 .origin_top_left()
-                .scale_x(0.66)
+                .scale_x(FACE_PROJECTION)
                 .skew_y(deg(-24.44))
                 .overflow_hidden()
                 .bg(face_bg)
@@ -252,7 +290,7 @@ fn spine_title(title: &str, ink: AdaptiveColor, size: f32, scale: f32) -> View {
             .absolute()
             .left(px(11.0 * scale))
             .top(px(35.0 * scale))
-            .w(px(210.0 * scale))
+            .w(px(SHELF.cover * scale))
             .h(px(14.0 * scale))
             .origin_top_left()
             .rotate(deg(90.0))
@@ -290,7 +328,7 @@ fn spine_title(title: &str, ink: AdaptiveColor, size: f32, scale: f32) -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::bank_slots;
+    use super::{FACE_OVERHANG, FACE_PROJECTION, SHELF, bank_slots};
 
     #[test]
     fn the_selected_book_sits_in_the_middle() {
@@ -304,5 +342,21 @@ mod tests {
     fn a_large_library_keeps_five_books_around_the_selection() {
         assert_eq!(bank_slots(8, 4), vec![2, 3, 4, 5, 6]);
         assert_eq!(bank_slots(8, 7), vec![3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn the_bank_fits_its_design_board() {
+        const {
+            assert!(
+                SHELF.top + SHELF.book + SHELF.cover * FACE_OVERHANG <= SHELF.height,
+                "the scene is clipped below its own board"
+            );
+        }
+        const {
+            assert!(
+                4.0 * SHELF.pitch + SHELF.spine + SHELF.cover * FACE_PROJECTION <= SHELF.width,
+                "five books are wider than the board"
+            );
+        }
     }
 }

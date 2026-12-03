@@ -63,7 +63,7 @@ pub fn item(
     menu_item()
         .checked(Some(checked))
         .role(AccessibilityRole::MenuItemRadio)
-        .on_select(move || on_select())
+        .on_select(on_select)
         .h(px(size::ROW))
         .w_full()
         .flex_row()
@@ -93,16 +93,17 @@ pub fn item(
 
 /// A menu attached to `trigger`, with the app's shared panel and rows.
 ///
-/// `open` is controlled so the trigger and Escape give focus back through
-/// the base Menu, and a chosen row can close the menu at once.
+/// `open` is a read of the owner's state, controlled so the trigger and
+/// Escape give focus back through the base Menu, and a chosen row can close
+/// the menu at once.
 pub fn menu(
     trigger: impl IntoElement,
-    open: Signal<bool>,
+    open: impl Fn() -> bool + 'static,
     on_open_change: impl Fn(bool) + 'static,
     items: impl FnOnce() -> Vec<AnyElement>,
 ) -> impl IntoElement {
     let mut menu = nsh_base::menu()
-        .open(move || Some(open.get()))
+        .open(move || Some(open()))
         .placement(Placement::Bottom)
         .align(Align::End)
         .offset(px(space::XS))

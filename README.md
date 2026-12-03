@@ -11,7 +11,8 @@ two panels, between the pages of a day. Light comes through it.
 Early. The library — a cover catalogue and a flat shelf, search, sort, and a detail
 sheet — the importers, a paginated reader with a chapter list, a comic reader, and the
 first pass of the Wenku8 source are in place. The component and token rules are in
-[the design system](docs/design-system.md).
+[the design system](docs/design-system.md); the store boundary, geometry rules and
+quality gates are in [engineering standards](docs/engineering-standards.md).
 
 What works today:
 
@@ -65,9 +66,10 @@ Not there yet: Wenku8 login and the official TXT package, vertical text and ruby
 - Rust 1.97 or newer
 
 ```sh
-nsh run          # the app on this machine's desktop
-nsh test         # the root component, headless
+nsh run             # the app on this machine's desktop
+nsh test            # the root component, headless
 cargo test --workspace
+./scripts/check.sh  # format, standards, clippy, tests and nsh checks
 ```
 
 `cargo run` also works on macOS, Windows and Linux; it builds the same root against
@@ -79,12 +81,13 @@ the platform crate directly.
 .
 ├── src/                  the app (NSH root component, screens, widgets)
 │   ├── lib.rs            `App`, mounted by nsh and by main.rs
-│   ├── state.rs          the shelf, filters and the open book, as signals
+│   ├── state.rs          the store: private signals, reads and actions
 │   ├── preferences.rs    language and appearance, remembered in SQLite
 │   ├── source.rs         Wenku8 over NSH's network stack
 │   ├── theme.rs          the adaptive palette
 │   ├── screens/          library, reader, settings
-│   └── widgets/          the shelf, covers, icons, controls
+│   ├── ui/               styled controls, tokens, icons, title bar, preview
+│   └── widgets/          the shelf and cover illustrations
 ├── crates/
 │   ├── sukima-core/      the domain: Book, Library, progress
 │   ├── sukima-formats/   TXT, EPUB and CBZ importers
@@ -97,7 +100,9 @@ the platform crate directly.
 ```
 
 The crates under `crates/` do not depend on NSH; the reader's UI is the only layer
-that knows about windows and text layout. See [docs/architecture.md](docs/architecture.md).
+that knows about windows and text layout. See [docs/architecture.md](docs/architecture.md),
+[docs/design-system.md](docs/design-system.md) and
+[docs/engineering-standards.md](docs/engineering-standards.md).
 
 ## License
 

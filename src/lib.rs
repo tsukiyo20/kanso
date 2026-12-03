@@ -35,7 +35,7 @@ pub fn App() -> impl IntoElement {
     let app = state::AppState::new();
     app.bind_keys();
     ui::titlebar::configure();
-    let screen = app.screen;
+    let screen = app.clone();
     let library = app.clone();
     let gallery = app.clone();
     let reader = app;
@@ -50,17 +50,23 @@ pub fn App() -> impl IntoElement {
             .bg(move || theme::palette().paper)
             .text_color(move || theme::palette().ink)
             .child(when(
-                move || screen.get() == state::Screen::Library,
+                {
+                    let screen = screen.clone();
+                    move || screen.screen() == state::Screen::Library
+                },
                 move || screens::library::library(library_state.clone()),
             ))
             .child(when(
-                move || screen.get() == state::Screen::Reader,
+                {
+                    let screen = screen.clone();
+                    move || screen.screen() == state::Screen::Reader
+                },
                 move || screens::reader::reader(reader_state.clone()),
             ))
             .child({
                 let gallery = gallery.clone();
                 dynamic(move || {
-                    if gallery.gallery_open.get() {
+                    if gallery.gallery_open() {
                         let close = gallery.clone();
                         ui::gallery::gallery(move || close.close_gallery())
                     } else {

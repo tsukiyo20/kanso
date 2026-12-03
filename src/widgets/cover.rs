@@ -11,6 +11,18 @@ use sukima_core::{Book, BookFormat, BookSource};
 use crate::theme::{binding, display_family, mono_family};
 use crate::ui::tokens::{space, type_size};
 
+/// A book cover's width-to-height ratio: the 2:3 of a printed book.
+///
+/// This is content, not UI geometry: the window may change the width, but
+/// never the proportion of the object the book depicts. Height is always
+/// derived, so no call site can drift from the ratio.
+pub const RATIO: f32 = 1.5;
+
+/// The height of a cover `width` points wide.
+pub fn cover_height(width: f32) -> f32 {
+    width * RATIO
+}
+
 /// A book's face, filling the box it is given.
 pub fn book_face(book: Book, _tint: Rgba, width: f32) -> View {
     match book.cover.clone() {

@@ -26,10 +26,14 @@ The spacing, type, radius, motion and control-size scales live in
 | Radius | 2 (small), 6 (control), 10 (card), 16 (dialog), full |
 | Motion | 120, 180, 240 ms |
 | Control | 30 (control), 32 (row) |
+| Preview | 54 (appearance sample page) |
 
-Only physical boundaries (a hairline, a window inset, a cover's aspect, a
-bitmap) may use a literal point value. Content geometry is documented next to
-the value; UI geometry comes from a scale.
+Shared-control geometry comes from a scale. A screen's own rail, gutters and
+grid tracks stay in its `Layout`; content geometry follows the classes in
+[engineering standards](engineering-standards.md#4-geometry-what-a-point-value-may-be):
+the book's 2:3 cover, the shelf's single design board, the appearance
+preview's component geometry, and the window minimum in `nsh.json`. Those are
+not spacing steps; do not turn them into tokens or copy a second literal.
 
 ## Component layer
 
@@ -42,6 +46,7 @@ the value; UI geometry comes from a scale.
 - `segmented`: the shared `ToggleGroup` outline and segment.
 - `radio`: `RadioGroup` cards and rows for appearance/language choices.
 - `icon`: the single SVG icon set.
+- `preview`: the appearance picker's miniature page.
 - `titlebar`: the hidden native title bar's inset and drag strip.
 
 Screens import these; they do not import `nsh/base` controls directly. A new

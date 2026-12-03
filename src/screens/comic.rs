@@ -36,7 +36,7 @@ pub fn stage(state: AppState) -> View {
             measured.set_comic_viewport((bounds.size.width.0, bounds.size.height.0));
         })
         .child(dynamic(move || {
-            if shown.comic.get().mode == ComicMode::Strip {
+            if shown.comic().mode == ComicMode::Strip {
                 strip_view(shown.clone())
             } else {
                 page_view(shown.clone())
@@ -47,9 +47,9 @@ pub fn stage(state: AppState) -> View {
 
 /// One page or a spread, fitted and zoomed.
 fn page_view(state: AppState) -> View {
-    let comic = state.comic.get();
+    let comic = state.comic();
     let viewport = state.comic_viewport();
-    let Some(pages_view) = state.comic_view.get() else {
+    let Some(pages_view) = state.comic_view() else {
         return loading(&state, comic.page);
     };
     let available = (
@@ -124,7 +124,7 @@ fn page_view(state: AppState) -> View {
         .on_pinch(move |event: &PinchEvent| pinching.zoom_comic(1.0 + event.delta.0))
         .on_press(move |event: &PressEvent| {
             if event.clicks == 2 {
-                let zoom = double.comic.get_untracked().zoom;
+                let zoom = double.comic_untracked().zoom;
                 double.set_comic_zoom(if zoom > 1.0 { 1.0 } else { 2.0 });
             }
         })
@@ -135,7 +135,7 @@ fn page_view(state: AppState) -> View {
 fn loading(state: &AppState, page: usize) -> View {
     let palette = palette();
     let total = comic_total(state);
-    let notice = state.notice.get();
+    let notice = state.notice();
     let status = notice.map_or_else(
         || (t!("comic.decoding").to_string(), palette.faint),
         |notice| (notice.to_string(), palette.accent),
@@ -161,8 +161,7 @@ fn loading(state: &AppState, page: usize) -> View {
 /// How many pages the open comic chapter has.
 fn comic_total(state: &AppState) -> usize {
     state
-        .opened
-        .get_untracked()
+        .opened_untracked()
         .and_then(|opened| {
             opened
                 .current()
@@ -176,7 +175,7 @@ fn comic_total(state: &AppState) -> usize {
 
 /// The strip: every page, one under the next, decoded as it comes into view.
 fn strip_view(state: AppState) -> View {
-    let Some(sizes) = state.strip_sizes.get() else {
+    let Some(sizes) = state.strip_sizes() else {
         return measuring();
     };
     let viewport = state.comic_viewport();
@@ -200,7 +199,7 @@ fn strip_view(state: AppState) -> View {
         ));
     }
 
-    let scroll_ref = state.strip_scroll;
+    let scroll_ref = state.strip_scroll();
     let jumped = state.clone();
     let at = state.strip_position(width);
     let scrolled = state.clone();
@@ -238,10 +237,9 @@ fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
         .overflow_hidden()
         .rounded(px(radius::SM))
         .child(dynamic(move || {
-            let _decoded = inner.comic_epoch.get();
-            let pages = inner.strip_pages();
+            let _decoded = inner.comic_epoch();
             let mut cell = view().w_full().h_full();
-            match pages.get(&index) {
+            match inner.strip_page(index) {
                 Some(page) => {
                     cell = cell.child(
                         image(ImageSrc::rgba(page.width, page.height, page.pixels.clone()))
@@ -282,13 +280,12 @@ fn folio(state: AppState) -> View {
     if !state.current_is_comic() {
         return view();
     }
-    let comic = state.comic.get_untracked();
+    let comic = state.comic_untracked();
     if comic.mode == ComicMode::Strip {
         return view();
     }
     let total = state
-        .comic_view
-        .get()
+        .comic_view()
         .map_or_else(|| comic_total(&state), |view| view.total());
     if total == 0 {
         return view();
@@ -318,7 +315,7 @@ fn folio(state: AppState) -> View {
 /// The comic's controls, for the reader's foot: modes, direction and zoom.
 pub fn controls(state: AppState) -> View {
     let palette = palette();
-    let comic = state.comic.get();
+    let comic = state.comic();
     let mut row = view().flex_row().items_center().gap(px(5.0));
     for mode in ComicMode::ALL {
         let active = comic.mode == mode;
@@ -346,7 +343,7 @@ pub fn controls(state: AppState) -> View {
                 out.zoom_comic(0.8)
             }))
             .child(
-                text(move || format!("{:.0}%", shown.comic.get().zoom * 100.0))
+                text(move || format!("{:.0}%", shown.comic().zoom * 100.0))
                     .text_size(px(type_size::LABEL))
                     .text_color(palette.faint),
             )

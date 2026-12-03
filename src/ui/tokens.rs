@@ -81,6 +81,8 @@ pub mod size {
     pub const CONTROL: f32 = 30.0;
     /// A standard row.
     pub const ROW: f32 = 32.0;
+    /// The appearance preview's sample page.
+    pub const PREVIEW: f32 = 54.0;
 }
 
 /// The scrim behind a modal surface.
@@ -138,50 +140,6 @@ pub fn dialog_shadow() -> Vec<BoxShadow> {
             ..BoxShadow::default()
         },
     ]
-}
-
-/// The three samples the appearance picker draws (they depict other themes,
-/// not the theme in use).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PreviewTone {
-    /// Follow the system.
-    System,
-    /// The light theme.
-    Light,
-    /// The dark theme.
-    Dark,
-}
-
-/// The colors of an appearance preview.
-#[derive(Debug, Clone, Copy)]
-pub struct PreviewColors {
-    /// The sample page.
-    pub paper: Rgba,
-    /// The sample card.
-    pub card: Rgba,
-    /// The sample ink.
-    pub ink: Rgba,
-}
-
-/// The colors a preview of `tone` draws.
-pub fn preview(tone: PreviewTone) -> PreviewColors {
-    match tone {
-        PreviewTone::System => PreviewColors {
-            paper: rgb(0xf4f3ef),
-            card: rgb(0xf0eee6),
-            ink: rgb(0x181816),
-        },
-        PreviewTone::Light => PreviewColors {
-            paper: rgb(0xf4f3ef),
-            card: rgb(0xfbfaf6),
-            ink: rgb(0x181816),
-        },
-        PreviewTone::Dark => PreviewColors {
-            paper: rgb(0x191919),
-            card: rgb(0x242422),
-            ink: rgb(0xf2f1ec),
-        },
-    }
 }
 
 /// The black behind a page or a strip while its image loads.

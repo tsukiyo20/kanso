@@ -102,8 +102,7 @@ fn top_bar(state: AppState) -> impl IntoElement {
             view().flex_col().gap(px(1.0)).min_w(px(0.0)).child(
                 text(move || {
                     title
-                        .opened
-                        .get()
+                        .opened()
                         .map_or_else(String::new, |opened| opened.book.title.clone())
                 })
                 .number_of_lines(1)
@@ -129,7 +128,7 @@ fn top_bar(state: AppState) -> impl IntoElement {
                 ))
                 .child(
                     text(move || {
-                        counter.opened.get().map_or_else(String::new, |opened| {
+                        counter.opened().map_or_else(String::new, |opened| {
                             format!("{} / {}", opened.chapter + 1, opened.chapters.len())
                         })
                     })
@@ -149,7 +148,7 @@ fn body(state: AppState, measure: Signal<f32>) -> impl IntoElement {
     let measured = state.clone();
     let wheeled = state.clone();
     let page_state = state;
-    let sized = measure.clone();
+    let sized = measure;
     let width = measure;
     view()
         .flex_1()
@@ -178,7 +177,7 @@ fn body(state: AppState, measure: Signal<f32>) -> impl IntoElement {
             if page_state.current_has_images() {
                 return illustration(page_state.clone(), width.get());
             }
-            let comic = page_state.opened.get().is_some_and(|opened| {
+            let comic = page_state.opened().is_some_and(|opened| {
                 opened
                     .current()
                     .and_then(|chapter| chapter.body.as_ref())
@@ -195,7 +194,7 @@ fn body(state: AppState, measure: Signal<f32>) -> impl IntoElement {
 /// The page: a chapter line, the text, and its folio.
 fn page(state: AppState, measure: f32) -> View {
     let palette = palette();
-    let opened = state.opened.get();
+    let opened = state.opened();
     let sheet = view()
         .w(px(measure))
         .px(px(SHEET_PADDING_X))
@@ -208,7 +207,7 @@ fn page(state: AppState, measure: f32) -> View {
         .flex_col();
 
     let Some(opened) = opened else {
-        let notice = state.notice.get();
+        let notice = state.notice();
         let message = notice.map_or_else(
             || t!("reader.opening").to_string(),
             |notice| notice.to_string(),
@@ -262,13 +261,12 @@ fn page(state: AppState, measure: f32) -> View {
 fn illustration(state: AppState, measure: f32) -> View {
     let palette = palette();
     let images = state
-        .opened
-        .get()
+        .opened()
         .and_then(|opened| opened.current().map(|chapter| chapter.images.clone()))
         .unwrap_or_default();
     let total = images.len();
     let done = images.iter().filter(|image| image.file.is_some()).count();
-    let error = state.chapter_notice.get();
+    let error = state.chapter_notice();
 
     let mut column = view()
         .w(px(measure))
@@ -360,7 +358,7 @@ fn empty_chapter() -> View {
 /// What a remote chapter shows while it is on its way, or when it failed.
 fn chapter_loading(state: AppState) -> View {
     let palette = palette();
-    let error = state.chapter_notice.get();
+    let error = state.chapter_notice();
     let message = error.as_ref().map_or_else(
         || t!("reader.fetching").to_string(),
         |error| error.to_string(),
@@ -394,7 +392,7 @@ fn chapter_loading(state: AppState) -> View {
 /// The chapter's text as a tall column behind the page's window.
 fn text_column(state: AppState, body: String) -> View {
     let palette = palette();
-    let pagination = state.pagination.get();
+    let pagination = state.pagination();
     let page_height = (pagination.per_page() as f32) * LINE_HEIGHT;
     let offset = page_height * pagination.page() as f32;
     let laid_out = state;
@@ -430,7 +428,7 @@ fn folio(state: AppState) -> impl IntoElement {
         .justify_center()
         .child(
             text(move || {
-                let pagination = pages.pagination.get();
+                let pagination = pages.pagination();
                 format!("{} / {}", pagination.page() + 1, pagination.pages())
             })
             .text_size(px(type_size::LABEL))
@@ -440,7 +438,7 @@ fn folio(state: AppState) -> impl IntoElement {
 
 /// The chapter list: a panel over the page, scrolled to the chapter in front.
 fn contents_overlay(state: AppState) -> Vec<View> {
-    if !state.contents.get() {
+    if !state.contents_open() {
         return Vec::new();
     }
     let palette = palette();
@@ -475,8 +473,7 @@ fn contents_header(state: AppState) -> impl IntoElement {
     let check = state.clone();
     let download = state.clone();
     let remote = state
-        .opened
-        .get_untracked()
+        .opened_untracked()
         .is_some_and(|opened| opened.book.format == BookFormat::Web);
     let actions = if remote {
         view()
@@ -515,7 +512,7 @@ fn contents_header(state: AppState) -> impl IntoElement {
         )
         .child(
             text(move || {
-                counter.opened.get().map_or_else(String::new, |opened| {
+                counter.opened().map_or_else(String::new, |opened| {
                     t!("reader.chapters", count = opened.chapters.len()).to_string()
                 })
             })
@@ -535,10 +532,9 @@ fn contents_header(state: AppState) -> impl IntoElement {
 /// A remote book's download action, or how far it has come.
 fn download_control(state: AppState) -> AnyElement {
     let palette = palette();
-    let current = state.opened.get_untracked().map(|opened| opened.book.id);
+    let current = state.opened_untracked().map(|opened| opened.book.id);
     if let Some(download) = state
-        .download
-        .get()
+        .download()
         .filter(|download| Some(&download.book) == current.as_ref())
     {
         let label = if download.running {
@@ -571,13 +567,12 @@ fn download_control(state: AppState) -> AnyElement {
 /// Every chapter, the one in front marked, scrolled into view.
 fn contents_rows(state: AppState) -> impl IntoElement {
     let palette = palette();
-    let scroll_ref = state.contents_scroll;
+    let scroll_ref = state.contents_scroll();
     let jumped = std::cell::Cell::new(false);
     let at = state
-        .opened
-        .get_untracked()
+        .opened_untracked()
         .map_or(0.0, |opened| opened.chapter as f32 * ROW_HEIGHT);
-    let rows = match state.opened.get() {
+    let rows = match state.opened() {
         Some(opened) => {
             let current = opened.chapter;
             opened
@@ -682,7 +677,7 @@ fn footer(state: AppState) -> impl IntoElement {
 
 /// What the foot says: the comic's controls, or the reader's keys.
 fn footer_hint(state: AppState) -> View {
-    let _ = state.comic.get();
+    let _ = state.comic();
     if state.current_is_comic() {
         return crate::screens::comic::controls(state);
     }
@@ -694,7 +689,7 @@ fn footer_hint(state: AppState) -> View {
                 .text_color(palette.faint),
         );
     }
-    if let Some(notice) = state.notice.get() {
+    if let Some(notice) = state.notice() {
         return view().child(
             text(notice)
                 .number_of_lines(1)
