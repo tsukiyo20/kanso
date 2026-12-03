@@ -19,11 +19,13 @@ pub fn settings_sheet(state: AppState) -> Vec<View> {
     let backdrop = view()
         .absolute()
         .inset_0()
-        .bg(rgb(0x000000))
-        .opacity(0.34)
+        .z_index(200)
+        .bg(rgba(0x121215b8))
+        .opacity(0.5)
+        .backdrop_blur(px(3.0))
         .on_press(move || close.close_settings());
 
-    let card_height = (window().height.0 - 100.0).clamp(360.0, 560.0);
+    let card_height = (window().height.0 - 100.0).clamp(360.0, 480.0);
     let card = view()
         .w(px(560.0))
         .h(px(card_height))
@@ -64,6 +66,7 @@ pub fn settings_sheet(state: AppState) -> Vec<View> {
     let layer = view()
         .absolute()
         .inset_0()
+        .z_index(201)
         .items_center()
         .justify_center()
         .pointer_events(PointerEvents::BoxNone)
@@ -120,9 +123,9 @@ fn appearance_card(state: AppState, mode: AppearanceMode, on_press: impl Fn() + 
     let palette = palette();
     let active = state.appearance.get() == mode;
     let (paper, card, ink) = match mode {
-        AppearanceMode::System => (rgb(0xf3efe7), rgb(0x1a1a1d), rgb(0x2f2c27)),
-        AppearanceMode::Light => (rgb(0xf3efe7), rgb(0xfffdf8), rgb(0x2f2c27)),
-        AppearanceMode::Dark => (rgb(0x101012), rgb(0x232327), rgb(0xf1ede4)),
+        AppearanceMode::System => (rgb(0xf4f3ef), rgb(0xf0eee6), rgb(0x181816)),
+        AppearanceMode::Light => (rgb(0xf4f3ef), rgb(0xfbfaf6), rgb(0x181816)),
+        AppearanceMode::Dark => (rgb(0x191919), rgb(0x242422), rgb(0xf2f1ec)),
     };
     let glyph = match mode {
         AppearanceMode::System => Glyph::System,

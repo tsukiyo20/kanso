@@ -123,13 +123,22 @@ impl Library {
     }
 
     /// The books in `sort`'s order.
+    ///
+    /// "Recently read" follows the reading place, not the file's last open:
+    /// opening a book and turning no page does not push it in front of a
+    /// book whose page was actually turned.
     pub fn sorted(&self, sort: Sort) -> Vec<&Book> {
         let mut books: Vec<&Book> = self.books.values().collect();
+        let read_at = |book: &Book| {
+            self.progress
+                .get(&book.id)
+                .map(|progress| progress.updated_at)
+                .or(book.last_opened_at)
+                .unwrap_or(book.added_at)
+        };
         books.sort_by(|a, b| match sort {
-            Sort::RecentlyOpened => b
-                .last_opened_at
-                .unwrap_or(b.added_at)
-                .cmp(&a.last_opened_at.unwrap_or(a.added_at))
+            Sort::RecentlyOpened => read_at(b)
+                .cmp(&read_at(a))
                 .then_with(|| a.title.cmp(&b.title)),
             Sort::RecentlyAdded => b
                 .added_at
@@ -200,6 +209,22 @@ mod tests {
             .map(|book| book.id.as_str())
             .collect();
         assert_eq!(ids, ["a", "c", "b"]);
+    }
+
+    #[test]
+    fn recently_read_follows_the_turning_of_a_page() {
+        let mut library = Library::new();
+        library.upsert(book("a", "A", 1));
+        library.upsert(book("b", "B", 2));
+        library.books.get_mut(&"a".into()).unwrap().touch(99);
+        library.set_progress(&"b".into(), ReadingProgress::text(0, 0, 120));
+
+        let ids: Vec<&str> = library
+            .sorted(Sort::RecentlyOpened)
+            .iter()
+            .map(|book| book.id.as_str())
+            .collect();
+        assert_eq!(ids, ["b", "a"]);
     }
 
     #[test]

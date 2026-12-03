@@ -1,9 +1,9 @@
 //! The reader's own choices: the language the app speaks and the light it
 //! is read in. Both are remembered in the library database.
 //!
-//! [`Language`] and [`AppearanceMode`] hold the choice as the settings show
-//! it; applying one calls NSH, which updates every view that reads `t!` or
-//! an adaptive color.
+//! [`Language`], [`AppearanceMode`] and [`ViewMode`] hold the reader's choices;
+//! applying one calls NSH, which updates every view that reads `t!`, an
+//! adaptive color or the library's view.
 
 use nsh_core::platform::Locale;
 use nsh_core::prelude::*;
@@ -65,6 +65,38 @@ impl Language {
     }
 }
 
+/// How the library's books are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ViewMode {
+    /// A large cover, the note column and a flat cover index.
+    #[default]
+    Catalog,
+    /// A flat, isometric shelf of the same books.
+    Shelf,
+}
+
+impl ViewMode {
+    /// Every view, in the order the switch offers them.
+    pub const ALL: [Self; 2] = [Self::Catalog, Self::Shelf];
+
+    /// The key the view is saved under.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Catalog => "catalog",
+            Self::Shelf => "shelf",
+        }
+    }
+
+    /// The view saved as `key`, if it is one this app knows.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "catalog" => Some(Self::Catalog),
+            "shelf" => Some(Self::Shelf),
+            _ => None,
+        }
+    }
+}
+
 /// The light the app is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppearanceMode {
@@ -122,7 +154,11 @@ mod tests {
         for appearance in AppearanceMode::ALL {
             assert_eq!(AppearanceMode::from_key(appearance.key()), Some(appearance));
         }
+        for view in ViewMode::ALL {
+            assert_eq!(ViewMode::from_key(view.key()), Some(view));
+        }
         assert_eq!(Language::from_key("zh-CN"), Some(Language::Chinese));
         assert_eq!(AppearanceMode::from_key("sepia"), None);
+        assert_eq!(ViewMode::from_key("grid"), None);
     }
 }

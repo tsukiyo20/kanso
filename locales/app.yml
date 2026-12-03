@@ -6,9 +6,9 @@ app.tagline:
   zh-Hant: 文字之間的餘白
 
 nav.library:
-  en: Library
-  zh-CN: 书架
-  zh-Hant: 書架
+  en: CATALOG
+  zh-CN: 目录
+  zh-Hant: 目錄
 nav.all:
   en: All Books
   zh-CN: 全部书籍
@@ -22,7 +22,7 @@ nav.finished:
   zh-CN: 已读完
   zh-Hant: 已讀完
 nav.sources:
-  en: Sources
+  en: SOURCES
   zh-CN: 来源
   zh-Hant: 來源
 nav.local:
@@ -472,3 +472,210 @@ source.hint_trouble:
   en: " (the site is having trouble)"
   zh-CN: "（站点暂时故障）"
   zh-Hant: "（站點暫時故障）"
+
+library.title:
+  en: Library
+  zh-CN: 书库
+  zh-Hant: 書庫
+library.search_short:
+  en: Search
+  zh-CN: 搜索
+  zh-Hant: 搜尋
+library.select:
+  en: Select
+  zh-CN: 选择
+  zh-Hant: 選取
+library.open:
+  en: Open
+  zh-CN: 打开
+  zh-Hant: 開啟
+library.selected:
+  en: SELECTED
+  zh-CN: 已选中
+  zh-Hant: 已選中
+library.progress:
+  en: Reading progress
+  zh-CN: 阅读进度
+  zh-Hant: 閱讀進度
+library.continue_reading:
+  en: Continue Reading
+  zh-CN: 继续阅读
+  zh-Hant: 繼續閱讀
+library.start_reading:
+  en: Start Reading
+  zh-CN: 开始阅读
+  zh-Hant: 開始閱讀
+library.details:
+  en: Book Details
+  zh-CN: 书籍详情
+  zh-Hant: 書籍詳情
+library.drag_hint:
+  en: Drag to browse  ← →
+  zh-CN: 拖动浏览  ← →
+  zh-Hant: 拖曳瀏覽  ← →
+library.previous:
+  en: Previous Book
+  zh-CN: 上一本
+  zh-Hant: 上一本
+library.next:
+  en: Next Book
+  zh-CN: 下一本
+  zh-Hant: 下一本
+library.close:
+  en: Close
+  zh-CN: 关闭
+  zh-Hant: 關閉
+library.by:
+  en: "by %{author}"
+  zh-CN: "%{author} 著"
+  zh-Hant: "%{author} 著"
+library.meta_web:
+  en: "Wenku8 · %{chapters} chapters"
+  zh-CN: "文库8 · 共 %{chapters} 章"
+  zh-Hant: "文庫8 · 共 %{chapters} 章"
+library.meta_local:
+  en: "%{format} · %{chapters} chapters"
+  zh-CN: "%{format} · 共 %{chapters} 章"
+  zh-Hant: "%{format} · 共 %{chapters} 章"
+library.summary_web:
+  en: A Wenku8 serial in %{chapters} chapters, kept on this Mac as you read.
+  zh-CN: 从文库8 收藏的 %{chapters} 章作品，读过部分会留在本机。
+  zh-Hant: 從文庫8 收藏的 %{chapters} 章作品，讀過部分會留在本機。
+library.summary_web_short:
+  en: A Wenku8 serial, kept on this Mac as you read.
+  zh-CN: 从文库8 收藏的作品，读过部分会留在本机。
+  zh-Hant: 從文庫8 收藏的作品，讀過部分會留在本機。
+library.summary_local:
+  en: A local %{format} edition in %{chapters} chapters.
+  zh-CN: 从本机导入的 %{format} 作品，共 %{chapters} 章。
+  zh-Hant: 從本機匯入的 %{format} 作品，共 %{chapters} 章。
+library.summary_local_short:
+  en: A %{format} book from this Mac.
+  zh-CN: 从本机导入的 %{format} 作品。
+  zh-Hant: 從本機匯入的 %{format} 作品。
+library.chapter_short:
+  en: "Ch. %{chapter}"
+  zh-CN: "第 %{chapter} 章"
+  zh-Hant: "第 %{chapter} 章"
+library.not_started:
+  en: Not started
+  zh-CN: 未开始
+  zh-Hant: 未開始
+library.visited:
+  en: Reading
+  zh-CN: 阅读中
+  zh-Hant: 閱讀中
+library.on_shelf:
+  en: On the shelf
+  zh-CN: 已在书架
+  zh-Hant: 已在書架
+library.last_read:
+  en: "Last read · %{when}"
+  zh-CN: "上次阅读 · %{when}"
+  zh-Hant: "上次閱讀 · %{when}"
+library.today:
+  en: Today
+  zh-CN: 今天
+  zh-Hant: 今天
+library.days_ago:
+  en: "%{days} days ago"
+  zh-CN: "%{days} 天前"
+  zh-Hant: "%{days} 天前"
+library.earlier:
+  en: Earlier
+  zh-CN: 更早
+  zh-Hant: 更早
+library.sort:
+  en: Sort
+  zh-CN: 排序
+  zh-Hant: 排序
+library.sort_recent:
+  en: Recently read
+  zh-CN: 按最近阅读排序
+  zh-Hant: 依最近閱讀排序
+library.sort_added:
+  en: Recently added
+  zh-CN: 按加入时间排序
+  zh-Hant: 依加入時間排序
+library.sort_title:
+  en: By title
+  zh-CN: 按标题排序
+  zh-Hant: 依標題排序
+library.sheet_title:
+  en: Book Details
+  zh-CN: 书籍详情
+  zh-Hant: 書籍詳情
+library.contents:
+  en: Contents
+  zh-CN: 目录
+  zh-Hant: 目錄
+library.show_on_shelf:
+  en: Show on Shelf
+  zh-CN: 在书架中显示
+  zh-Hant: 在書架中顯示
+
+library.view_catalog:
+  en: Covers
+  zh-CN: 封面
+  zh-Hant: 封面
+library.view_shelf:
+  en: Shelf
+  zh-CN: 书架
+  zh-Hant: 書架
+library.view_hint:
+  en: Switch view (V)
+  zh-CN: 切换浏览方式（V）
+  zh-Hant: 切換瀏覽方式（V）
+library.index:
+  en: THE LIBRARY
+  zh-CN: 馆藏
+  zh-Hant: 館藏
+library.line_to_keep:
+  en: A LINE TO KEEP
+  zh-CN: 留一句
+  zh-Hant: 留一句
+library.current_place:
+  en: Current place
+  zh-CN: 当前位置
+  zh-Hant: 目前位置
+library.last_opened:
+  en: Last opened
+  zh-CN: 上次打开
+  zh-Hant: 上次開啟
+library.file:
+  en: File
+  zh-CN: 文件
+  zh-Hant: 檔案
+library.note_continue:
+  en: "Read to chapter %{chapter}. The excerpt and reading place stay on this Mac; next time it opens here."
+  zh-CN: "读到第 %{chapter} 章。引文和阅读位置会留在本机；下次打开时，从这一页继续。"
+  zh-Hant: "讀到第 %{chapter} 章。引文和閱讀位置會留在本機；下次開啟時，從這一頁繼續。"
+library.archive_shelf:
+  en: ARCHIVE SHELF
+  zh-CN: 平面书架
+  zh-Hant: 平面書架
+library.recently_read:
+  en: RECENTLY READ
+  zh-CN: 最近阅读
+  zh-Hant: 最近閱讀
+library.local_web:
+  en: "LOCAL %{local} · WENKU8 %{web}"
+  zh-CN: "本机 %{local} · 文库8 %{web}"
+  zh-Hant: "本機 %{local} · 文庫8 %{web}"
+library.up_next:
+  en: UP NEXT / CATALOG
+  zh-CN: 接下来 / 目录
+  zh-Hant: 接下來 / 目錄
+library.chapters_left:
+  en: "%{count} chapters left"
+  zh-CN: "还有 %{count} 章"
+  zh-Hant: "還有 %{count} 章"
+library.open_contents:
+  en: Open contents
+  zh-CN: 打开目录
+  zh-Hant: 開啟目錄
+
+library.note_unread:
+  en: "The cover, excerpt and reading place stay on this Mac."
+  zh-CN: "封面、引文和阅读位置会留在本机。"
+  zh-Hant: "封面、引文和閱讀位置會留在本機。"

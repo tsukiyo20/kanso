@@ -6,7 +6,7 @@
 //! background thread and writes back through the same signals.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -28,7 +28,7 @@ use sukima_wenku8::{BookId as WenkuBookId, ChapterRef};
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
-use crate::preferences::{AppearanceMode, Language};
+use crate::preferences::{AppearanceMode, Language, ViewMode};
 
 /// How old a cached Wenku8 catalog may be before opening checks it again.
 const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
@@ -177,6 +177,29 @@ impl Opened {
     }
 }
 
+/// How the book-detail sheet is on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DetailPhase {
+    /// Not shown.
+    #[default]
+    Closed,
+    /// Appearing.
+    Opening,
+    /// At rest, and holding the keyboard focus.
+    Open,
+    /// Going away; still on screen for the length of its transition.
+    Closing,
+}
+
+/// One excerpt from a book's cached text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Excerpt {
+    /// The sentence.
+    pub text: String,
+    /// The chapter it comes from, as short as a citation: `序章`, `第一章`.
+    pub cite: String,
+}
+
 /// The app's state.
 #[derive(Clone)]
 pub struct AppState {
@@ -204,8 +227,29 @@ pub struct AppState {
     pub strip_scroll: ElementRef,
     /// What the shelf's search field holds.
     pub search: Signal<String>,
+    /// Whether the compact window's search field is in front.
+    pub search_open: Signal<bool>,
+    /// Whether the search field has the keyboard focus.
+    pub search_focused: Signal<bool>,
     /// The shelf's search field, so a key can put the cursor in it.
     pub search_field: ElementRef,
+    /// The book in front on the shelf: its place in the visible list.
+    pub selected: Signal<usize>,
+    /// Whether the book-detail sheet is on screen.
+    pub detail_open: Signal<bool>,
+    /// How the book-detail sheet is on screen.
+    pub detail_phase: Signal<DetailPhase>,
+    /// Which control in the sheet has the keyboard focus: 0 Close, 1 Show on
+    /// Shelf, 2 Continue Reading.
+    pub detail_focus: Signal<usize>,
+    /// The sheet's close button, focused when the sheet finishes opening.
+    pub detail_close: ElementRef,
+    /// The sheet's "show on shelf" button.
+    pub detail_shelf: ElementRef,
+    /// The sheet's "continue reading" button.
+    pub detail_continue: ElementRef,
+    /// The control that opened the sheet, focused when it closes.
+    pub detail_trigger: ElementRef,
     /// The order the shelf is in.
     pub sort: Signal<Sort>,
     /// Which books the shelf shows.
@@ -214,6 +258,8 @@ pub struct AppState {
     pub language: Signal<Language>,
     /// The light the app is drawn in.
     pub appearance: Signal<AppearanceMode>,
+    /// How the library is shown: a cover catalog or a flat shelf.
+    pub view_mode: Signal<ViewMode>,
     /// Whether the settings sheet is open.
     pub settings_open: Signal<bool>,
     /// A message for the reader: an import that failed, or what is coming.
@@ -254,6 +300,10 @@ pub struct AppState {
     pub comic_size: Signal<(f32, f32)>,
     /// A drag that pans a zoomed page: where it started and the pan then.
     comic_drag: Rc<Cell<Option<Drag>>>,
+    /// Excerpts already read from the cache, by book.
+    excerpts: Rc<RefCell<HashMap<BookId, Option<Excerpt>>>>,
+    /// Catalog titles already read from the cache, by book.
+    catalogs: Rc<RefCell<HashMap<BookId, Vec<(String, usize)>>>>,
     /// Where the library is saved, when there is a data directory.
     store: Option<Arc<Store>>,
     /// Where book covers are kept, beside the library.
@@ -299,9 +349,14 @@ impl AppState {
             .and_then(|store| store.setting("appearance").ok().flatten())
             .and_then(|key| AppearanceMode::from_key(&key))
             .unwrap_or_default();
+        let view_mode = store
+            .as_ref()
+            .and_then(|store| store.setting("library_view").ok().flatten())
+            .and_then(|key| ViewMode::from_key(&key))
+            .unwrap_or_default();
         language.apply();
         appearance.apply();
-        Self {
+        let state = Self {
             screen: signal(Screen::Library),
             library: signal(library),
             opened: signal(None),
@@ -309,11 +364,22 @@ impl AppState {
             contents: signal(false),
             contents_scroll: element_ref(),
             search: signal(String::new()),
+            search_open: signal(false),
+            search_focused: signal(false),
             search_field: element_ref(),
+            selected: signal(0),
+            detail_open: signal(false),
+            detail_phase: signal(DetailPhase::Closed),
+            detail_focus: signal(0),
+            detail_close: element_ref(),
+            detail_shelf: element_ref(),
+            detail_continue: element_ref(),
+            detail_trigger: element_ref(),
             sort: signal(Sort::RecentlyOpened),
             filter: signal(ShelfFilter::All),
             language: signal(language),
             appearance: signal(appearance),
+            view_mode: signal(view_mode),
             settings_open: signal(false),
             notice: signal(None),
             chapter_notice: signal(None),
@@ -339,10 +405,18 @@ impl AppState {
             comic_token: Rc::new(Cell::new(0)),
             comic_size: signal((0.0, 0.0)),
             comic_drag: Rc::new(Cell::new(None)),
+            excerpts: Rc::new(RefCell::new(HashMap::new())),
+            catalogs: Rc::new(RefCell::new(HashMap::new())),
             store,
             covers,
             images,
+        };
+        // Open on the book the reader was last in, not merely the one whose
+        // file was touched most recently.
+        if let Some((book, _)) = state.continue_reading() {
+            state.select_book(&book.id);
         }
+        state
     }
 
     /// The shelf's books: those matching the search and filter, in the
@@ -374,6 +448,200 @@ impl AppState {
         visible_in(filter, book, library.progress(&book.id))
     }
 
+    /// The selected book's place in the visible list, clamped when a
+    /// filter or a search shrank the list under it.
+    pub fn selected_index(&self) -> usize {
+        let len = self.visible_books().len();
+        if len == 0 {
+            0
+        } else {
+            self.selected.get().min(len - 1)
+        }
+    }
+
+    /// The book in front on the shelf, and the reader's place in it.
+    pub fn selected_book(&self) -> Option<(Book, Option<ReadingProgress>)> {
+        let books = self.visible_books();
+        let book = books.get(self.selected_index())?.clone();
+        let progress = self.library.get().progress(&book.id).copied();
+        Some((book, progress))
+    }
+
+    /// Puts the book at `index` in front.
+    pub fn select(&self, index: usize) {
+        let len = self.visible_books().len();
+        if len == 0 {
+            return;
+        }
+        let index = index.min(len - 1);
+        if self.selected.get_untracked() != index {
+            self.selected.set(index);
+        }
+    }
+
+    /// Moves the focus `delta` books along the shelf, wrapping at its ends.
+    pub fn select_relative(&self, delta: isize) {
+        let len = self.visible_books().len();
+        if len == 0 {
+            return;
+        }
+        let current = self.selected_index() as isize;
+        let next = (current + delta).rem_euclid(len as isize) as usize;
+        self.select(next);
+    }
+
+    /// Puts `id` in front, when it is on the shelf.
+    pub fn select_book(&self, id: &BookId) {
+        if let Some(index) = self.visible_books().iter().position(|book| &book.id == id) {
+            self.select(index);
+        }
+    }
+
+    /// Forgets the selection after the shelf's contents changed.
+    pub fn reset_selection(&self) {
+        if self.selected.get_untracked() != 0 {
+            self.selected.set(0);
+        }
+    }
+
+    /// Shows the book-detail sheet, focusing its close button once it is
+    /// in place.
+    pub fn open_detail(&self) {
+        if self.detail_open.get_untracked() {
+            return;
+        }
+        self.detail_focus.set(0);
+        self.detail_phase.set(DetailPhase::Opening);
+        self.detail_open.set(true);
+        // One frame at the sheet's starting scale and opacity, then the
+        // transition to rest.
+        let state = self.clone();
+        set_timeout(Duration::from_millis(16), move || {
+            if state.detail_open.get_untracked()
+                && state.detail_phase.get_untracked() == DetailPhase::Opening
+            {
+                state.detail_phase.set(DetailPhase::Open);
+            }
+        });
+        let state = self.clone();
+        let delay = if reduce_motion() { 130 } else { 260 };
+        set_timeout(Duration::from_millis(delay), move || {
+            if state.detail_open.get_untracked()
+                && state.detail_phase.get_untracked() == DetailPhase::Open
+            {
+                state.detail_close.focus();
+            }
+        });
+    }
+
+    /// Closes the book-detail sheet, giving the keyboard focus back to the
+    /// control that opened it.
+    pub fn close_detail(&self) {
+        if !self.detail_open.get_untracked()
+            || self.detail_phase.get_untracked() == DetailPhase::Closing
+        {
+            return;
+        }
+        self.detail_phase.set(DetailPhase::Closing);
+        let state = self.clone();
+        let delay = if reduce_motion() { 120 } else { 170 };
+        set_timeout(Duration::from_millis(delay), move || {
+            if state.detail_phase.get_untracked() == DetailPhase::Closing {
+                state.detail_open.set(false);
+                state.detail_phase.set(DetailPhase::Closed);
+                state.detail_trigger.focus();
+            }
+        });
+    }
+
+    /// Closes the sheet at once, without handing the focus back: the reader
+    /// is about to take the screen.
+    pub fn dismiss_detail(&self) {
+        self.detail_open.set(false);
+        self.detail_phase.set(DetailPhase::Closed);
+    }
+
+    /// Moves the sheet's keyboard focus to `index` (0 Close, 1 Show on
+    /// Shelf, 2 Continue Reading), cycling in either direction.
+    pub fn focus_detail(&self, index: usize, backwards: bool) {
+        let next = if backwards {
+            (index + 2) % 3
+        } else {
+            (index + 1) % 3
+        };
+        self.detail_focus.set(next);
+        match next {
+            0 => self.detail_close.focus(),
+            1 => self.detail_shelf.focus(),
+            _ => self.detail_continue.focus(),
+        }
+    }
+
+    /// A sentence from the first cached chapter of `book`, for the shelf's
+    /// reading note. Books whose text is not cached have none.
+    pub fn excerpt(&self, book: &Book) -> Option<Excerpt> {
+        if let Some(cached) = self.excerpts.borrow().get(&book.id) {
+            return cached.clone();
+        }
+        let store = self.store.as_ref()?;
+        let catalog = store.cached_catalog(&book.id).ok().flatten()?;
+        let mut found = None;
+        for chapter in catalog.chapters {
+            if !chapter.cached {
+                continue;
+            }
+            let Ok(Some(body)) = store.cached_chapter(&book.id, &chapter.url) else {
+                continue;
+            };
+            if let Some(text) = first_sentence(&body) {
+                found = Some(Excerpt {
+                    text,
+                    cite: short_cite(&chapter.title),
+                });
+                break;
+            }
+        }
+        self.excerpts
+            .borrow_mut()
+            .insert(book.id.clone(), found.clone());
+        found
+    }
+
+    /// Up to `count` catalog entries around the reader's place, as title
+    /// and one-based chapter number. Empty when the catalog is not cached.
+    pub fn catalog_preview(&self, book: &Book, count: usize) -> Vec<(String, usize)> {
+        let entries = if let Some(cached) = self.catalogs.borrow().get(&book.id) {
+            cached.clone()
+        } else {
+            let entries = self
+                .store
+                .as_ref()
+                .and_then(|store| store.cached_catalog(&book.id).ok().flatten())
+                .map(|catalog| {
+                    catalog
+                        .chapters
+                        .into_iter()
+                        .map(|chapter| (chapter.title, chapter.position + 1))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            self.catalogs
+                .borrow_mut()
+                .insert(book.id.clone(), entries.clone());
+            entries
+        };
+        if entries.is_empty() {
+            return Vec::new();
+        }
+        let current = self
+            .library
+            .get()
+            .progress(&book.id)
+            .map_or(0, |progress| progress.chapter);
+        let start = current.min(entries.len().saturating_sub(count));
+        entries.into_iter().skip(start).take(count).collect()
+    }
+
     /// Shows the settings sheet.
     pub fn open_settings(&self) {
         self.settings_open.set(true);
@@ -398,6 +666,27 @@ impl AppState {
         self.remember("appearance", appearance.key());
     }
 
+    /// Shows the library as `mode`, and remembers it.
+    pub fn set_view_mode(&self, mode: ViewMode) {
+        if self.view_mode.get_untracked() == mode {
+            return;
+        }
+        // A view switch happens behind a sheet only from "Show on Shelf";
+        // close that sheet at once, so its key trap cannot outlive the view.
+        self.dismiss_detail();
+        self.view_mode.set(mode);
+        self.remember("library_view", mode.key());
+    }
+
+    /// Switches between the cover catalog and the flat shelf.
+    pub fn toggle_view_mode(&self) {
+        let next = match self.view_mode.get_untracked() {
+            ViewMode::Catalog => ViewMode::Shelf,
+            ViewMode::Shelf => ViewMode::Catalog,
+        };
+        self.set_view_mode(next);
+    }
+
     /// Saves one preference in the library database.
     fn remember(&self, key: &str, value: &str) {
         let Some(store) = self.store.as_ref() else {
@@ -417,6 +706,8 @@ impl AppState {
 
     /// Shows the shelf.
     pub fn close(&self) {
+        self.dismiss_detail();
+        self.search_focused.set(false);
         self.opened.set(None);
         self.pagination.update(|pagination| pagination.clear());
         self.clear_comic();
@@ -434,6 +725,7 @@ impl AppState {
 
     /// Opens `id`: shows the reader at once and reads the file behind it.
     pub fn open(&self, id: BookId) {
+        self.search_focused.set(false);
         let Some(book) = self.library.get_untracked().get(&id).cloned() else {
             return;
         };
@@ -1549,9 +1841,29 @@ impl AppState {
         self.ensure_chapter();
     }
 
-    /// Puts the cursor in the shelf's search field.
+    /// Whether a text field or an overlay owns the keyboard, so the shelf's
+    /// arrow keys must leave it alone.
+    fn shelf_has_keyboard(&self) -> bool {
+        self.search_focused.get_untracked()
+            || self.detail_open.get_untracked()
+            || self.settings_open.get_untracked()
+            || self.wenku8_open.get_untracked()
+    }
+
+    /// Puts the cursor in the shelf's search field, opening the compact
+    /// window's search field when it is folded away.
     pub fn focus_search(&self) {
-        self.search_field.focus();
+        self.search_open.set(true);
+        let state = self.clone();
+        set_timeout(Duration::from_millis(16), move || {
+            state.search_field.focus()
+        });
+    }
+
+    /// Folds the compact search field away.
+    pub fn close_search(&self) {
+        self.search_open.set(false);
+        self.search_focused.set(false);
     }
 
     /// Binds the reader's keys, app-wide. Called once, when the app mounts.
@@ -1564,20 +1876,45 @@ impl AppState {
         }
 
         let next = self.clone();
-        on_key_with("right", keys(), move |_| next.turn_page(1));
+        on_key_with("right", keys(), move |_| {
+            if next.screen.get_untracked() == Screen::Library {
+                if !next.shelf_has_keyboard() {
+                    next.select_relative(1);
+                }
+            } else {
+                next.turn_page(1);
+            }
+        });
         let next = self.clone();
-        on_key_with("space", keys(), move |_| next.turn_page(1));
+        on_key_with("space", keys(), move |_| {
+            if next.screen.get_untracked() == Screen::Reader {
+                next.turn_page(1);
+            }
+        });
         let previous = self.clone();
-        on_key_with("left", keys(), move |_| previous.turn_page(-1));
+        on_key_with("left", keys(), move |_| {
+            if previous.screen.get_untracked() == Screen::Library {
+                if !previous.shelf_has_keyboard() {
+                    previous.select_relative(-1);
+                }
+            } else {
+                previous.turn_page(-1);
+            }
+        });
         let next = self.clone();
         on_key_with("mod+right", keys(), move |_| next.turn(1));
         let previous = self.clone();
         on_key_with("mod+left", keys(), move |_| previous.turn(-1));
         let list = self.clone();
         on_key_with("escape", keys(), move |_| {
+            if list.detail_open.get_untracked() {
+                list.close_detail();
+                return;
+            }
             list.close_contents();
             list.close_wenku8();
             list.close_settings();
+            list.close_search();
             if !list.search.get_untracked().is_empty() {
                 list.search.set(String::new());
             }
@@ -1586,6 +1923,30 @@ impl AppState {
         on_key_with("mod+f", keys(), move |_| search.focus_search());
         let settings = self.clone();
         on_key_with("mod+,", keys(), move |_| settings.open_settings());
+        let details = self.clone();
+        on_key_with("mod+i", keys(), move |_| {
+            if details.screen.get_untracked() == Screen::Library {
+                details.open_detail();
+            }
+        });
+        let view = self.clone();
+        on_key_with("v", keys(), move |_| {
+            if view.screen.get_untracked() == Screen::Library && !view.shelf_has_keyboard() {
+                view.toggle_view_mode();
+            }
+        });
+        let catalog = self.clone();
+        on_key_with("mod+1", keys(), move |_| {
+            if catalog.screen.get_untracked() == Screen::Library && !catalog.shelf_has_keyboard() {
+                catalog.set_view_mode(ViewMode::Catalog);
+            }
+        });
+        let shelf = self.clone();
+        on_key_with("mod+2", keys(), move |_| {
+            if shelf.screen.get_untracked() == Screen::Library && !shelf.shelf_has_keyboard() {
+                shelf.set_view_mode(ViewMode::Shelf);
+            }
+        });
 
         for (name, mode) in [
             ("1", ComicMode::Single),
@@ -2214,8 +2575,55 @@ fn chapter_refs(catalog: &CachedCatalog) -> Vec<ChapterRef> {
         .collect()
 }
 
+/// The first sentence of a chapter that reads like prose, skipping the
+/// board credits and site notes that often open a cached chapter.
+fn first_sentence(body: &str) -> Option<String> {
+    for line in body.lines() {
+        let line = line.trim();
+        if line.chars().count() < 6 || line.chars().count() > 120 {
+            continue;
+        }
+        if ["转自", "录入", "图源", "轻书架", "天使动漫", "http"]
+            .iter()
+            .any(|skip| line.contains(skip))
+        {
+            continue;
+        }
+        let sentence = line.trim_matches(|character: char| {
+            matches!(
+                character,
+                '“' | '”' | '「' | '」' | '『' | '』' | '"' | '\'' | ' '
+            )
+        });
+        if sentence.chars().count() >= 6 && sentence.ends_with(['。', '！', '？', '!', '?']) {
+            return Some(sentence.to_owned());
+        }
+    }
+    None
+}
+
+/// A catalog chapter's title cut to its citation: `序章`, `第一章`.
+fn short_cite(title: &str) -> String {
+    title
+        .split_whitespace()
+        .next()
+        .unwrap_or(title)
+        .trim()
+        .to_owned()
+}
+
 /// Whether `book` is what the search field asks for: a title or an author
 /// that contains the query, case aside.
+fn matches(book: &Book, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty()
+        || book.title.to_lowercase().contains(&query)
+        || book
+            .author
+            .as_deref()
+            .is_some_and(|author| author.to_lowercase().contains(&query))
+}
+
 /// Whether a shelf filter shows `book`, given the reader's place in it.
 fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgress>) -> bool {
     let finished = book.chapter_count > 0
@@ -2227,16 +2635,6 @@ fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgres
         ShelfFilter::Local => matches!(book.source, BookSource::Local { .. }),
         ShelfFilter::Wenku8 => matches!(book.format, BookFormat::Web),
     }
-}
-
-fn matches(book: &Book, query: &str) -> bool {
-    let query = query.trim().to_lowercase();
-    query.is_empty()
-        || book.title.to_lowercase().contains(&query)
-        || book
-            .author
-            .as_deref()
-            .is_some_and(|author| author.to_lowercase().contains(&query))
 }
 
 #[cfg(test)]

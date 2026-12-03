@@ -21,12 +21,16 @@ Done:
 - The two-character first-line indent, on the engine's own `textIndent` (shipped in
   NSH 0.8).
 
-## M2 — The shelf (done)
+## M2 — The library (done)
 
 - Covers extracted from EPUB and CBZ and cached; typographic covers otherwise.
-- The 2.5D shelf: books in rows on boards, a slight turn, a book lifting toward the
-  pointer, with NSH transforms and a shader light that follows the pointer.
-- Search and sort; a continue-reading row, with the reader's progress in it.
+- Two views of the same books: a catalogue with one large cover, the reading note and
+  a flat cover index, and a flat isometric archive shelf. The view is remembered.
+- Search, filters and sort; the selected book's place, quote and progress are shared by
+  both views.
+- Responsive layouts: a full rail at desktop, a three-column cover index at compact, and
+  a scaled shelf bank rather than a clipped room.
+- A book-detail sheet with a scrim, motion, a focus trap and focus return.
 
 ## M3 — Comics (done)
 
@@ -72,10 +76,12 @@ Left:
   before the first frame.
 - Light, dark and system appearance through adaptive colors, with a settings sheet that
   changes them at once.
-- An Apple-inspired reading room: a left rail for filters and sources, a continuous
-  header, cloth covers and a wooden cabinet with page edges, grain and contact shadows.
-- A responsive layout: the header wraps, books resize and re-chunk, and the settings
-  sheet scrolls in a short window.
+- An Apple-inspired archive: a quiet left rail, a continuous header, and two views of
+  the same books — a catalogue with a large cover and flat cover index, and a flat
+  isometric shelf — with the view remembered per reader.
+- A responsive layout: the catalogue grows a 3-column index, the shelf scales its bank,
+  the rail folds to icons, and the page scrolls instead of clipping; the settings sheet
+  scrolls in a short window.
 
 ## M6 — Typography
 

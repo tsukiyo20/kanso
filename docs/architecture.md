@@ -70,32 +70,43 @@ event has arrived for 140 ms, so the momentum after a flick turns nothing more a
 next flick counts again. The axis that moved further is the one meant: a horizontal flick
 across a trackpad works like a vertical one.
 
-## The shelf
+## The library
 
-The shelf offers what to continue, then the books themselves, standing in rows on
-boards. Covers come out of the books: EPUB's `cover-image` (or its `cover` meta item)
-and a CBZ's first page are written to `covers/` beside the library when a book is
-imported, named by a hash of the book's id, and the book keeps that path. A book without
-art gets its stable tint and its first character. The file is written atomically and an
-older cover of another format is removed, so an import that changes a cover does not
-confuse a lookup.
+The library has two views over the same sorted and filtered books.
 
-The books lean into the room with `rotate_y` and a perspective; hovering one lifts it
-and turns it to face the reader. The cabinet is drawn in planes: a frame and boards
-with a WGSL wood grain, a recessed back with inner shadow, a lit board top, a shadowed
-front edge, and a contact shadow under each book. A book's page block is a pale strip
-on its cut edge; its spine is the dark hinge on the left. Covers with no art are cloth
-bindings: the title in the book face, the author, and the small marks of an edition.
+**Catalogue** is the default. A large flat cover (250 × 375 at 1440) sits beside the
+selected book's title, summary, reading place and actions; a quiet note column carries
+the cached quotation and reading record. The rest of the collection is a flat cover
+index below: five columns on a wide window, three on a compact one, with the selected
+card marked by a top rule rather than a lift or shadow. Covers, cards and controls use
+hard 1 px rules and a paper offset only — no photographic light, halos or shelf plinth.
 
-`src/screens/library.rs` measures the content width, derives how many books fit a row
-and how wide each may stand, and re-chunks on resize. The shelf's `dynamic` region
-rebuilds on a filter, a search or a sort; the search field stays outside it, so the
-cursor is not disturbed.
+**Archive shelf** is the second view. Five books form one shallow isometric bank: a
+narrow sheared spine and a 0.66-projected cover face, one paper ink, no blur and no top
+light. The selected book is centred, black-spined and pulled down a few points. It is an
+illustration of an index, not a room; the detail below carries the title, summary,
+quote, progress and the next three cached chapters.
 
-Search matches titles and authors, case aside; the sort is recent (last opened), added
-or title. `⌘F` puts the cursor in the search field, Return applies the query, and `Escape` clears it. The left rail
-filters by all, reading, finished, local or Wenku8 books; a filter with no books gets
-its own empty state, and a search with no matches offers to clear itself.
+`src/screens/library.rs` measures its own width and height with `on_layout`, chooses the
+rail, page margins, cover sizes and the shelf scale, and rebuilds on a filter, a search,
+a sort or a view switch. The shell — rail, masthead, collection bar, detail sheet — is
+shared; only the canvas changes. The view is saved as `library_view` in the settings
+table, defaults to `catalog`, and is also switchable with `V` or `⌘1`/`⌘2`. A search
+field stays outside the dynamic canvas, so typing does not disturb the cursor. The left
+rail chooses a room; `⌘F` puts the cursor in search; Return applies; Escape clears.
+
+At 900 points the window folds the rail to 60-point icons. The catalogue switches to a
+three-column cover grid and the shelf shrinks its bank; both let the page scroll instead
+of clipping. The old physical shelf, its contact shadows, plinth and drag-to-browse
+gesture are gone: the shelf is a view, not the room.
+
+Covers come out of the books: EPUB's `cover-image` (or its `cover` meta item) and a
+CBZ's first page are written to `covers/` beside the library when a book is imported,
+named by a hash of the book's id, and the book keeps that path. A book without art
+gets one of six quiet bindings (night, paper, slate, mist, lacquer, stone) chosen by a
+stable hash, with its title in the book face, its author and the small marks of an
+edition. The file is written atomically and an older cover of another format is
+removed, so an import that changes a cover does not confuse a lookup.
 
 ## Language and light
 
@@ -110,8 +121,9 @@ first frame, so the app opens in the language and light it was left in.
 The palette in `src/theme.rs` is a list of `AdaptiveColor`s: each has a light and a
 dark value, so the platform switches the whole app with no work in the views. The
 settings sheet offers system, light and dark; `set_color_scheme` applies the choice.
-A transparent shader grain over an adaptive wood or paper color keeps the cabinet and
-the page in the same light as everything else.
+The catalogue and the shelf share the same milk paper, ink and sage accent; the shelf
+adds only the quiet `shelf_*` paper tones for its spines and cover faces. There is no
+second light: a view switch is a switch of layout, not of theme.
 
 ## The book face
 

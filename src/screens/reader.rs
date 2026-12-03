@@ -59,6 +59,7 @@ pub fn reader(state: AppState) -> impl IntoElement {
     let body_state = state.clone();
     let footer_state = state.clone();
     let overlay_state = state;
+    let measure = signal(MEASURE);
     view()
         .flex_1()
         .w_full()
@@ -66,7 +67,7 @@ pub fn reader(state: AppState) -> impl IntoElement {
         .flex_col()
         .relative()
         .child(top_bar(back))
-        .child(body(body_state))
+        .child(body(body_state, measure))
         .child(dynamic(move || footer(footer_state.clone())))
         .child(dynamic(move || contents_overlay(overlay_state.clone())))
 }
@@ -141,15 +142,23 @@ fn top_bar(state: AppState) -> impl IntoElement {
 }
 
 /// The page on the desk, centered in what the window leaves.
-fn body(state: AppState) -> impl IntoElement {
+fn body(state: AppState, measure: Signal<f32>) -> impl IntoElement {
     let measured = state.clone();
     let wheeled = state.clone();
     let page_state = state;
+    let sized = measure.clone();
+    let width = measure;
     view()
         .flex_1()
         .w_full()
         .items_center()
         .justify_center()
+        .px(px(24.0))
+        .bg(if dark() {
+            palette().paper
+        } else {
+            palette().shelf
+        })
         .on_wheel(move |event: &WheelEvent| {
             if !wheeled.current_has_images() {
                 wheeled.wheel(event.delta);
@@ -157,10 +166,14 @@ fn body(state: AppState) -> impl IntoElement {
         })
         .on_layout(move |bounds: &Bounds<Points>| {
             measured.set_per_page(lines_per_page(bounds.size.height.0));
+            let next = (bounds.size.width.0 - 48.0).clamp(320.0, MEASURE);
+            if (sized.get_untracked() - next).abs() > 0.5 {
+                sized.set(next);
+            }
         })
         .child(dynamic(move || {
             if page_state.current_has_images() {
-                return illustration(page_state.clone());
+                return illustration(page_state.clone(), width.get());
             }
             let comic = page_state.opened.get().is_some_and(|opened| {
                 opened
@@ -171,17 +184,17 @@ fn body(state: AppState) -> impl IntoElement {
             if comic {
                 crate::screens::comic::stage(page_state.clone())
             } else {
-                page(page_state.clone())
+                page(page_state.clone(), width.get())
             }
         }))
 }
 
 /// The page: a chapter line, the text, and its folio.
-fn page(state: AppState) -> View {
+fn page(state: AppState, measure: f32) -> View {
     let palette = palette();
     let opened = state.opened.get();
     let sheet = view()
-        .w(px(MEASURE))
+        .w(px(measure))
         .px(px(SHEET_PADDING_X))
         .py(px(SHEET_PADDING_Y))
         .rounded(px(6.0))
@@ -239,7 +252,7 @@ fn page(state: AppState) -> View {
 }
 
 /// An illustration chapter: its pictures, one under the next.
-fn illustration(state: AppState) -> View {
+fn illustration(state: AppState, measure: f32) -> View {
     let palette = palette();
     let images = state
         .opened
@@ -251,7 +264,7 @@ fn illustration(state: AppState) -> View {
     let error = state.chapter_notice.get();
 
     let mut column = view()
-        .w(px(MEASURE))
+        .w(px(measure))
         .flex_col()
         .items_center()
         .gap(px(18.0))

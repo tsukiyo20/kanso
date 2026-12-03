@@ -8,9 +8,9 @@ two panels, between the pages of a day. Light comes through it.
 
 ## Status
 
-Early. The shelf — covers, search, sort, a continue-reading band — the importers, a
-paginated reader with a chapter list, a comic reader, and the first pass of the Wenku8
-source are in place.
+Early. The shelf — one book pulled out of the row, search, sort, and a detail sheet —
+the importers, a paginated reader with a chapter list, a comic reader, and the first
+pass of the Wenku8 source are in place.
 
 What works today:
 
@@ -23,12 +23,18 @@ What works today:
   `⌘←`/`⌘→` turn chapters, and the page you stopped on is remembered through reopens
   and resizes.
 - A chapter list beside the page, with the chapter in front in view and a press to jump.
-- Covers come out of EPUBs and CBZs and are kept beside the library; books stand in a
-  warm wooden cabinet with a linen back, real page edges and a spine, turned a little
-  into the room and lifting when the pointer finds them.
-- A quiet left rail filters the shelf by all, reading, finished, local or Wenku8 books;
-  search by title or author (`⌘F`, then Return), three orders, and a
-  continue-reading band.
+- Covers come out of EPUBs and CBZs and are kept beside the library; a book without art
+  gets a typographic binding. The library has two views: a **catalogue** (one large
+  cover, the reading note and a flat cover index) and a **flat archive shelf** (the same
+  books as a shallow isometric bank). **Covers** is the default; the segmented switch
+  in the collection bar, `V`, or `⌘1`/`⌘2` changes the view without losing the selected
+  book, search, sort or filter.
+- A quiet left rail filters the library by all, reading, finished, local or Wenku8
+  books; search by title or author (`⌘F`, then Return), and three orders.
+- Below 900 points the window folds to an icon rail; the catalogue becomes a 3-column
+  cover grid, the shelf keeps its five-book bank, and the page scrolls rather than
+  clipping. **⌘I** opens the selected book's details, with a scrim, a focus trap and a
+  keyboard-only close.
 - **English, 简体中文 and 繁體中文**, following the system or chosen in Settings; every
   label and error the reader sees is translated. The app remembers the choice.
 - **Light, dark or system appearance**, chosen in the same sheet and applied at once;
@@ -73,7 +79,7 @@ the platform crate directly.
 │   ├── source.rs         Wenku8 over NSH's network stack
 │   ├── theme.rs          the adaptive palette
 │   ├── screens/          library, reader, settings
-│   └── widgets/          the cabinet, covers, icons, controls
+│   └── widgets/          the shelf, covers, icons, controls
 ├── crates/
 │   ├── sukima-core/      the domain: Book, Library, progress
 │   ├── sukima-formats/   TXT, EPUB and CBZ importers

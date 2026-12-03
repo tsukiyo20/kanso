@@ -1,8 +1,9 @@
-//! Sukima's look: warm paper, ink, and one vermilion accent.
+//! Sukima's look: milk paper, black ink, and one sage mark.
 //!
-//! Colors are adaptive, so the platform switches them with the appearance
-//! without a render. The palette is small on purpose: a reader should not
-//! compete with what it shows.
+//! The palette is deliberately small. Controls, labels and rules recede;
+//! the books, their covers and the one accent are what the eye should find.
+//! Every color is adaptive, so the platform switches it with the appearance
+//! without a render.
 
 use nsh_core::prelude::*;
 
@@ -16,11 +17,30 @@ pub fn book_family() -> &'static str {
     FAMILY.get_or_init(|| format!("{}, serif", BOOK.family))
 }
 
+/// Display type: Apple's New York, with Songti for CJK, and the book face
+/// as the last resort.
+pub fn display_family() -> &'static str {
+    "New York, Songti SC, Sukima Serif SC, serif"
+}
+
+/// Archive codes, counts and progress numerals.
+pub fn mono_family() -> &'static str {
+    "SF Mono, Menlo, monospace"
+}
+
 /// A color for each appearance.
 const fn tone(light: u32, dark: u32) -> AdaptiveColor {
     AdaptiveColor {
         light: rgb(light).to_hsla(),
         dark: rgb(dark).to_hsla(),
+    }
+}
+
+/// A translucent color for each appearance.
+const fn veil(light: u32, dark: u32) -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(light).to_hsla(),
+        dark: rgba(dark).to_hsla(),
     }
 }
 
@@ -32,6 +52,8 @@ pub struct Palette {
     pub sidebar: AdaptiveColor,
     /// A raised surface: the reader's page, a card.
     pub card: AdaptiveColor,
+    /// A recessed fill: search, segmented controls.
+    pub well: AdaptiveColor,
     /// The selected row of a list, or a hovered control.
     pub selection: AdaptiveColor,
     /// The text.
@@ -40,44 +62,42 @@ pub struct Palette {
     pub muted: AdaptiveColor,
     /// The quietest text.
     pub faint: AdaptiveColor,
+    /// Barely there: version numbers, disabled marks.
+    pub quiet: AdaptiveColor,
     /// Borders and rules.
     pub line: AdaptiveColor,
-    /// The one accent: links, the import button, the reader's marker.
+    /// A rule that should be seen.
+    pub line_strong: AdaptiveColor,
+    /// The one accent: links, the focus ring, the reader's place.
     pub accent: AdaptiveColor,
     /// Text drawn on the accent.
     pub on_accent: AdaptiveColor,
-    /// The recessed back of the shelf, and quiet fills.
+    /// The recessed back of a shelf scene, and quiet fills.
     pub shelf: AdaptiveColor,
-    /// The cabinet's wood.
-    pub wood: AdaptiveColor,
-    /// The lit top of a shelf board.
-    pub wood_top: AdaptiveColor,
-    /// The shadowed front edge of a shelf board.
-    pub wood_edge: AdaptiveColor,
-    /// The cut edge of a book's pages.
-    pub pages: AdaptiveColor,
-    /// Stamped details: a small rule, an edition mark.
-    pub gold: AdaptiveColor,
+    /// The face of the plinth.
+    pub shelf_mid: AdaptiveColor,
+    /// The shadowed lip of the plinth.
+    pub shelf_edge: AdaptiveColor,
 }
 
 /// The palette.
 pub const PALETTE: Palette = Palette {
-    paper: tone(0xf5f2ec, 0x0e0e10),
-    sidebar: tone(0xece7de, 0x141416),
-    card: tone(0xfffdfa, 0x1b1b1e),
-    selection: tone(0xe5ded2, 0x29292d),
-    ink: tone(0x1d1c19, 0xf2eee5),
-    muted: tone(0x6f6a61, 0xa39d92),
-    faint: tone(0x9b9488, 0x706c63),
-    line: tone(0xded7ca, 0x2d2c2a),
-    accent: tone(0xb3472f, 0xe37a5f),
-    on_accent: tone(0xfffaf3, 0x1a0d08),
-    shelf: tone(0xe9e2d6, 0x1d1a16),
-    wood: tone(0xc7a47b, 0x4a3728),
-    wood_top: tone(0xdfc5a0, 0x5f4731),
-    wood_edge: tone(0xa07c54, 0x2c2017),
-    pages: tone(0xefe6d2, 0xcfc6b2),
-    gold: tone(0xa9854d, 0xb08a54),
+    paper: tone(0xf4f3ef, 0x191919),
+    sidebar: tone(0xf0efea, 0x1d1d1d),
+    card: tone(0xfbfaf6, 0x212120),
+    well: tone(0xf0eee6, 0x292925),
+    selection: tone(0xe9e7df, 0x2a2a26),
+    ink: tone(0x181816, 0xf2f1ec),
+    muted: tone(0x55554f, 0xb7b5ad),
+    faint: tone(0x87867e, 0x8b8982),
+    quiet: tone(0xaaa89e, 0x65635d),
+    line: veil(0x1818161f, 0xf2f1ec1f),
+    line_strong: veil(0x1818163d, 0xf2f1ec3d),
+    accent: tone(0x61766a, 0xa2b5a7),
+    on_accent: tone(0xfbfaf6, 0x191919),
+    shelf: tone(0xf4f3ef, 0x191919),
+    shelf_mid: tone(0xf0eee6, 0x2d2d2a),
+    shelf_edge: tone(0xe4e1d6, 0x3a3a36),
 };
 
 /// The app's palette.
@@ -93,21 +113,65 @@ pub fn clear() -> AdaptiveColor {
     }
 }
 
-/// Cover tints for books without cover art, dark enough for light type.
-const COVER_TINTS: [u32; 8] = [
-    0x8c4a3f, 0x3f5566, 0x6b5a3f, 0x44604d, 0x5a4a6b, 0x7a5a4a, 0x4a5a6b, 0x6b4a55,
-];
+/// Which quiet binding a book without cover art is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Binding {
+    /// Near black, like a night edition.
+    Night,
+    /// Warm paper.
+    Paper,
+    /// Blue grey.
+    Slate,
+    /// Pale mist.
+    Mist,
+    /// Dark lacquer.
+    Lacquer,
+    /// Stone.
+    Stone,
+}
 
-/// A stable cover color for `seed`: the same book keeps its color.
-pub fn cover_tint(seed: &str) -> Rgba {
-    // FNV-1a: small, stable across runs, and good enough for a color.
+impl Binding {
+    /// The binding's paper or cloth.
+    pub fn background(self) -> Rgba {
+        match self {
+            Self::Night => rgb(0x171719),
+            Self::Paper => rgb(0xf2f0eb),
+            Self::Slate => rgb(0x2a303a),
+            Self::Mist => rgb(0xdfe3e5),
+            Self::Lacquer => rgb(0x1e2228),
+            Self::Stone => rgb(0xe9e6e0),
+        }
+    }
+
+    /// The ink stamped on it.
+    pub fn ink(self) -> Rgba {
+        match self {
+            Self::Night | Self::Slate | Self::Lacquer => rgb(0xf4f2ec),
+            Self::Paper | Self::Mist | Self::Stone => rgb(0x19191b),
+        }
+    }
+}
+
+/// The binding `seed` is given: the same book keeps its binding.
+pub fn binding(seed: &str) -> Binding {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in seed.as_bytes() {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    let index = (hash % COVER_TINTS.len() as u64) as usize;
-    rgb(COVER_TINTS[index])
+    match hash % 6 {
+        0 => Binding::Night,
+        1 => Binding::Paper,
+        2 => Binding::Slate,
+        3 => Binding::Mist,
+        4 => Binding::Lacquer,
+        _ => Binding::Stone,
+    }
+}
+
+/// A stable cover color for `seed`: the same book keeps its color.
+pub fn cover_tint(seed: &str) -> Rgba {
+    binding(seed).background()
 }
 
 #[cfg(test)]
@@ -118,5 +182,11 @@ mod tests {
     fn the_book_face_is_the_family_the_reader_names() {
         assert_eq!(BOOK.family, "Sukima Serif SC");
         assert_eq!(book_family(), "Sukima Serif SC, serif");
+    }
+
+    #[test]
+    fn a_binding_is_stable() {
+        assert_eq!(binding("纸上的灯"), binding("纸上的灯"));
+        assert_eq!(cover_tint("纸上的灯"), binding("纸上的灯").background());
     }
 }

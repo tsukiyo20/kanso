@@ -18,7 +18,7 @@ fn main() -> impl std::process::Termination {
             title: "Sukima".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.sukima.reader".to_owned(),
-            size: (1120, 760),
+            size: (1280, 800),
             ..Default::default()
         },
     )
