@@ -169,6 +169,25 @@ pub fn cover_shadow() -> Vec<BoxShadow> {
     ]
 }
 
+/// The shade along a spine's curved edge: a paper falloff, not a light
+/// source. It fades from nothing to a quiet edge in the current appearance.
+pub fn spine_shade() -> (Rgba, Rgba) {
+    if dark() {
+        (rgba(0xffffff00), rgba(0xffffff12))
+    } else {
+        (rgba(0x00000000), rgba(0x00000014))
+    }
+}
+
+/// The shadow under the book bank, from the shelf edge.
+pub fn shelf_ground() -> Rgba {
+    if dark() {
+        rgba(0xffffff08)
+    } else {
+        rgba(0x0000000c)
+    }
+}
+
 /// The shadow of a toast or notice.
 pub fn toast_shadow() -> Vec<BoxShadow> {
     vec![BoxShadow {

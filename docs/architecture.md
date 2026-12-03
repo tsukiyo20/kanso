@@ -103,11 +103,19 @@ index below: five columns on a wide window, three on a compact one, with the sel
 card marked by a top rule rather than a lift or shadow. Covers, cards and controls use
 hard 1 px rules and a paper offset only — no photographic light, halos or shelf plinth.
 
-**Archive shelf** is the second view. Five books form one shallow isometric bank: a
-narrow sheared spine and a 0.66-projected cover face, one paper ink, no blur and no top
-light. The selected book is centred, black-spined and pulled down a few points. It is an
-illustration of an index, not a room; the detail below carries the title, summary,
-quote, progress and the next three cached chapters.
+**Archive shelf** is the second view. It is a packed bank of paper volumes: each
+has a sheared spine, a 0.66-projected cover face and a real top face, all sharing
+one isometric depth vector. The volume at the centre is pulled out along that depth
+and lifted; its full cover and black spine read against the paper spines around it.
+The bank repeats the collection only as a loop to fill the stage, never as a second
+catalogue. It is still an index, not a room: no wood, no photographic light, no
+plinth.
+
+The bank is moved by a horizontal drag or wheel and settles on the next volume with
+a spring; the keyboard arrows and a press on any volume centre it too. The selected
+volume's detail below follows when the bank comes to rest, without rebuilding the
+stage and losing its position. The detail carries the title, summary, quote,
+progress and the next three cached chapters.
 
 `src/screens/library.rs` measures its own width and height with `on_layout`, chooses the
 rail, page margins, cover sizes and the shelf scale, and rebuilds on a filter, a search,
@@ -121,8 +129,9 @@ rail chooses a room; `⌘F` puts the cursor in search; Return applies; Escape cl
 
 At 900 points the window folds the rail to 60-point icons. The catalogue switches to a
 three-column cover grid and the shelf shrinks its bank; both let the page scroll instead
-of clipping. The old physical shelf, its contact shadows, plinth and drag-to-browse
-gesture are gone: the shelf is a view, not the room.
+of clipping. The shelf is a view of the library, not a room: it has no wood, plinth or
+room lighting. Its depth comes from the volumes' own top faces, spines, cover faces and
+contact shadows, and its motion from the shelf's own drag/wheel spring.
 
 Covers come out of the books: EPUB's `cover-image` (or its `cover` meta item) and a
 CBZ's first page are written to `covers/` beside the library when a book is imported,

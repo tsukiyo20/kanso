@@ -8,7 +8,7 @@ two panels, between the pages of a day. Light comes through it.
 
 ## Status
 
-Early. The library — a cover catalogue and a flat shelf, search, sort, and a detail
+Early. The library — a cover catalogue and a physical shelf, search, sort, and a detail
 sheet — the importers, a paginated reader with a chapter list, a comic reader, and the
 first pass of the Wenku8 source are in place. The component and token rules are in
 [the design system](docs/design-system.md); the store boundary, geometry rules and
@@ -27,15 +27,17 @@ What works today:
 - A chapter list beside the page, with the chapter in front in view and a press to jump.
 - Covers come out of EPUBs and CBZs and are kept beside the library; a book without art
   gets a typographic binding. The library has two views: a **catalogue** (one large
-  cover, the reading note and a flat cover index) and a **flat archive shelf** (the same
-  books as a shallow isometric bank). **Covers** is the default; the segmented switch
-  in the collection bar, `V`, or `⌘1`/`⌘2` changes the view without losing the selected
-  book, search, sort or filter.
+  cover, the reading note and a flat cover index) and a **physical archive shelf** (a
+  packed bank of paper volumes with top faces, a pulled-out selected cover and a spring
+  snap). **Covers** is the default; the segmented switch in the collection bar, `V`, or
+  `⌘1`/`⌘2` changes the view without losing the selected book, search, sort or filter.
+  The shelf moves with a horizontal drag or wheel; arrows and a press on any volume
+  centre it too.
 - A quiet left rail filters the library by all, reading, finished, local or Wenku8
   books; search by title or author (`⌘F`, then Return), and a small sort menu of
   three orders.
 - Below 900 points the window folds to an icon rail; the catalogue becomes a 3-column
-  cover grid, the shelf keeps its five-book bank, and the page scrolls rather than
+  cover grid, the shelf keeps its packed bank, and the page scrolls rather than
   clipping. **⌘I** opens the selected book's details, with a scrim, a focus trap and a
   keyboard-only close.
 - The system title bar is hidden: the rail and page reach the window edge, the app

@@ -1,8 +1,8 @@
-//! The library: a paper catalogue, and a flat shelf for the same books.
+//! The library: a paper catalogue, and a physical shelf for the same books.
 //!
 //! The catalogue is the default view. A large cover, the reader's note and a
-//! flat cover index replace the old physical room; the shelf is a second,
-//! deliberately flat view that can be switched with the same selected book.
+//! flat cover index; the shelf is a second, packed bank of physical volumes
+//! that can be switched with the same selected book.
 
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -1395,24 +1395,26 @@ fn index_code(index: usize) -> String {
 // archive shelf
 
 fn archive_body(state: AppState, layout: Layout) -> View {
+    // The canvas surfaces are theme samples, not adaptive colors; rebuild
+    // the stage when the light changes.
+    let _appearance = state.appearance();
     let books = state.visible_books();
     let all = state.library_len();
     if all == 0 || books.is_empty() {
         return empty_state(state, layout, all == 0);
     }
-    let selected = state.selected_index();
-    let Some(book) = books.get(selected).cloned() else {
-        return empty_state(state, layout, all == 0);
-    };
-    let progress = state.progress(&book.id);
+    // The stage is built once per book list. The native scroll owns the
+    // selected position, so only the detail below follows `selected`; a
+    // scroll must not rebuild (and reset) the stage.
+    let selected = state.selected_index_untracked();
     let stage_height = if layout.compact {
-        300.0
+        330.0
     } else if layout.wide() {
-        390.0
+        460.0
     } else if layout.width >= 1100.0 {
-        350.0
+        440.0
     } else {
-        320.0
+        380.0
     };
     let body = view()
         .w_full()
@@ -1427,19 +1429,27 @@ fn archive_body(state: AppState, layout: Layout) -> View {
             selected,
             stage_height,
         ))
-        .child(archive_detail(
-            state,
-            layout,
-            book,
-            progress,
-            selected,
-            books.len(),
-        ));
+        .child(dynamic({
+            let state = state;
+            move || archive_detail_live(state.clone(), layout)
+        }));
     view()
         .flex_1()
         .w_full()
         .min_h(px(0.0))
         .child(scroll().flex_1().w_full().child(body))
+}
+
+/// The selected volume's note, rebuilt when the shelf comes to rest on a
+/// different book. Kept out of the stage so scrolling never resets it.
+fn archive_detail_live(state: AppState, layout: Layout) -> View {
+    let books = state.visible_books();
+    let selected = state.selected_index();
+    let Some(book) = books.get(selected).cloned() else {
+        return view();
+    };
+    let progress = state.progress(&book.id);
+    archive_detail(state, layout, book, progress, selected, books.len())
 }
 
 fn archive_stage(
@@ -1453,6 +1463,8 @@ fn archive_stage(
     let web = books.iter().filter(|book| is_web(book)).count();
     let local = books.len().saturating_sub(web);
     let count = books.len();
+    let header_state = state.clone();
+    let footer_state = state.clone();
     view()
         .w_full()
         .h(px(height))
@@ -1477,25 +1489,23 @@ fn archive_stage(
                         .gap(px(6.0))
                         .child(view().w(px(5.0)).h(px(5.0)).bg(palette.accent).flex_none())
                         .child(
-                            text(format!(
-                                "{} / {:02}",
-                                t!("library.archive_shelf"),
-                                count.min(5)
-                            ))
-                            .role(AccessibilityRole::Header)
-                            .accessibility_level(2)
-                            .text_size(px(type_size::LABEL))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette.faint),
+                            text(format!("{} / {:02}", t!("library.archive_shelf"), count))
+                                .role(AccessibilityRole::Header)
+                                .accessibility_level(2)
+                                .text_size(px(type_size::LABEL))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(palette.faint),
                         ),
                 )
                 .child(
-                    text(format!(
-                        "{}  ·  {:02} / {:02}",
-                        t!("library.recently_read"),
-                        selected + 1,
-                        count
-                    ))
+                    text(move || {
+                        format!(
+                            "{}  ·  {:02} / {:02}",
+                            t!("library.recently_read"),
+                            header_state.selected_index() + 1,
+                            count
+                        )
+                    })
                     .text_size(px(type_size::CAPTION))
                     .text_color(palette.faint),
                 ),
@@ -1541,9 +1551,15 @@ fn archive_stage(
                                 .text_color(palette.faint),
                         )
                         .child(
-                            text(format!("{} {:02}", t!("library.selected"), selected + 1))
-                                .text_size(px(type_size::CAPTION))
-                                .text_color(palette.faint),
+                            text(move || {
+                                format!(
+                                    "{} {:02}",
+                                    t!("library.selected"),
+                                    footer_state.selected_index() + 1
+                                )
+                            })
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(palette.faint),
                         ),
                 ),
         )

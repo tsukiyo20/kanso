@@ -275,6 +275,28 @@ pub fn content(
         .child(content)
 }
 
+/// A rich, positioned object used as a button (a shelf volume): the base
+/// button supplies presses, focus, selected and accessible semantics; the
+/// caller owns the object's look and position.
+pub fn scene(
+    label: impl Into<SharedString>,
+    selected: bool,
+    on_press: impl Fn() + 'static,
+    content: impl IntoElement,
+) -> impl IntoElement {
+    let label: SharedString = label.into();
+    button()
+        .accessibility_label(label)
+        .selected(selected)
+        .on_press(on_press)
+        .w_full()
+        .h_full()
+        .focusable(true)
+        .focus_visible(|style| style.shadow(focus_ring()))
+        .active(|style| style.opacity(0.94))
+        .child(content)
+}
+
 /// A quiet text action that a screen or sheet can focus by ref.
 pub fn ghost_ref(
     label: impl Into<SharedString>,

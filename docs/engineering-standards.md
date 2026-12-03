@@ -36,7 +36,9 @@ value read in a binding is live.
 ## 2. The store boundary
 
 `src/state.rs` is the app's store. Its signals are private, because every
-caller then goes through an operation that owns its invariants.
+caller then goes through an operation that owns its invariants. Purely
+transient geometry (the shelf's drag offset, the library's measured width)
+stays in the screen that animates it; the store only sees the settled book.
 
 **Required shape**
 
@@ -126,7 +128,7 @@ before using it.
 | Shared UI relationships | Reusable control and panel geometry uses `space`, `type_size`, `radius`, `motion`, `size`. A screen never restyles a shared control. | `src/ui/tokens.rs` |
 | Screen composition | A screen's own rail, gutters, grid tracks and panel heights stay in that screen's `Layout` or a named local constant; they are not promoted to a global token merely because they are numbers. | `screens/*.rs` |
 | The book object | A cover is 2:3. Width is responsive; height is always `cover_height(width)`. No second height literal. | `src/widgets/cover.rs` |
-| The shelf illustration | Compose in one 700 × 390 design board; multiply the whole board by one `scale`. Never replace a scene dimension with a UI token. | `SHELF`, `FACE_*` in `src/widgets/shelf.rs` |
+| The shelf scene | Compose the standing volumes in one design space; multiply the whole scene by one `scale`, and move it with one animated offset. Never replace a scene dimension with a UI token, and never rebuild the stage for a settled selection. | `SHELF`, `ShelfMetrics` in `src/widgets/shelf.rs` |
 | The appearance preview | A UI component: sample-page height `size::PREVIEW`, spacing/radius tokens, and fixed sample colors because it depicts the other themes. | `src/ui/preview.rs` |
 | The window | The minimum and default size are a platform/product contract in the manifest, not a Rust token. | `nsh.json` |
 | Physical boundaries | A hairline, the native title-bar inset, a bitmap's pixels. | The owning component; comment why. |
@@ -147,12 +149,14 @@ the old detail sheet's 112 × 160 exception (it was not 2:3).
 
 ### The shelf illustration
 
-The shelf is a drawing of an index, not a responsive layout. It is composed in
-one design space (`SHELF: 700 × 390`) and scaled uniformly to the stage. That
-keeps the projection, the bank's spacing and the pulled-out book in the same
-proportions at every window size. A `space` token would describe a control
-gap; using one here would let a spacing edit deform the drawing. The board is
-guarded by a const test: all five books must fit inside it.
+The shelf is a drawing of an index, not a responsive layout. The volumes are
+composed in one design space (`SHELF`) and scaled uniformly to the stage, so
+the projection, the bank's spacing and the pulled-out volume keep their
+proportions at every window size. The stage is a viewport onto that scene: one
+animated offset moves all volumes, and the settled index is the only fact the
+store receives. A `space` token would describe a control gap; using one here
+would let a spacing edit deform the drawing. The design-space dimensions and
+the extraction window are tested as pure functions.
 
 ### The appearance preview
 

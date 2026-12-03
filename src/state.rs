@@ -262,7 +262,7 @@ pub struct AppState {
     language: Signal<Language>,
     /// The light the app is drawn in.
     appearance: Signal<AppearanceMode>,
-    /// How the library is shown: a cover catalog or a flat shelf.
+    /// How the library is shown: a cover catalogue or a physical shelf.
     view_mode: Signal<ViewMode>,
     /// Whether the settings sheet is open.
     settings_open: Signal<bool>,
@@ -677,15 +677,51 @@ impl AppState {
     /// The shelf's books: those matching the search and filter, in the
     /// chosen order.
     pub fn visible_books(&self) -> Vec<Book> {
-        let query = self.search.get();
-        let filter = self.filter.get();
-        self.library
-            .get()
-            .sorted(self.sort.get())
+        let library = self.library.get();
+        self.visible_from(
+            &library,
+            &self.search.get(),
+            self.filter.get(),
+            self.sort.get(),
+        )
+    }
+
+    /// The visible books from values already read, so a caller can choose
+    /// tracked or untracked reads.
+    fn visible_from(
+        &self,
+        library: &Library,
+        query: &str,
+        filter: ShelfFilter,
+        sort: Sort,
+    ) -> Vec<Book> {
+        library
+            .sorted(sort)
             .into_iter()
-            .filter(|book| matches(book, &query) && self.shows(filter, book))
+            .filter(|book| {
+                matches(book, query) && visible_in(filter, book, library.progress(&book.id))
+            })
             .cloned()
             .collect()
+    }
+
+    /// The selected place, read for a one-shot layout choice. Changes to the
+    /// selection do not rebuild the shelf stage: the native scroll owns
+    /// that, and this is only its starting position.
+    pub fn selected_index_untracked(&self) -> usize {
+        let library = self.library.get_untracked();
+        let books = self.visible_from(
+            &library,
+            &self.search.get_untracked(),
+            self.filter.get_untracked(),
+            self.sort.get_untracked(),
+        );
+        let len = books.len();
+        if len == 0 {
+            0
+        } else {
+            self.selected.get_untracked().min(len - 1)
+        }
     }
 
     /// How many books a filter holds, whatever the search says.
@@ -930,7 +966,7 @@ impl AppState {
         self.remember("library_view", mode.key());
     }
 
-    /// Switches between the cover catalog and the flat shelf.
+    /// Switches between the cover catalogue and the physical shelf.
     pub fn toggle_view_mode(&self) {
         let next = match self.view_mode.get_untracked() {
             ViewMode::Catalog => ViewMode::Shelf,
