@@ -4,6 +4,7 @@
 //! flat cover index replace the old physical room; the shelf is a second,
 //! deliberately flat view that can be switched with the same selected book.
 
+use nsh_base::{MenuEvent, menu, menu_item};
 use nsh_core::element::input;
 use nsh_core::keymap::{Key, Keystroke, Modifiers};
 use nsh_core::prelude::*;
@@ -688,7 +689,7 @@ fn collection_bar(state: AppState, layout: Layout) -> View {
         .border_color(palette.line)
         .flex_row()
         .items_center()
-        .gap(px(7.0))
+        .gap(px(10.0))
         .child(
             text(move || filter_name(name.filter.get()))
                 .font_weight(FontWeight::MEDIUM)
@@ -703,77 +704,121 @@ fn collection_bar(state: AppState, layout: Layout) -> View {
         )
         .child(view().flex_1())
         .child(sort_control(sorts, layout))
-        .child(if compact {
-            view().into_element()
-        } else {
-            view()
-                .w(px(24.0))
-                .h(px(24.0))
-                .items_center()
-                .justify_center()
-                .child(icon(Glyph::Filter, 13.0, palette.faint))
-                .into_element()
-        })
         .child(dynamic(move || view_switch(switch.clone(), layout)))
 }
 
-fn sort_control(state: AppState, layout: Layout) -> View {
-    let palette = palette();
-    if layout.compact {
-        let current = state.sort.get();
-        let pick = state.clone();
-        return view()
-            .flex_row()
-            .items_center()
-            .gap(px(4.0))
-            .cursor_pointer()
-            .role(AccessibilityRole::Button)
-            .label(t!("library.sort").to_string())
-            .on_press(move || {
-                pick.sort.set(next_sort(current));
-                pick.reset_selection();
-            })
-            .child(
-                text(move || sort_name(current))
-                    .text_size(px(9.0))
-                    .text_color(palette.faint),
-            )
-            .child(icon(Glyph::Filter, 11.0, palette.faint));
-    }
+const SORT_ORDER: [Sort; 3] = [Sort::RecentlyOpened, Sort::Title, Sort::RecentlyAdded];
 
-    let mut row = view().h_full().flex_row().items_center().gap(px(17.0));
-    for sort in [Sort::RecentlyOpened, Sort::Title, Sort::RecentlyAdded] {
-        let active = state.sort.get() == sort;
-        let pick = state.clone();
-        row = row.child(
-            view()
-                .h_full()
-                .items_center()
-                .border_b_1()
-                .border_color(if active { palette.ink } else { clear() })
-                .cursor_pointer()
-                .role(AccessibilityRole::Button)
-                .label(sort_name(sort))
-                .on_press(move || {
-                    pick.sort.set(sort);
-                    pick.reset_selection();
-                })
-                .child(
-                    text(sort_name(sort))
-                        .text_size(px(9.5))
-                        .text_color(if active { palette.ink } else { palette.faint }),
-                ),
-        );
+fn sort_control(state: AppState, layout: Layout) -> impl IntoElement {
+    let palette = palette();
+    let current = state.sort.get();
+    let compact = layout.compact;
+    let trigger = view()
+        .h(px(26.0))
+        .flex_row()
+        .items_center()
+        .gap(px(4.0))
+        .px(px(if compact { 4.0 } else { 7.0 }))
+        .rounded(px(3.0))
+        .hover(|style| style.bg(palette.selection))
+        .focus(|style| style.shadow(focus_shadows()))
+        .focusable(true)
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(format!(
+            "{}: {}",
+            t!("library.sort").to_string(),
+            sort_name(current)
+        ))
+        .child(
+            text(move || sort_name(current))
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(10.5))
+                .text_color(palette.ink),
+        )
+        .child(icon(Glyph::ChevronDown, 9.0, palette.faint));
+
+    let open = state.clone();
+    let close = state.clone();
+    let mut sort_menu = menu()
+        .open(move || Some(open.sort_open.get()))
+        .on_open_change(move |event: &MenuEvent| {
+            if let MenuEvent::OpenChange(next, _) = event {
+                close.sort_open.set(*next);
+            }
+        })
+        .placement(Placement::Bottom)
+        .align(Align::End)
+        .offset(px(6.0))
+        .popup_style(move |style| {
+            style
+                .w(px(150.0))
+                .p(px(4.0))
+                .bg(palette.card)
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(palette.line_strong)
+                .shadow([
+                    BoxShadow {
+                        offset_y: px(10.0),
+                        blur: px(30.0),
+                        color: rgba(0x00000055).into(),
+                        ..BoxShadow::default()
+                    },
+                    BoxShadow {
+                        offset_y: px(1.0),
+                        blur: px(3.0),
+                        color: rgba(0x00000024).into(),
+                        ..BoxShadow::default()
+                    },
+                ])
+        })
+        .trigger(trigger);
+    for sort in SORT_ORDER {
+        sort_menu = sort_menu.child(sort_option(state.clone(), sort, current));
     }
-    row
+    sort_menu
 }
 
-fn next_sort(sort: Sort) -> Sort {
-    match sort {
-        Sort::RecentlyOpened => Sort::Title,
-        Sort::Title => Sort::RecentlyAdded,
-        Sort::RecentlyAdded => Sort::RecentlyOpened,
-    }
+/// One order in the collection's sort menu.
+fn sort_option(state: AppState, sort: Sort, current: Sort) -> impl IntoElement {
+    let palette = palette();
+    let active = current == sort;
+    let pick = state;
+    let label = sort_name(sort);
+    menu_item()
+        .checked(Some(active))
+        .role(AccessibilityRole::MenuItemRadio)
+        .on_select(move || {
+            pick.sort.set(sort);
+            pick.reset_selection();
+            pick.sort_open.set(false);
+        })
+        .h(px(30.0))
+        .w_full()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .px(px(8.0))
+        .rounded(px(3.0))
+        .hover(|style| style.bg(palette.selection))
+        .focus(|style| style.bg(palette.selection))
+        .cursor_pointer()
+        .indicator(if active {
+            icon(Glyph::Check, 11.0, palette.ink).into_element()
+        } else {
+            view().w(px(11.0)).h(px(11.0)).into_element()
+        })
+        .child(
+            text(label)
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_size(px(11.5))
+                .text_color(if active { palette.ink } else { palette.muted }),
+        )
 }
 
 fn view_switch(state: AppState, layout: Layout) -> View {
@@ -3174,9 +3219,10 @@ mod tests {
     }
 
     #[test]
-    fn sorts_cycle_in_the_designs_order() {
-        assert_eq!(next_sort(Sort::RecentlyOpened), Sort::Title);
-        assert_eq!(next_sort(Sort::Title), Sort::RecentlyAdded);
-        assert_eq!(next_sort(Sort::RecentlyAdded), Sort::RecentlyOpened);
+    fn the_sort_menu_offers_each_order_once() {
+        assert_eq!(
+            SORT_ORDER,
+            [Sort::RecentlyOpened, Sort::Title, Sort::RecentlyAdded]
+        );
     }
 }

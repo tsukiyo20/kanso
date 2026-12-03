@@ -89,9 +89,11 @@ quote, progress and the next three cached chapters.
 
 `src/screens/library.rs` measures its own width and height with `on_layout`, chooses the
 rail, page margins, cover sizes and the shelf scale, and rebuilds on a filter, a search,
-a sort or a view switch. The shell — rail, masthead, collection bar, detail sheet — is
-shared; only the canvas changes. The view is saved as `library_view` in the settings
-table, defaults to `catalog`, and is also switchable with `V` or `⌘1`/`⌘2`. A search
+a sort or a view switch. The collection bar's sort control is a small pop-up menu of
+the three orders, checked at the current one; only the view switch sits to its right.
+The shell — rail, masthead, collection bar, detail sheet — is shared; only the canvas
+changes. The view is saved as `library_view` in the settings table, defaults to
+`catalog`, and is also switchable with `V` or `⌘1`/`⌘2`. A search
 field stays outside the dynamic canvas, so typing does not disturb the cursor. The left
 rail chooses a room; `⌘F` puts the cursor in search; Return applies; Escape clears.
 

@@ -30,7 +30,8 @@ What works today:
   in the collection bar, `V`, or `⌘1`/`⌘2` changes the view without losing the selected
   book, search, sort or filter.
 - A quiet left rail filters the library by all, reading, finished, local or Wenku8
-  books; search by title or author (`⌘F`, then Return), and three orders.
+  books; search by title or author (`⌘F`, then Return), and a small sort menu of
+  three orders.
 - Below 900 points the window folds to an icon rail; the catalogue becomes a 3-column
   cover grid, the shelf keeps its five-book bank, and the page scrolls rather than
   clipping. **⌘I** opens the selected book's details, with a scrim, a focus trap and a

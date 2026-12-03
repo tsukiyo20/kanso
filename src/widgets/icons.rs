@@ -22,6 +22,8 @@ pub enum Glyph {
     ChevronLeft,
     /// A right chevron.
     ChevronRight,
+    /// A chevron pointing down.
+    ChevronDown,
     /// A bookmark.
     Bookmark,
     /// A checkmark.
@@ -36,8 +38,6 @@ pub enum Glyph {
     ArrowRight,
     /// A laptop: a local book.
     Laptop,
-    /// A filter.
-    Filter,
     /// An ellipsis.
     More,
     /// A display: the system appearance.
@@ -58,6 +58,7 @@ impl Glyph {
             Self::Sliders => include_str!("../../assets/icons/sliders.svg"),
             Self::ChevronLeft => include_str!("../../assets/icons/chevron-left.svg"),
             Self::ChevronRight => include_str!("../../assets/icons/chevron-right.svg"),
+            Self::ChevronDown => include_str!("../../assets/icons/chevron-down.svg"),
             Self::Bookmark => include_str!("../../assets/icons/bookmark.svg"),
             Self::Check => include_str!("../../assets/icons/check.svg"),
             Self::Library => include_str!("../../assets/icons/library.svg"),
@@ -65,7 +66,6 @@ impl Glyph {
             Self::Xmark => include_str!("../../assets/icons/xmark.svg"),
             Self::ArrowRight => include_str!("../../assets/icons/arrow-right.svg"),
             Self::Laptop => include_str!("../../assets/icons/laptop.svg"),
-            Self::Filter => include_str!("../../assets/icons/filter.svg"),
             Self::More => include_str!("../../assets/icons/more.svg"),
             Self::System => include_str!("../../assets/icons/system.svg"),
             Self::Sun => include_str!("../../assets/icons/sun.svg"),

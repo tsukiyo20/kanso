@@ -252,6 +252,8 @@ pub struct AppState {
     pub detail_trigger: ElementRef,
     /// The order the shelf is in.
     pub sort: Signal<Sort>,
+    /// Whether the collection bar's sort menu is open.
+    pub sort_open: Signal<bool>,
     /// Which books the shelf shows.
     pub filter: Signal<ShelfFilter>,
     /// The language the app speaks.
@@ -376,6 +378,7 @@ impl AppState {
             detail_continue: element_ref(),
             detail_trigger: element_ref(),
             sort: signal(Sort::RecentlyOpened),
+            sort_open: signal(false),
             filter: signal(ShelfFilter::All),
             language: signal(language),
             appearance: signal(appearance),
@@ -644,6 +647,7 @@ impl AppState {
 
     /// Shows the settings sheet.
     pub fn open_settings(&self) {
+        self.sort_open.set(false);
         self.settings_open.set(true);
     }
 
@@ -674,6 +678,7 @@ impl AppState {
         // A view switch happens behind a sheet only from "Show on Shelf";
         // close that sheet at once, so its key trap cannot outlive the view.
         self.dismiss_detail();
+        self.sort_open.set(false);
         self.view_mode.set(mode);
         self.remember("library_view", mode.key());
     }
@@ -1847,12 +1852,14 @@ impl AppState {
         self.search_focused.get_untracked()
             || self.detail_open.get_untracked()
             || self.settings_open.get_untracked()
+            || self.sort_open.get_untracked()
             || self.wenku8_open.get_untracked()
     }
 
     /// Puts the cursor in the shelf's search field, opening the compact
     /// window's search field when it is folded away.
     pub fn focus_search(&self) {
+        self.sort_open.set(false);
         self.search_open.set(true);
         let state = self.clone();
         set_timeout(Duration::from_millis(16), move || {
@@ -1909,6 +1916,10 @@ impl AppState {
         on_key_with("escape", keys(), move |_| {
             if list.detail_open.get_untracked() {
                 list.close_detail();
+                return;
+            }
+            if list.sort_open.get_untracked() {
+                list.sort_open.set(false);
                 return;
             }
             list.close_contents();
