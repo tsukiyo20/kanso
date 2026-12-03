@@ -239,9 +239,6 @@ pub struct AppState {
     pub detail_open: Signal<bool>,
     /// How the book-detail sheet is on screen.
     pub detail_phase: Signal<DetailPhase>,
-    /// Which control in the sheet has the keyboard focus: 0 Close, 1 Show on
-    /// Shelf, 2 Continue Reading.
-    pub detail_focus: Signal<usize>,
     /// The sheet's close button, focused when the sheet finishes opening.
     pub detail_close: ElementRef,
     /// The sheet's "show on shelf" button.
@@ -264,6 +261,10 @@ pub struct AppState {
     pub view_mode: Signal<ViewMode>,
     /// Whether the settings sheet is open.
     pub settings_open: Signal<bool>,
+    /// Whether the developer UI gallery is open.
+    pub gallery_open: Signal<bool>,
+    /// The settings dialog's close button, focused when it opens.
+    pub settings_close: ElementRef,
     /// A message for the reader: an import that failed, or what is coming.
     pub notice: Signal<Option<SharedString>>,
     /// Why the remote chapter in front could not be fetched.
@@ -372,7 +373,6 @@ impl AppState {
             selected: signal(0),
             detail_open: signal(false),
             detail_phase: signal(DetailPhase::Closed),
-            detail_focus: signal(0),
             detail_close: element_ref(),
             detail_shelf: element_ref(),
             detail_continue: element_ref(),
@@ -384,6 +384,8 @@ impl AppState {
             appearance: signal(appearance),
             view_mode: signal(view_mode),
             settings_open: signal(false),
+            gallery_open: signal(false),
+            settings_close: element_ref(),
             notice: signal(None),
             chapter_notice: signal(None),
             download: signal(None),
@@ -513,7 +515,6 @@ impl AppState {
         if self.detail_open.get_untracked() {
             return;
         }
-        self.detail_focus.set(0);
         self.detail_phase.set(DetailPhase::Opening);
         self.detail_open.set(true);
         // One frame at the sheet's starting scale and opacity, then the
@@ -562,22 +563,6 @@ impl AppState {
     pub fn dismiss_detail(&self) {
         self.detail_open.set(false);
         self.detail_phase.set(DetailPhase::Closed);
-    }
-
-    /// Moves the sheet's keyboard focus to `index` (0 Close, 1 Show on
-    /// Shelf, 2 Continue Reading), cycling in either direction.
-    pub fn focus_detail(&self, index: usize, backwards: bool) {
-        let next = if backwards {
-            (index + 2) % 3
-        } else {
-            (index + 1) % 3
-        };
-        self.detail_focus.set(next);
-        match next {
-            0 => self.detail_close.focus(),
-            1 => self.detail_shelf.focus(),
-            _ => self.detail_continue.focus(),
-        }
     }
 
     /// A sentence from the first cached chapter of `book`, for the shelf's
@@ -649,11 +634,23 @@ impl AppState {
     pub fn open_settings(&self) {
         self.sort_open.set(false);
         self.settings_open.set(true);
+        let close = self.settings_close;
+        set_timeout(Duration::from_millis(30), move || close.focus());
     }
 
     /// Hides the settings sheet.
     pub fn close_settings(&self) {
         self.settings_open.set(false);
+    }
+
+    /// Shows the developer UI gallery.
+    pub fn toggle_gallery(&self) {
+        self.gallery_open.set(!self.gallery_open.get_untracked());
+    }
+
+    /// Hides the developer UI gallery.
+    pub fn close_gallery(&self) {
+        self.gallery_open.set(false);
     }
 
     /// Makes the app speak `language`, and remembers it.
@@ -1852,6 +1849,7 @@ impl AppState {
         self.search_focused.get_untracked()
             || self.detail_open.get_untracked()
             || self.settings_open.get_untracked()
+            || self.gallery_open.get_untracked()
             || self.sort_open.get_untracked()
             || self.wenku8_open.get_untracked()
     }
@@ -1918,6 +1916,10 @@ impl AppState {
                 list.close_detail();
                 return;
             }
+            if list.gallery_open.get_untracked() {
+                list.close_gallery();
+                return;
+            }
             if list.sort_open.get_untracked() {
                 list.sort_open.set(false);
                 return;
@@ -1934,6 +1936,8 @@ impl AppState {
         on_key_with("mod+f", keys(), move |_| search.focus_search());
         let settings = self.clone();
         on_key_with("mod+,", keys(), move |_| settings.open_settings());
+        let gallery = self.clone();
+        on_key_with("mod+shift+d", keys(), move |_| gallery.toggle_gallery());
         let details = self.clone();
         on_key_with("mod+i", keys(), move |_| {
             if details.screen.get_untracked() == Screen::Library {

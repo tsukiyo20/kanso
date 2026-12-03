@@ -9,6 +9,7 @@ use nsh_core::prelude::*;
 use sukima_core::{Book, BookFormat, BookSource};
 
 use crate::theme::{binding, display_family, mono_family};
+use crate::ui::tokens::{space, type_size};
 
 /// A book's face, filling the box it is given.
 pub fn book_face(book: Book, _tint: Rgba, width: f32) -> View {
@@ -97,7 +98,7 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                 text(book.title.clone())
                     .font_family(display_family())
                     .number_of_lines(2)
-                    .text_size(px(6.0))
+                    .text_size(px(type_size::MICRO))
                     .line_height(px(7.5))
                     .text_color(ink),
             );
@@ -173,7 +174,7 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                 text(author)
                     .number_of_lines(1)
                     .pt(px(10.0))
-                    .text_size(px(9.0))
+                    .text_size(px(type_size::CAPTION))
                     .letter_spacing(px(0.2))
                     .text_color(ink)
                     .opacity(0.62),
@@ -187,11 +188,11 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .pt(px(8.0))
+                    .pt(px(space::SM))
                     .child(
                         text(r#"THE QUIET ARCHIVE"#)
                             .font_family(mono_family())
-                            .text_size(px(5.8))
+                            .text_size(px(type_size::MICRO))
                             .letter_spacing(px(1.2))
                             .text_color(ink)
                             .opacity(0.46),
@@ -202,7 +203,7 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                             BookSource::Local { .. } => "LOCAL",
                         })
                         .font_family(mono_family())
-                        .text_size(px(5.8))
+                        .text_size(px(type_size::MICRO))
                         .letter_spacing(px(1.0))
                         .text_color(ink)
                         .opacity(0.46),

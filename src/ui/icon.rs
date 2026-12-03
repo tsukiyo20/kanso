@@ -40,12 +40,6 @@ pub enum Glyph {
     Laptop,
     /// An ellipsis.
     More,
-    /// A display: the system appearance.
-    System,
-    /// A sun.
-    Sun,
-    /// A moon.
-    Moon,
 }
 
 impl Glyph {
@@ -67,9 +61,6 @@ impl Glyph {
             Self::ArrowRight => include_str!("../../assets/icons/arrow-right.svg"),
             Self::Laptop => include_str!("../../assets/icons/laptop.svg"),
             Self::More => include_str!("../../assets/icons/more.svg"),
-            Self::System => include_str!("../../assets/icons/system.svg"),
-            Self::Sun => include_str!("../../assets/icons/sun.svg"),
-            Self::Moon => include_str!("../../assets/icons/moon.svg"),
         }
     }
 }

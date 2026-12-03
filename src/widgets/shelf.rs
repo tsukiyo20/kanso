@@ -8,7 +8,8 @@ use nsh_core::prelude::*;
 use sukima_core::Book;
 
 use crate::state::AppState;
-use crate::theme::{cover_tint, display_family, mono_family, palette};
+use crate::theme::cover_tint;
+use crate::ui::tokens::{display_family, mono_family, palette};
 use crate::widgets::cover::book_face;
 
 /// The design size of the bank. The actual bank is scaled to the stage.
@@ -165,7 +166,6 @@ fn bank_book(
         .w(px(spine + cover))
         .h(px(height + cover * 0.30))
         .z_index(if selected { 50 } else { 10 + index as i32 })
-        .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label({
             let action = if selected {

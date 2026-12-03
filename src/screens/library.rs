@@ -4,17 +4,24 @@
 //! flat cover index replace the old physical room; the shelf is a second,
 //! deliberately flat view that can be switched with the same selected book.
 
-use nsh_base::{MenuEvent, menu, menu_item};
 use nsh_core::element::input;
-use nsh_core::keymap::{Key, Keystroke, Modifiers};
 use nsh_core::prelude::*;
 use sukima_core::{Book, BookFormat, BookSource, ReadingProgress, Sort};
 
 use crate::preferences::ViewMode;
-use crate::state::{AppState, DetailPhase, ShelfFilter};
-use crate::theme::{clear, cover_tint, display_family, mono_family, palette};
+use crate::state::{AppState, ShelfFilter};
+use crate::theme::cover_tint;
+use crate::ui::button;
+use crate::ui::dialog;
+use crate::ui::icon::{Glyph, icon};
+use crate::ui::menu as ui_menu;
+use crate::ui::segmented;
+use crate::ui::titlebar;
+use crate::ui::tokens::{
+    clear, cover_shadow, display_family, mono_family, palette, radius, space, toast_shadow,
+    type_size,
+};
 use crate::widgets::cover::book_face;
-use crate::widgets::icons::{Glyph, icon};
 use crate::widgets::shelf::archive_bank;
 
 /// The full rail.
@@ -175,7 +182,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
         .border_r_1()
         .border_color(palette.line)
         .px(px(if compact { 7.0 } else { 16.0 }))
-        .pt(px(if compact { 12.0 } else { 24.0 }))
+        .pt(px(titlebar::inset() + if compact { 12.0 } else { 24.0 }))
         .pb(px(if compact { 10.0 } else { 18.0 }));
 
     if compact {
@@ -198,7 +205,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(10.0))
-                .px(px(4.0))
+                .px(px(space::XS))
                 .pb(px(26.0))
                 .child(brand_mark(31.0))
                 .child(
@@ -208,7 +215,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
                         .child(
                             text("Sukima")
                                 .font_family(display_family())
-                                .text_size(px(17.0))
+                                .text_size(px(type_size::TITLE))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .letter_spacing(px(-0.4))
                                 .text_color(palette.ink),
@@ -216,7 +223,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
                         .child(
                             text("READING ARCHIVE")
                                 .font_family(mono_family())
-                                .text_size(px(6.5))
+                                .text_size(px(type_size::MICRO))
                                 .letter_spacing(px(1.4))
                                 .text_color(palette.faint),
                         ),
@@ -231,32 +238,33 @@ fn sidebar(state: AppState, layout: Layout) -> View {
         )
         .child(sources)
         .child(view().flex_1())
-        .child(view().h(px(1.0)).mx(px(4.0)).bg(palette.line))
-        .child(view().mt(px(12.0)).child(settings_row(state, layout)))
+        .child(view().h(px(1.0)).mx(px(space::XS)).bg(palette.line))
+        .child(view().mt(px(space::MD)).child(settings_row(state, layout)))
         .child(
             text(move || t!("settings.version", version = env!("CARGO_PKG_VERSION")))
-                .px(px(4.0))
+                .px(px(space::XS))
                 .pt(px(10.0))
                 .font_family(mono_family())
-                .text_size(px(7.0))
+                .text_size(px(type_size::MICRO))
                 .letter_spacing(px(0.8))
                 .text_color(palette.quiet),
         );
     rail
 }
 
-fn nav_label(label: String, tight: bool) -> impl IntoElement {
+fn nav_label(label: String, _tight: bool) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
-        .gap(px(8.0))
-        .px(px(4.0))
+        .gap(px(space::SM))
+        .px(px(space::XS))
         .pb(px(7.0))
         .child(
-            text(label.to_uppercase())
-                .font_family(mono_family())
-                .text_size(px(if tight { 7.5 } else { 8.0 }))
-                .letter_spacing(px(1.2))
+            text(label)
+                .role(AccessibilityRole::Header)
+                .accessibility_level(3)
+                .text_size(px(type_size::LABEL))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(palette().faint),
         )
         .child(view().h(px(1.0)).flex_1().bg(palette().line))
@@ -280,11 +288,12 @@ fn brand_mark(size: f32) -> View {
         )
 }
 
-/// One room of the library.
-fn nav_item(state: AppState, filter: ShelfFilter, layout: Layout) -> View {
-    let palette = palette();
-    let active = state.filter.get() == filter;
-    let count = state.filter_count(filter);
+/// One room of the library, as a selected, keyboard-reachable button.
+fn nav_item(state: AppState, filter: ShelfFilter, layout: Layout) -> impl IntoElement {
+    let count = state.filter_count(filter).to_string();
+    let active_state = state.clone();
+    let active = computed(move || active_state.filter.get() == filter);
+    let pick = state;
     let glyph = match filter {
         ShelfFilter::All => Glyph::Library,
         ShelfFilter::Reading => Glyph::Bookmark,
@@ -292,103 +301,30 @@ fn nav_item(state: AppState, filter: ShelfFilter, layout: Layout) -> View {
         ShelfFilter::Local => Glyph::Laptop,
         ShelfFilter::Wenku8 => Glyph::Globe,
     };
-    let pick = state;
-    let compact = layout.compact;
-    let tight = layout.tight();
-
-    if compact {
-        return view()
-            .w(px(36.0))
-            .h(px(30.0))
-            .items_center()
-            .justify_center()
-            .bg(if active { palette.selection } else { clear() })
-            .hover(|style| style.bg(palette.selection))
-            .cursor_pointer()
-            .role(AccessibilityRole::Button)
-            .label(filter_name(filter).to_string())
-            .on_press(move || {
-                pick.filter.set(filter);
-                pick.reset_selection();
-            })
-            .child(icon(
-                glyph,
-                14.0,
-                if active { palette.ink } else { palette.faint },
-            ));
-    }
-
-    view()
-        .h(px(30.0))
-        .w_full()
-        .flex_row()
-        .items_center()
-        .gap(px(9.0))
-        .pl(px(6.0))
-        .pr(px(4.0))
-        .border_l_1()
-        .border_color(if active { palette.ink } else { clear() })
-        .hover(|style| style.bg(palette.selection))
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .on_press(move || {
+    button::rail_action(
+        filter_name(filter),
+        glyph,
+        count,
+        active,
+        layout.compact,
+        move || {
             pick.filter.set(filter);
             pick.reset_selection();
-        })
-        .child(icon(
-            glyph,
-            13.0,
-            if active { palette.ink } else { palette.faint },
-        ))
-        .child(
-            text(move || filter_name(filter))
-                .text_size(px(if tight { 11.0 } else { 11.5 }))
-                .font_weight(if active {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if active { palette.ink } else { palette.muted }),
-        )
-        .child(view().flex_1())
-        .child(
-            text(format!("{count:02}"))
-                .font_family(mono_family())
-                .text_size(px(8.5))
-                .text_color(if active { palette.muted } else { palette.faint }),
-        )
+        },
+    )
 }
 
 /// The way to the settings, at the foot of the rail.
-fn settings_row(state: AppState, layout: Layout) -> View {
-    let palette = palette();
-    let compact = layout.compact;
-    let mut row = view()
-        .h(px(30.0))
-        .flex_row()
-        .items_center()
-        .gap(px(9.0))
-        .px(px(if compact { 0.0 } else { 6.0 }))
-        .hover(|style| style.bg(palette.selection))
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .label(t!("nav.settings").to_string())
-        .on_press(move || state.open_settings())
-        .child(icon(Glyph::Sliders, 13.0, palette.muted))
-        .child(if compact {
-            view().into_element()
-        } else {
-            text(move || t!("nav.settings"))
-                .text_size(px(11.0))
-                .text_color(palette.muted)
-                .into_element()
-        });
-    row = if compact {
-        row.w(px(36.0)).justify_center()
-    } else {
-        row.w_full().justify_start()
-    };
-    row
+fn settings_row(state: AppState, layout: Layout) -> impl IntoElement {
+    let open = state;
+    button::rail_action(
+        t!("nav.settings").to_string(),
+        Glyph::Sliders,
+        String::new(),
+        computed(|| false),
+        layout.compact,
+        move || open.open_settings(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -447,15 +383,16 @@ fn header(state: AppState, layout: Layout) -> View {
         .flex_row()
         .items_start()
         .justify_between()
-        .gap(px(12.0))
+        .gap(px(space::MD))
         .px(px(layout.margin))
-        .pt(px(if compact {
-            8.0
-        } else if layout.wide() {
-            24.0
-        } else {
-            20.0
-        }))
+        .pt(px(titlebar::inset()
+            + if compact {
+                8.0
+            } else if layout.wide() {
+                24.0
+            } else {
+                20.0
+            }))
         .child(
             view()
                 .flex_col()
@@ -471,7 +408,7 @@ fn header(state: AppState, layout: Layout) -> View {
                         .child(
                             text(kicker)
                                 .font_family(mono_family())
-                                .text_size(px(8.0))
+                                .text_size(px(type_size::CAPTION))
                                 .letter_spacing(px(1.3))
                                 .text_color(palette.faint),
                         )
@@ -479,9 +416,15 @@ fn header(state: AppState, layout: Layout) -> View {
                 })
                 .child(
                     text(move || t!("library.title"))
+                        .role(AccessibilityRole::Header)
+                        .accessibility_level(1)
                         .number_of_lines(1)
                         .font_family(display_family())
-                        .text_size(px(if compact { 21.0 } else { 34.0 }))
+                        .text_size(px(if compact {
+                            type_size::HEADLINE
+                        } else {
+                            type_size::DISPLAY
+                        }))
                         .line_height(px(if compact { 23.0 } else { 38.0 }))
                         .font_weight(FontWeight::SEMIBOLD)
                         .letter_spacing(px(-0.9))
@@ -497,7 +440,7 @@ fn header(state: AppState, layout: Layout) -> View {
                         books_count(books),
                         sort_subtitle(subtitle.sort.get())
                     ))
-                    .text_size(px(10.5))
+                    .text_size(px(type_size::LABEL))
                     .text_color(palette.faint)
                     .mt(px(3.0))
                     .into_element()
@@ -510,7 +453,7 @@ fn header(state: AppState, layout: Layout) -> View {
                 .gap(px(if compact { 5.0 } else { 8.0 }))
                 .pt(px(if compact { 0.0 } else { 2.0 }))
                 .child(if compact {
-                    icon_action(
+                    button::icon_button(
                         Glyph::Search,
                         t!("library.search_short").to_string(),
                         move || search_icon.focus_search(),
@@ -520,34 +463,35 @@ fn header(state: AppState, layout: Layout) -> View {
                     search_field(search, layout).into_element()
                 })
                 .child(if compact {
-                    icon_action(Glyph::Globe, t!("library.wenku8").to_string(), move || {
+                    button::icon_button(Glyph::Globe, t!("library.wenku8").to_string(), move || {
                         wenku8.add_wenku8()
                     })
                     .into_element()
                 } else {
-                    tool_button(
-                        Glyph::Globe,
+                    button::secondary(
                         t!("library.wenku8").to_string(),
+                        Some(Glyph::Globe),
                         move || wenku8.add_wenku8(),
-                        if layout.wide() { 31.0 } else { 30.0 },
                     )
                     .into_element()
                 })
                 .child(if compact {
-                    primary_icon(move || import.import()).into_element()
+                    button::primary_icon(Glyph::Plus, t!("library.import").to_string(), move || {
+                        import.import()
+                    })
+                    .into_element()
                 } else {
-                    primary(
+                    button::primary(
                         t!("library.import").to_string(),
                         Some(Glyph::Plus),
                         move || import.import(),
-                        if layout.wide() { 31.0 } else { 30.0 },
                     )
                     .into_element()
                 })
                 .child(if compact {
                     view().into_element()
                 } else {
-                    icon_action(Glyph::More, t!("nav.settings").to_string(), move || {
+                    button::icon_button(Glyph::More, t!("nav.settings").to_string(), move || {
                         more.open_settings()
                     })
                     .into_element()
@@ -572,7 +516,7 @@ fn search_field(state: AppState, layout: Layout) -> View {
             input()
                 .value(move || state.search.get())
                 .placeholder(t!("library.search"))
-                .text_size(px(10.5))
+                .text_size(px(type_size::LABEL))
                 .text_color(palette.ink)
                 .flex_1()
                 .element_ref(&state.search_field)
@@ -597,7 +541,7 @@ fn search_field(state: AppState, layout: Layout) -> View {
         .child(
             text("⌘F")
                 .font_family(mono_family())
-                .text_size(px(8.0))
+                .text_size(px(type_size::CAPTION))
                 .text_color(palette.quiet),
         )
 }
@@ -630,7 +574,7 @@ fn search_overlay(state: AppState) -> View {
                 .value(move || value.search.get())
                 .placeholder(t!("library.search"))
                 .auto_focus(true)
-                .text_size(px(12.0))
+                .text_size(px(type_size::BODY))
                 .text_color(palette.ink)
                 .flex_1()
                 .element_ref(&state.search_field)
@@ -658,18 +602,11 @@ fn search_overlay(state: AppState) -> View {
                     }
                 }),
         )
-        .child(
-            view()
-                .w(px(22.0))
-                .h(px(22.0))
-                .items_center()
-                .justify_center()
-                .hover(|style| style.bg(palette.selection))
-                .cursor_pointer()
-                .role(AccessibilityRole::Button)
-                .on_press(move || dismiss.close_search())
-                .child(icon(Glyph::Xmark, 12.0, palette.muted)),
-        )
+        .child(button::icon_button(
+            Glyph::Xmark,
+            t!("library.close").to_string(),
+            move || dismiss.close_search(),
+        ))
 }
 
 fn collection_bar(state: AppState, layout: Layout) -> View {
@@ -693,13 +630,17 @@ fn collection_bar(state: AppState, layout: Layout) -> View {
         .child(
             text(move || filter_name(name.filter.get()))
                 .font_weight(FontWeight::MEDIUM)
-                .text_size(px(if compact { 11.0 } else { 12.0 }))
+                .text_size(px(if compact {
+                    type_size::LABEL
+                } else {
+                    type_size::BODY
+                }))
                 .text_color(palette.ink),
         )
         .child(
             text(move || format!("{:02}", count.visible_books().len()))
                 .font_family(mono_family())
-                .text_size(px(8.5))
+                .text_size(px(type_size::CAPTION))
                 .text_color(palette.faint),
         )
         .child(view().flex_1())
@@ -709,130 +650,39 @@ fn collection_bar(state: AppState, layout: Layout) -> View {
 
 const SORT_ORDER: [Sort; 3] = [Sort::RecentlyOpened, Sort::Title, Sort::RecentlyAdded];
 
-fn sort_control(state: AppState, layout: Layout) -> impl IntoElement {
-    let palette = palette();
+fn sort_control(state: AppState, _layout: Layout) -> impl IntoElement {
     let current = state.sort.get();
-    let compact = layout.compact;
-    let trigger = view()
-        .h(px(26.0))
-        .flex_row()
-        .items_center()
-        .gap(px(4.0))
-        .px(px(if compact { 4.0 } else { 7.0 }))
-        .rounded(px(3.0))
-        .hover(|style| style.bg(palette.selection))
-        .focus(|style| style.shadow(focus_shadows()))
-        .focusable(true)
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .label(format!(
-            "{}: {}",
-            t!("library.sort").to_string(),
-            sort_name(current)
-        ))
-        .child(
-            text(move || sort_name(current))
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(10.5))
-                .text_color(palette.ink),
-        )
-        .child(icon(Glyph::ChevronDown, 9.0, palette.faint));
-
-    let open = state.clone();
+    let trigger = ui_menu::trigger(
+        sort_name(current),
+        format!("{}: {}", t!("library.sort"), sort_name(current)),
+    );
+    let open = state.sort_open;
     let close = state.clone();
-    let mut sort_menu = menu()
-        .open(move || Some(open.sort_open.get()))
-        .on_open_change(move |event: &MenuEvent| {
-            if let MenuEvent::OpenChange(next, _) = event {
-                close.sort_open.set(*next);
-            }
-        })
-        .placement(Placement::Bottom)
-        .align(Align::End)
-        .offset(px(6.0))
-        .popup_style(move |style| {
-            style
-                .w(px(150.0))
-                .p(px(4.0))
-                .bg(palette.card)
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(palette.line_strong)
-                .shadow([
-                    BoxShadow {
-                        offset_y: px(10.0),
-                        blur: px(30.0),
-                        color: rgba(0x00000055).into(),
-                        ..BoxShadow::default()
-                    },
-                    BoxShadow {
-                        offset_y: px(1.0),
-                        blur: px(3.0),
-                        color: rgba(0x00000024).into(),
-                        ..BoxShadow::default()
-                    },
-                ])
-        })
-        .trigger(trigger);
-    for sort in SORT_ORDER {
-        sort_menu = sort_menu.child(sort_option(state.clone(), sort, current));
-    }
-    sort_menu
-}
-
-/// One order in the collection's sort menu.
-fn sort_option(state: AppState, sort: Sort, current: Sort) -> impl IntoElement {
-    let palette = palette();
-    let active = current == sort;
-    let pick = state;
-    let label = sort_name(sort);
-    menu_item()
-        .checked(Some(active))
-        .role(AccessibilityRole::MenuItemRadio)
-        .on_select(move || {
-            pick.sort.set(sort);
-            pick.reset_selection();
-            pick.sort_open.set(false);
-        })
-        .h(px(30.0))
-        .w_full()
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .px(px(8.0))
-        .rounded(px(3.0))
-        .hover(|style| style.bg(palette.selection))
-        .focus(|style| style.bg(palette.selection))
-        .cursor_pointer()
-        .indicator(if active {
-            icon(Glyph::Check, 11.0, palette.ink).into_element()
-        } else {
-            view().w(px(11.0)).h(px(11.0)).into_element()
-        })
-        .child(
-            text(label)
-                .font_weight(if active {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
+    let items = {
+        let state = state.clone();
+        move || {
+            SORT_ORDER
+                .into_iter()
+                .map(|sort| {
+                    let pick = state.clone();
+                    ui_menu::item(sort_name(sort), current == sort, move || {
+                        pick.sort.set(sort);
+                        pick.reset_selection();
+                        pick.sort_open.set(false);
+                    })
+                    .into_element()
                 })
-                .text_size(px(11.5))
-                .text_color(if active { palette.ink } else { palette.muted }),
-        )
+                .collect()
+        }
+    };
+    ui_menu::menu(trigger, open, move |next| close.sort_open.set(next), items)
 }
 
-fn view_switch(state: AppState, layout: Layout) -> View {
-    let palette = palette();
+fn view_switch(state: AppState, layout: Layout) -> impl IntoElement {
     let current = state.view_mode.get();
     let compact = layout.compact || layout.width < 1100.0;
-    let mut switch = view()
-        .h(px(26.0))
-        .flex_none()
-        .flex_row()
-        .border_1()
-        .border_color(palette.line_strong);
+    let mut items = Vec::new();
     for (position, mode) in ViewMode::ALL.into_iter().enumerate() {
-        let active = current == mode;
         let target = state.clone();
         let label = match mode {
             ViewMode::Catalog => t!("library.view_catalog"),
@@ -842,38 +692,19 @@ fn view_switch(state: AppState, layout: Layout) -> View {
             ViewMode::Catalog => Glyph::Grid,
             ViewMode::Shelf => Glyph::Library,
         };
-        let mut segment = view()
-            .h(px(24.0))
-            .px(px(if compact { 7.0 } else { 8.0 }))
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(px(5.0))
-            .bg(if active { palette.ink } else { clear() })
-            .cursor_pointer()
-            .role(AccessibilityRole::Button)
-            .focusable(true)
-            .focus(|style| style.shadow(focus_shadows()))
-            .label(label.clone())
-            .on_press(move || target.set_view_mode(mode))
-            .child(icon(
+        items.push(
+            segmented::item(
+                label,
                 glyph,
-                10.0,
-                if active { palette.paper } else { palette.muted },
-            ));
-        if !compact {
-            segment = segment.child(text(label).text_size(px(8.5)).text_color(if active {
-                palette.paper
-            } else {
-                palette.muted
-            }));
-        }
-        if position == 1 {
-            segment = segment.border_l_1().border_color(palette.line);
-        }
-        switch = switch.child(segment);
+                current == mode,
+                compact,
+                position == 0,
+                move || target.set_view_mode(mode),
+            )
+            .into_element(),
+        );
     }
-    switch
+    segmented::group(items)
 }
 
 // ---------------------------------------------------------------------------
@@ -998,10 +829,6 @@ fn catalog_cover_column(
         .w(px(width))
         .h(px(height))
         .flex_none()
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .label(format!("{title}，{}", t!("library.open")))
-        .on_press(move || open.open(id.clone()))
         .child(
             view()
                 .absolute()
@@ -1023,6 +850,12 @@ fn catalog_cover_column(
                 .border_color(palette.line_strong)
                 .child(book_face(book, cover_tint(&title), width)),
         );
+    let cover = button::content(
+        format!("{title}，{}", t!("library.open")),
+        true,
+        move || open.open(id.clone()),
+        cover,
+    );
     view()
         .w(px(width))
         .flex_none()
@@ -1038,14 +871,14 @@ fn catalog_cover_column(
                 .child(
                     text(book_code(selected))
                         .font_family(mono_family())
-                        .text_size(px(7.5))
+                        .text_size(px(type_size::CAPTION))
                         .letter_spacing(px(0.8))
                         .text_color(palette.faint),
                 )
                 .child(
                     text(format!("{:02} / {:02}", selected + 1, total))
                         .font_family(mono_family())
-                        .text_size(px(7.5))
+                        .text_size(px(type_size::CAPTION))
                         .letter_spacing(px(0.8))
                         .text_color(palette.faint),
                 ),
@@ -1104,9 +937,7 @@ fn catalog_copy(
                         total,
                         t!("library.selected")
                     ))
-                    .font_family(mono_family())
-                    .text_size(px(if compact { 7.0 } else { 8.0 }))
-                    .letter_spacing(px(1.1))
+                    .text_size(px(type_size::CAPTION))
                     .text_color(palette.faint),
                 ),
         )
@@ -1126,7 +957,7 @@ fn catalog_copy(
             text(author)
                 .number_of_lines(1)
                 .mt(px(if compact { 4.0 } else { 5.0 }))
-                .text_size(px(if compact { 11.0 } else { 12.5 }))
+                .text_size(px(type_size::BODY))
                 .text_color(palette.muted),
         );
     }
@@ -1135,15 +966,14 @@ fn catalog_copy(
             text(meta)
                 .number_of_lines(1)
                 .mt(px(if compact { 6.0 } else { 8.0 }))
-                .font_family(mono_family())
-                .text_size(px(if compact { 7.5 } else { 8.5 }))
+                .text_size(px(type_size::CAPTION))
                 .text_color(palette.faint),
         )
         .child(
             text(summary)
                 .number_of_lines(if compact { 2 } else { 3 })
                 .mt(px(if compact { 13.0 } else { 23.0 }))
-                .text_size(px(if compact { 11.5 } else { 13.0 }))
+                .text_size(px(type_size::BODY))
                 .line_height(px(if compact { 19.0 } else { 23.0 }))
                 .text_color(palette.muted),
         )
@@ -1156,18 +986,17 @@ fn catalog_copy(
                         .flex_row()
                         .items_baseline()
                         .justify_between()
-                        .gap(px(8.0))
+                        .gap(px(space::SM))
                         .child(
                             text(move || t!("library.progress"))
-                                .text_size(px(if compact { 8.0 } else { 9.0 }))
+                                .text_size(px(type_size::CAPTION))
                                 .font_weight(FontWeight::MEDIUM)
-                                .letter_spacing(px(1.0))
                                 .text_color(palette.faint),
                         )
                         .child(
                             text(format!("{percent}%"))
                                 .font_family(mono_family())
-                                .text_size(px(if compact { 8.5 } else { 9.5 }))
+                                .text_size(px(type_size::CAPTION))
                                 .text_color(palette.muted),
                         ),
                 )
@@ -1181,15 +1010,15 @@ fn catalog_copy(
                 )
                 .child(
                     view()
-                        .mt(px(8.0))
+                        .mt(px(space::SM))
                         .flex_row()
                         .items_baseline()
                         .justify_between()
-                        .gap(px(8.0))
+                        .gap(px(space::SM))
                         .child(
                             text(chapter)
                                 .number_of_lines(1)
-                                .text_size(px(if compact { 8.0 } else { 9.5 }))
+                                .text_size(px(type_size::CAPTION))
                                 .text_color(if started {
                                     palette.muted
                                 } else {
@@ -1199,8 +1028,7 @@ fn catalog_copy(
                         .child(
                             text(when)
                                 .number_of_lines(1)
-                                .font_family(mono_family())
-                                .text_size(px(if compact { 7.0 } else { 7.5 }))
+                                .text_size(px(type_size::CAPTION))
                                 .text_color(palette.faint),
                         ),
                 ),
@@ -1211,50 +1039,20 @@ fn catalog_copy(
                 .flex_row()
                 .items_center()
                 .gap(px(17.0))
-                .child(
-                    view()
-                        .h(px(34.0))
-                        .px(px(15.0))
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(6.0))
-                        .bg(palette.ink)
-                        .hover(|style| style.opacity(0.9))
-                        .cursor_pointer()
-                        .role(AccessibilityRole::Button)
-                        .label(if started {
-                            t!("library.continue_reading").to_string()
-                        } else {
-                            t!("library.start_reading").to_string()
-                        })
-                        .on_press(move || open.open(id.clone()))
-                        .child(
-                            text(if started {
-                                t!("library.continue_reading")
-                            } else {
-                                t!("library.start_reading")
-                            })
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette.paper),
-                        )
-                        .child(icon(Glyph::ArrowRight, 12.0, palette.paper)),
-                )
-                .child(
-                    view()
-                        .cursor_pointer()
-                        .role(AccessibilityRole::Button)
-                        .focusable(true)
-                        .focus(|style| style.shadow(focus_shadows()))
-                        .element_ref(&details.detail_trigger)
-                        .on_press(move || details.open_detail())
-                        .child(
-                            text(move || t!("library.details"))
-                                .text_size(px(10.0))
-                                .text_color(palette.muted),
-                        ),
-                ),
+                .child(button::primary(
+                    if started {
+                        t!("library.continue_reading").to_string()
+                    } else {
+                        t!("library.start_reading").to_string()
+                    },
+                    Some(Glyph::ArrowRight),
+                    move || open.open(id.clone()),
+                ))
+                .child(button::ghost_ref(
+                    t!("library.details").to_string(),
+                    details.detail_trigger,
+                    move || details.open_detail(),
+                )),
         );
     column
 }
@@ -1295,9 +1093,10 @@ fn catalog_note(
                 .child(view().w(px(5.0)).h(px(5.0)).bg(palette.accent).flex_none())
                 .child(
                     text(t!("library.line_to_keep"))
-                        .font_family(mono_family())
-                        .text_size(px(8.0))
-                        .letter_spacing(px(1.2))
+                        .role(AccessibilityRole::Header)
+                        .accessibility_level(2)
+                        .text_size(px(type_size::LABEL))
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.faint),
                 ),
         );
@@ -1315,18 +1114,24 @@ fn catalog_note(
             )
             .child(
                 text(excerpt.cite)
-                    .mt(px(8.0))
+                    .mt(px(space::SM))
                     .font_family(mono_family())
-                    .text_size(px(8.0))
+                    .text_size(px(type_size::CAPTION))
                     .text_color(palette.faint),
             );
     }
     column = column
-        .child(view().h(px(1.0)).w_full().bg(palette.line).my(px(24.0)))
+        .child(
+            view()
+                .h(px(1.0))
+                .w_full()
+                .bg(palette.line)
+                .my(px(space::XL)),
+        )
         .child(
             view()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(space::SM))
                 .child(note_row(
                     t!("library.current_place").to_string(),
                     chapter,
@@ -1347,7 +1152,7 @@ fn catalog_note(
             text(note)
                 .number_of_lines(3)
                 .mt(px(17.0))
-                .text_size(px(10.5))
+                .text_size(px(type_size::LABEL))
                 .line_height(px(18.0))
                 .text_color(palette.faint),
         )
@@ -1355,34 +1160,32 @@ fn catalog_note(
         .child(
             text(format!("CATALOG / {}", book_code(selected)))
                 .font_family(mono_family())
-                .text_size(px(7.5))
+                .text_size(px(type_size::CAPTION))
                 .letter_spacing(px(0.8))
                 .text_color(palette.faint),
         );
     column
 }
 
-fn note_row(label: String, value: String, palette: &crate::theme::Palette) -> View {
+fn note_row(label: String, value: String, palette: crate::theme::Palette) -> View {
     view()
         .flex_row()
         .items_baseline()
         .justify_between()
-        .gap(px(8.0))
+        .gap(px(space::SM))
         .pb(px(7.0))
         .border_b_1()
         .border_color(palette.line)
         .child(
             text(label)
-                .font_family(mono_family())
-                .text_size(px(7.5))
-                .letter_spacing(px(0.5))
+                .text_size(px(type_size::CAPTION))
                 .text_color(palette.faint),
         )
         .child(
             text(value)
                 .number_of_lines(1)
                 .font_family(mono_family())
-                .text_size(px(8.0))
+                .text_size(px(type_size::CAPTION))
                 .text_color(palette.muted),
         )
 }
@@ -1450,16 +1253,17 @@ fn catalog_index(state: AppState, layout: Layout, books: &[Book], selected: usiz
                         .gap(px(7.0))
                         .child(view().w(px(5.0)).h(px(5.0)).bg(palette.accent).flex_none())
                         .child(
-                            text(t!("library.index").to_uppercase())
-                                .font_family(mono_family())
-                                .text_size(px(8.0))
-                                .letter_spacing(px(1.2))
+                            text(t!("library.index"))
+                                .role(AccessibilityRole::Header)
+                                .accessibility_level(2)
+                                .text_size(px(type_size::LABEL))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(palette.muted),
                         )
                         .child(
                             text(format!("{:02}", books.len()))
                                 .font_family(mono_family())
-                                .text_size(px(8.0))
+                                .text_size(px(type_size::CAPTION))
                                 .text_color(palette.faint),
                         ),
                 )
@@ -1471,7 +1275,7 @@ fn catalog_index(state: AppState, layout: Layout, books: &[Book], selected: usiz
                         filter_name(ShelfFilter::All),
                         sort_subtitle(state.sort.get())
                     ))
-                    .text_size(px(9.0))
+                    .text_size(px(type_size::CAPTION))
                     .text_color(palette.faint)
                     .into_element()
                 }),
@@ -1488,24 +1292,21 @@ fn catalog_card(
     selected: usize,
     card_width: f32,
     cover_width: f32,
-) -> View {
+) -> impl IntoElement {
     let palette = palette();
     let picked = index == selected;
     let pick = state.clone();
     let title = book.title.clone();
     let author = author_line(&book).unwrap_or_else(|| format_label(&book).to_string());
     let code = index_code(index);
-    view()
+    let label = format!("{title}，{}", t!("library.select"));
+    let card = view()
         .w(px(card_width))
         .flex_none()
         .flex_col()
         .pt(px(11.0))
         .border_t_1()
         .border_color(if picked { palette.ink } else { clear() })
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .label(format!("{title}，{}", t!("library.select")))
-        .on_press(move || pick.select(index))
         .child(
             view()
                 .flex_row()
@@ -1515,7 +1316,7 @@ fn catalog_card(
                 .child(
                     text(code)
                         .font_family(mono_family())
-                        .text_size(px(7.0))
+                        .text_size(px(type_size::MICRO))
                         .letter_spacing(px(0.7))
                         .text_color(palette.faint),
                 )
@@ -1543,7 +1344,11 @@ fn catalog_card(
             text(title)
                 .number_of_lines(1)
                 .mt(px(9.0))
-                .text_size(px(if layout.compact { 10.0 } else { 11.5 }))
+                .text_size(px(if layout.compact {
+                    type_size::CAPTION
+                } else {
+                    type_size::LABEL
+                }))
                 .font_weight(if picked {
                     FontWeight::SEMIBOLD
                 } else {
@@ -1556,9 +1361,10 @@ fn catalog_card(
                 .number_of_lines(1)
                 .mt(px(3.0))
                 .font_family(mono_family())
-                .text_size(px(7.5))
+                .text_size(px(type_size::CAPTION))
                 .text_color(palette.faint),
-        )
+        );
+    button::content(label, picked, move || pick.select(index), card)
 }
 
 fn book_code(index: usize) -> String {
@@ -1660,9 +1466,10 @@ fn archive_stage(
                                 t!("library.archive_shelf"),
                                 count.min(5)
                             ))
-                            .font_family(mono_family())
-                            .text_size(px(8.0))
-                            .letter_spacing(px(1.2))
+                            .role(AccessibilityRole::Header)
+                            .accessibility_level(2)
+                            .text_size(px(type_size::LABEL))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(palette.faint),
                         ),
                 )
@@ -1673,9 +1480,7 @@ fn archive_stage(
                         selected + 1,
                         count
                     ))
-                    .font_family(mono_family())
-                    .text_size(px(8.0))
-                    .letter_spacing(px(0.8))
+                    .text_size(px(type_size::CAPTION))
                     .text_color(palette.faint),
                 ),
         )
@@ -1697,16 +1502,14 @@ fn archive_stage(
                         .child(
                             text(format!("NO.{:03}—{:03}", 1, count))
                                 .font_family(mono_family())
-                                .text_size(px(7.5))
+                                .text_size(px(type_size::CAPTION))
                                 .letter_spacing(px(0.8))
                                 .text_color(palette.faint),
                         )
                         .child(
                             text(t!("library.local_web", local = local, web = web))
-                                .font_family(mono_family())
-                                .text_size(px(7.0))
-                                .letter_spacing(px(0.5))
-                                .text_color(palette.quiet),
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(palette.faint),
                         ),
                 )
                 .child(
@@ -1717,16 +1520,14 @@ fn archive_stage(
                         .child(
                             text("←  →")
                                 .font_family(mono_family())
-                                .text_size(px(7.5))
+                                .text_size(px(type_size::CAPTION))
                                 .letter_spacing(px(1.0))
                                 .text_color(palette.faint),
                         )
                         .child(
                             text(format!("{} {:02}", t!("library.selected"), selected + 1))
-                                .font_family(mono_family())
-                                .text_size(px(7.0))
-                                .letter_spacing(px(0.5))
-                                .text_color(palette.quiet),
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(palette.faint),
                         ),
                 ),
         )
@@ -1772,7 +1573,7 @@ fn archive_detail(
                 text(summary)
                     .number_of_lines(3)
                     .mt(px(17.0))
-                    .text_size(px(12.0))
+                    .text_size(px(type_size::BODY))
                     .line_height(px(20.0))
                     .text_color(palette.muted),
             );
@@ -1782,7 +1583,7 @@ fn archive_detail(
                     .number_of_lines(3)
                     .mt(px(17.0))
                     .font_family(display_family())
-                    .text_size(px(17.0))
+                    .text_size(px(type_size::TITLE))
                     .line_height(px(28.0))
                     .text_color(palette.ink),
             );
@@ -1807,7 +1608,7 @@ fn archive_detail(
     let copy_width = (layout.content - title_width - place_width - gap * 2.0).max(240.0);
     let row = view()
         .w_full()
-        .pt(px(24.0))
+        .pt(px(space::XL))
         .flex_row()
         .items_start()
         .gap(px(gap))
@@ -1827,7 +1628,7 @@ fn archive_detail(
                 .child(
                     text(summary)
                         .number_of_lines(3)
-                        .text_size(px(13.0))
+                        .text_size(px(type_size::CONTROL))
                         .line_height(px(23.0))
                         .text_color(palette.muted),
                 )
@@ -1864,7 +1665,7 @@ fn archive_detail(
     detail
 }
 
-fn upnext_strip(entries: &[(String, usize)], palette: &crate::theme::Palette) -> View {
+fn upnext_strip(entries: &[(String, usize)], palette: crate::theme::Palette) -> View {
     let mut row = view().flex_row().items_center().gap(px(20.0));
     for (title, number) in entries.iter().take(3) {
         row = row.child(
@@ -1876,13 +1677,13 @@ fn upnext_strip(entries: &[(String, usize)], palette: &crate::theme::Palette) ->
                 .child(
                     text(format!("{number:02}"))
                         .font_family(mono_family())
-                        .text_size(px(7.5))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.faint),
                 )
                 .child(
                     text(title.clone())
                         .number_of_lines(1)
-                        .text_size(px(9.0))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.muted),
                 ),
         );
@@ -1898,9 +1699,10 @@ fn upnext_strip(entries: &[(String, usize)], palette: &crate::theme::Palette) ->
         .gap(px(20.0))
         .child(
             text(t!("library.up_next"))
-                .font_family(mono_family())
-                .text_size(px(7.0))
-                .letter_spacing(px(0.8))
+                .role(AccessibilityRole::Header)
+                .accessibility_level(2)
+                .text_size(px(type_size::CAPTION))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(palette.faint),
         )
         .child(row)
@@ -1930,9 +1732,7 @@ fn archive_detail_title(
                         total,
                         t!("library.selected")
                     ))
-                    .font_family(mono_family())
-                    .text_size(px(8.0))
-                    .letter_spacing(px(1.1))
+                    .text_size(px(type_size::CAPTION))
                     .text_color(palette.faint),
                 ),
         )
@@ -1951,17 +1751,16 @@ fn archive_detail_title(
         column = column.child(
             text(author)
                 .number_of_lines(1)
-                .mt(px(4.0))
-                .text_size(px(12.0))
+                .mt(px(space::XS))
+                .text_size(px(type_size::BODY))
                 .text_color(palette.muted),
         );
     }
     column.child(
         text(meta)
             .number_of_lines(1)
-            .mt(px(8.0))
-            .font_family(mono_family())
-            .text_size(px(8.5))
+            .mt(px(space::SM))
+            .text_size(px(type_size::CAPTION))
             .text_color(palette.faint),
     )
 }
@@ -1992,17 +1791,16 @@ fn archive_place(
                 .flex_row()
                 .items_baseline()
                 .justify_between()
-                .gap(px(8.0))
+                .gap(px(space::SM))
                 .child(
                     text(move || t!("library.progress"))
-                        .text_size(px(9.0))
-                        .letter_spacing(px(1.0))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.faint),
                 )
                 .child(
                     text(format!("{percent}%"))
                         .font_family(mono_family())
-                        .text_size(px(9.5))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.muted),
                 ),
         )
@@ -2021,15 +1819,15 @@ fn archive_place(
         )
         .child(
             view()
-                .mt(px(8.0))
+                .mt(px(space::SM))
                 .flex_row()
                 .items_baseline()
                 .justify_between()
-                .gap(px(8.0))
+                .gap(px(space::SM))
                 .child(
                     text(chapter)
                         .number_of_lines(1)
-                        .text_size(px(9.5))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(if started {
                             palette.muted
                         } else {
@@ -2039,61 +1837,30 @@ fn archive_place(
                 .child(
                     text(when)
                         .number_of_lines(1)
-                        .font_family(mono_family())
-                        .text_size(px(7.5))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.faint),
                 ),
         )
         .child(
             view()
-                .mt(px(16.0))
+                .mt(px(space::LG))
                 .flex_row()
                 .items_center()
                 .gap(px(17.0))
-                .child(
-                    view()
-                        .h(px(34.0))
-                        .px(px(15.0))
-                        .flex_row()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(6.0))
-                        .bg(palette.ink)
-                        .hover(|style| style.opacity(0.9))
-                        .cursor_pointer()
-                        .role(AccessibilityRole::Button)
-                        .label(if started {
-                            t!("library.continue_reading").to_string()
-                        } else {
-                            t!("library.start_reading").to_string()
-                        })
-                        .on_press(move || open.open(id.clone()))
-                        .child(
-                            text(if started {
-                                t!("library.continue_reading")
-                            } else {
-                                t!("library.start_reading")
-                            })
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(palette.paper),
-                        )
-                        .child(icon(Glyph::ArrowRight, 12.0, palette.paper)),
-                )
-                .child(
-                    view()
-                        .cursor_pointer()
-                        .role(AccessibilityRole::Button)
-                        .focusable(true)
-                        .focus(|style| style.shadow(focus_shadows()))
-                        .element_ref(&details.detail_trigger)
-                        .on_press(move || details.open_detail())
-                        .child(
-                            text(move || t!("library.details"))
-                                .text_size(px(10.0))
-                                .text_color(palette.muted),
-                        ),
-                ),
+                .child(button::primary(
+                    if started {
+                        t!("library.continue_reading").to_string()
+                    } else {
+                        t!("library.start_reading").to_string()
+                    },
+                    Some(Glyph::ArrowRight),
+                    move || open.open(id.clone()),
+                ))
+                .child(button::ghost_ref(
+                    t!("library.details").to_string(),
+                    details.detail_trigger,
+                    move || details.open_detail(),
+                )),
         );
     if !upnext.is_empty() {
         column = column.child(
@@ -2109,9 +1876,7 @@ fn archive_place(
                             t!("library.up_next"),
                             t!("library.chapters_left", count = left)
                         ))
-                        .font_family(mono_family())
-                        .text_size(px(7.0))
-                        .letter_spacing(px(0.8))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.faint),
                     ),
                 )
@@ -2127,7 +1892,7 @@ fn archive_place(
     column
 }
 
-fn upnext_list(entries: &[(String, usize)], palette: &crate::theme::Palette) -> View {
+fn upnext_list(entries: &[(String, usize)], palette: crate::theme::Palette) -> View {
     let mut list = view().flex_col().gap(px(5.0));
     for (title, number) in entries.iter().take(3) {
         list = list.child(
@@ -2138,13 +1903,13 @@ fn upnext_list(entries: &[(String, usize)], palette: &crate::theme::Palette) -> 
                 .child(
                     text(format!("{number:02}"))
                         .font_family(mono_family())
-                        .text_size(px(7.5))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.faint),
                 )
                 .child(
                     text(title.clone())
                         .number_of_lines(1)
-                        .text_size(px(9.0))
+                        .text_size(px(type_size::CAPTION))
                         .text_color(palette.muted),
                 ),
         );
@@ -2202,26 +1967,27 @@ fn empty_state(state: AppState, layout: Layout, whole_library: bool) -> View {
     let clear = state.clone();
     let import = state.clone();
     let wenku8 = state.clone();
-    let mut actions = view().flex_row().items_center().gap(px(8.0));
+    let mut actions = view().flex_row().items_center().gap(px(space::SM));
     if whole_library {
         actions = actions
-            .child(secondary_button(
+            .child(button::secondary(
                 t!("library.empty_wenku8").to_string(),
+                None,
                 move || wenku8.add_wenku8(),
             ))
-            .child(primary(
+            .child(button::primary(
                 t!("library.empty_import").to_string(),
                 Some(Glyph::Plus),
                 move || import.import(),
-                32.0,
             ));
     } else {
-        actions = actions.child(secondary_button(
+        actions = actions.child(button::secondary(
             if query.trim().is_empty() {
                 t!("nav.all").to_string()
             } else {
                 t!("library.clear_search").to_string()
             },
+            None,
             move || {
                 clear.search.set(String::new());
                 clear.filter.set(ShelfFilter::All);
@@ -2251,10 +2017,10 @@ fn empty_state(state: AppState, layout: Layout, whole_library: bool) -> View {
                 )
                 .child(
                     text(body)
-                        .text_size(px(11.5))
+                        .text_size(px(type_size::LABEL))
                         .line_height(px(19.0))
                         .text_color(palette.faint)
-                        .mt(px(8.0)),
+                        .mt(px(space::SM)),
                 )
                 .child(actions.mt(px(18.0))),
         )
@@ -2263,140 +2029,32 @@ fn empty_state(state: AppState, layout: Layout, whole_library: bool) -> View {
 // ---------------------------------------------------------------------------
 // detail sheet
 
-fn detail_sheet(state: AppState) -> Vec<View> {
+fn detail_sheet(state: AppState) -> AnyElement {
     if !state.detail_open.get() {
-        return Vec::new();
+        return view().into_element();
     }
     let Some((book, progress)) = state.selected_book() else {
-        return Vec::new();
-    };
-    let palette = palette();
-    let phase = state.detail_phase.get();
-    let closing = phase == DetailPhase::Closing;
-    let opening = phase == DetailPhase::Opening;
-    let reduce = reduce_motion();
-    let duration = if reduce {
-        120.0
-    } else if closing {
-        160.0
-    } else {
-        240.0
+        return view().into_element();
     };
     let close = state.clone();
-    let scrim = view()
-        .absolute()
-        .inset_0()
-        .z_index(80)
-        .bg(rgba(0x121215b8))
-        .opacity(if closing {
-            0.0
-        } else if opening {
-            0.2
-        } else {
-            1.0
-        })
-        .transition_opacity()
-        .duration(if reduce { 120.0 } else { 160.0 })
-        .backdrop_blur(px(if reduce { 0.0 } else { 3.0 }))
-        .on_press(move || close.close_detail());
-
-    let sheet_state = state.clone();
-    let sheet = view()
-        .w(px(660.0))
-        .h(px(448.0))
-        .flex_none()
+    let content = view()
+        .h_full()
         .flex_col()
-        .rounded(px(16.0))
-        .overflow_hidden()
-        .bg(palette.card)
-        .border_1()
-        .border_color(palette.line)
-        .shadow([
-            BoxShadow {
-                offset_y: px(24.0),
-                blur: px(70.0),
-                color: rgba(0x00000047).into(),
-                ..BoxShadow::default()
-            },
-            BoxShadow {
-                offset_y: px(0.0),
-                blur: px(0.0),
-                spread: px(1.0),
-                color: rgba(0x0000001a).into(),
-                ..BoxShadow::default()
-            },
-        ])
-        .opacity(if opening {
-            if reduce { 0.8 } else { 0.6 }
-        } else if closing {
-            0.0
-        } else {
-            1.0
-        })
-        .scale(if reduce {
-            1.0
-        } else if opening {
-            0.97
-        } else if closing {
-            0.98
-        } else {
-            1.0
-        })
-        .translate_y(px(if reduce {
-            0.0
-        } else if opening {
-            10.0
-        } else if closing {
-            6.0
-        } else {
-            0.0
-        }))
-        .transition_all()
-        .duration(duration)
-        .ease_bezier(0.2, 0.8, 0.2, 1.0)
-        .capture_keys(KeyCapture::keys(tab_keys()))
-        .on_key_down(move |event: &KeyEvent| match event.key.as_str() {
-            "Tab" => sheet_state.focus_detail(
-                sheet_state.detail_focus.get_untracked(),
-                event.modifiers.shift,
-            ),
-            "Escape" => sheet_state.close_detail(),
-            _ => {}
-        })
         .child(sheet_head(state.clone(), book.clone()))
         .child(sheet_body(
             state.clone(),
             book.clone(),
             detail_position(&state),
         ))
-        .child(sheet_foot(state.clone(), book, progress.as_ref()));
-
-    let layer = view()
-        .absolute()
-        .inset_0()
-        .z_index(90)
-        .items_center()
-        .justify_center()
-        .child(sheet);
-    vec![scrim, layer]
-}
-
-fn tab_keys() -> Vec<Keystroke> {
-    let plain = Modifiers::default();
-    let shifted = Modifiers {
-        shift: true,
-        ..Modifiers::default()
-    };
-    vec![
-        Keystroke {
-            modifiers: plain,
-            key: Key::Tab,
-        },
-        Keystroke {
-            modifiers: shifted,
-            key: Key::Tab,
-        },
-    ]
+        .child(sheet_foot(state, book, progress.as_ref()));
+    dialog::modal(
+        t!("library.sheet_title").to_string(),
+        660.0,
+        448.0,
+        move || close.close_detail(),
+        content,
+    )
+    .into_element()
 }
 
 fn detail_position(state: &AppState) -> (usize, usize, String) {
@@ -2418,7 +2076,6 @@ fn detail_position(state: &AppState) -> (usize, usize, String) {
 fn sheet_head(state: AppState, _book: Book) -> View {
     let palette = palette();
     let close = state.clone();
-    let focused = state.detail_focus.get() == 0 && state.detail_phase.get() == DetailPhase::Open;
     view()
         .w_full()
         .h(px(48.0))
@@ -2437,37 +2094,27 @@ fn sheet_head(state: AppState, _book: Book) -> View {
                 .child(
                     text("SUKIMA / LIBRARY")
                         .font_family(mono_family())
-                        .text_size(px(7.0))
+                        .text_size(px(type_size::MICRO))
                         .letter_spacing(px(1.5))
                         .text_color(palette.quiet),
                 )
                 .child(
                     text(move || t!("library.sheet_title"))
-                        .text_size(px(12.0))
+                        .role(AccessibilityRole::Header)
+                        .accessibility_level(1)
+                        .text_size(px(type_size::BODY))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.ink),
                 ),
         )
-        .child(
-            view()
-                .w(px(26.0))
-                .h(px(26.0))
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(palette.well)
-                .cursor_pointer()
-                .role(AccessibilityRole::Button)
-                .label(t!("library.close").to_string())
-                .element_ref(&state.detail_close)
-                .focusable(true)
-                .shadow(if focused { focus_shadows() } else { Vec::new() })
-                .on_press(move || {
-                    close.detail_focus.set(0);
-                    close.close_detail();
-                })
-                .child(icon(Glyph::Xmark, 13.0, palette.muted)),
-        )
+        .child(button::icon_button_ref(
+            Glyph::Xmark,
+            t!("library.close").to_string(),
+            state.detail_close,
+            move || {
+                close.close_detail();
+            },
+        ))
 }
 
 fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize, String)) -> View {
@@ -2484,7 +2131,7 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
         .child(
             text(format!("{code:02} / {total:02}  ·  {source}"))
                 .font_family(mono_family())
-                .text_size(px(7.5))
+                .text_size(px(type_size::CAPTION))
                 .letter_spacing(px(1.0))
                 .text_color(palette.faint),
         )
@@ -2504,7 +2151,7 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
             text(author)
                 .number_of_lines(1)
                 .mt(px(7.0))
-                .text_size(px(10.5))
+                .text_size(px(type_size::LABEL))
                 .text_color(palette.muted),
         );
     }
@@ -2513,14 +2160,14 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
             text(meta)
                 .number_of_lines(1)
                 .mt(px(6.0))
-                .text_size(px(9.5))
+                .text_size(px(type_size::CAPTION))
                 .text_color(palette.faint),
         )
         .child(
             text(summary)
                 .number_of_lines(3)
-                .mt(px(12.0))
-                .text_size(px(10.5))
+                .mt(px(space::MD))
+                .text_size(px(type_size::LABEL))
                 .line_height(px(17.0))
                 .text_color(palette.muted),
         );
@@ -2535,17 +2182,15 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
                     text(format!("“{}”", excerpt.text))
                         .number_of_lines(1)
                         .font_family(display_family())
-                        .text_size(px(11.5))
+                        .text_size(px(type_size::LABEL))
                         .line_height(px(16.0))
                         .text_color(palette.muted),
                 )
                 .child(
                     text(excerpt.cite)
                         .mt(px(2.0))
-                        .font_family(mono_family())
-                        .text_size(px(7.0))
-                        .letter_spacing(px(1.0))
-                        .text_color(palette.quiet),
+                        .text_size(px(type_size::CAPTION))
+                        .text_color(palette.faint),
                 ),
         );
     }
@@ -2557,17 +2202,17 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap(px(12.0))
+                    .gap(px(space::MD))
                     .child(
                         text(title)
                             .number_of_lines(1)
-                            .text_size(px(8.5))
+                            .text_size(px(type_size::CAPTION))
                             .text_color(palette.muted),
                     )
                     .child(
                         text(format!("{number}"))
                             .font_family(mono_family())
-                            .text_size(px(6.5))
+                            .text_size(px(type_size::MICRO))
                             .text_color(palette.quiet),
                     ),
             );
@@ -2580,10 +2225,11 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
                 .border_color(palette.line)
                 .child(
                     text(move || t!("library.contents"))
-                        .font_family(mono_family())
-                        .text_size(px(6.5))
-                        .letter_spacing(px(1.2))
-                        .text_color(palette.quiet)
+                        .role(AccessibilityRole::Header)
+                        .accessibility_level(3)
+                        .text_size(px(type_size::LABEL))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.faint)
                         .mb(px(3.0)),
                 )
                 .child(rows),
@@ -2603,23 +2249,9 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
                 .w(px(112.0))
                 .h(px(160.0))
                 .flex_none()
-                .rounded(px(2.0))
+                .rounded(px(radius::SM))
                 .overflow_hidden()
-                .shadow([
-                    BoxShadow {
-                        offset_y: px(8.0),
-                        blur: px(22.0),
-                        color: rgba(0x0000002e).into(),
-                        ..BoxShadow::default()
-                    },
-                    BoxShadow {
-                        offset_y: px(0.0),
-                        blur: px(0.0),
-                        spread: px(1.0),
-                        color: rgba(0x0000001a).into(),
-                        ..BoxShadow::default()
-                    },
-                ])
+                .shadow(cover_shadow())
                 .child(book_face(book.clone(), cover_tint(&book.title), 112.0)),
         )
         .child(copy)
@@ -2633,18 +2265,15 @@ fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -
     let fraction = progress_fraction(&book, progress);
     let percent = (fraction * 100.0).round() as i32;
     let chapter = chapter_line(&book, progress);
-    let open = state.detail_phase.get() == DetailPhase::Open;
-    let shelf_focus = state.detail_focus.get() == 1 && open;
-    let continue_focus = state.detail_focus.get() == 2 && open;
     view()
         .w_full()
         .h(px(66.0))
         .flex_none()
         .flex_row()
         .items_center()
-        .gap(px(12.0))
+        .gap(px(space::MD))
         .px(px(22.0))
-        .pt(px(8.0))
+        .pt(px(space::SM))
         .pb(px(10.0))
         .border_t_1()
         .border_color(palette.line)
@@ -2654,9 +2283,8 @@ fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -
                 .min_w(px(0.0))
                 .child(
                     text(move || t!("library.progress"))
-                        .text_size(px(7.0))
+                        .text_size(px(type_size::CAPTION))
                         .font_weight(FontWeight::MEDIUM)
-                        .letter_spacing(px(1.1))
                         .text_color(palette.faint),
                 )
                 .child(
@@ -2664,13 +2292,13 @@ fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -
                         .mt(px(6.0))
                         .w_full()
                         .h(px(2.0))
-                        .rounded(px(2.0))
+                        .rounded(px(radius::SM))
                         .bg(palette.line_strong)
                         .child(
                             view()
                                 .w(percentage(fraction))
                                 .h_full()
-                                .rounded(px(2.0))
+                                .rounded(px(radius::SM))
                                 .bg(palette.accent),
                         ),
                 )
@@ -2680,97 +2308,49 @@ fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .gap(px(8.0))
+                        .gap(px(space::SM))
                         .child(
                             text(chapter)
                                 .number_of_lines(1)
-                                .text_size(px(7.5))
+                                .text_size(px(type_size::CAPTION))
                                 .text_color(palette.faint),
                         )
                         .child(
                             text(format!("{percent}%"))
                                 .font_family(mono_family())
-                                .text_size(px(7.5))
+                                .text_size(px(type_size::CAPTION))
                                 .text_color(palette.muted),
                         ),
                 ),
         )
-        .child(
-            view()
-                .h(px(30.0))
-                .px(px(9.0))
-                .items_center()
-                .justify_center()
-                .rounded(px(7.0))
-                .border_1()
-                .border_color(palette.line)
-                .cursor_pointer()
-                .role(AccessibilityRole::Button)
-                .focusable(true)
-                .element_ref(&state.detail_shelf)
-                .shadow(if shelf_focus {
-                    focus_shadows()
-                } else {
-                    Vec::new()
-                })
-                .on_press(move || {
-                    shelf.detail_focus.set(1);
-                    shelf.select_book(&id);
-                    shelf.set_view_mode(ViewMode::Shelf);
-                })
-                .child(
-                    text(move || t!("library.show_on_shelf"))
-                        .text_size(px(9.0))
-                        .text_color(palette.muted),
-                ),
-        )
-        .child(
-            view()
-                .h(px(30.0))
-                .px(px(12.0))
-                .items_center()
-                .justify_center()
-                .rounded(px(7.0))
-                .bg(palette.ink)
-                .cursor_pointer()
-                .role(AccessibilityRole::Button)
-                .focusable(true)
-                .element_ref(&state.detail_continue)
-                .shadow(if continue_focus {
-                    focus_shadows()
-                } else {
-                    Vec::new()
-                })
-                .on_press(move || {
-                    continue_reading.detail_focus.set(2);
-                    continue_reading.dismiss_detail();
-                    continue_reading.open(book.id.clone());
-                })
-                .child(
-                    text(move || t!("library.continue_reading"))
-                        .text_size(px(9.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.paper),
-                ),
-        )
+        .child(button::secondary_ref(
+            t!("library.show_on_shelf").to_string(),
+            state.detail_shelf,
+            move || {
+                shelf.select_book(&id);
+                shelf.set_view_mode(ViewMode::Shelf);
+            },
+        ))
+        .child(button::primary_ref(
+            t!("library.continue_reading").to_string(),
+            None,
+            state.detail_continue,
+            move || {
+                continue_reading.dismiss_detail();
+                continue_reading.open(book.id.clone());
+            },
+        ))
 }
 
 // ---------------------------------------------------------------------------
 // dialogs and notices
 
 /// The form that asks for a Wenku8 book, over the shelf.
-fn wenku8_dialog(state: AppState) -> Vec<View> {
+fn wenku8_dialog(state: AppState) -> AnyElement {
     if !state.wenku8_open.get() {
-        return Vec::new();
+        return view().into_element();
     }
     let palette = palette();
-    let close = state.clone();
-    let backdrop = view()
-        .absolute()
-        .inset_0()
-        .z_index(70)
-        .bg(rgba(0x1212153d))
-        .on_press(move || close.close_wenku8());
 
     let value = state.clone();
     let change = state.clone();
@@ -2783,12 +2363,12 @@ fn wenku8_dialog(state: AppState) -> Vec<View> {
         .value(move || value.wenku8_input.get())
         .placeholder("https://www.wenku8.net/book/1.htm")
         .auto_focus(true)
-        .text_size(px(12.0))
+        .text_size(px(type_size::BODY))
         .text_color(palette.ink)
         .w_full()
         .px(px(11.0))
-        .py(px(8.0))
-        .rounded(px(8.0))
+        .py(px(space::SM))
+        .rounded(px(radius::CONTROL))
         .bg(palette.well)
         .border_1()
         .border_color(palette.line)
@@ -2802,21 +2382,11 @@ fn wenku8_dialog(state: AppState) -> Vec<View> {
             _ => {}
         });
 
+    let close = state.clone();
     let card = view()
-        .w(px(430.0))
-        .p(px(24.0))
-        .rounded(px(14.0))
-        .bg(palette.paper)
-        .border_1()
-        .border_color(palette.line)
-        .shadow([BoxShadow {
-            offset_y: px(24.0),
-            blur: px(70.0),
-            color: rgba(0x00000055).into(),
-            ..BoxShadow::default()
-        }])
+        .p(px(space::XL))
         .flex_col()
-        .gap(px(9.0))
+        .gap(px(space::SM))
         .child(
             text(move || t!("wenku.title"))
                 .font_family(display_family())
@@ -2826,13 +2396,13 @@ fn wenku8_dialog(state: AppState) -> Vec<View> {
         )
         .child(
             text(move || t!("wenku.body"))
-                .text_size(px(12.0))
+                .text_size(px(type_size::BODY))
                 .text_color(palette.muted),
         )
         .child(field)
         .child(if let Some(error) = error {
             text(error)
-                .text_size(px(11.0))
+                .text_size(px(type_size::LABEL))
                 .text_color(palette.accent)
                 .into_element()
         } else {
@@ -2842,29 +2412,28 @@ fn wenku8_dialog(state: AppState) -> Vec<View> {
             view()
                 .flex_row()
                 .justify_end()
-                .gap(px(8.0))
+                .gap(px(space::SM))
                 .pt(px(6.0))
-                .child(secondary_button(
+                .child(button::secondary(
                     t!("wenku.cancel").to_string(),
+                    None,
                     move || cancel.close_wenku8(),
                 ))
-                .child(primary(
+                .child(button::primary(
                     t!("wenku.add").to_string(),
                     None,
                     move || add.submit_wenku8(),
-                    32.0,
                 )),
         );
 
-    let layer = view()
-        .absolute()
-        .inset_0()
-        .z_index(71)
-        .items_center()
-        .justify_center()
-        .pointer_events(PointerEvents::BoxNone)
-        .child(card);
-    vec![backdrop, layer]
+    dialog::modal(
+        t!("wenku.title").to_string(),
+        430.0,
+        300.0,
+        move || close.close_wenku8(),
+        card,
+    )
+    .into_element()
 }
 
 /// A message for the reader, in a small card at the foot of the page.
@@ -2880,7 +2449,6 @@ fn notice_toast(state: AppState) -> View {
         .right(px(22.0))
         .z_index(100)
         .max_w(px(420.0))
-        .cursor_pointer()
         .on_press(move || dismiss.notice.set(None))
         .child(
             view()
@@ -2889,140 +2457,25 @@ fn notice_toast(state: AppState) -> View {
                 .gap(px(9.0))
                 .px(px(13.0))
                 .py(px(10.0))
-                .rounded(px(10.0))
+                .rounded(px(radius::CARD))
                 .bg(palette.paper)
                 .border_1()
                 .border_color(palette.line)
-                .shadow([BoxShadow {
-                    offset_y: px(12.0),
-                    blur: px(36.0),
-                    color: rgba(0x00000038).into(),
-                    ..BoxShadow::default()
-                }])
+                .shadow(toast_shadow())
                 .child(
                     view()
                         .w(px(6.0))
                         .h(px(6.0))
-                        .rounded(px(3.0))
+                        .rounded(px(radius::SM))
                         .bg(palette.accent),
                 )
                 .child(
                     text(notice)
                         .number_of_lines(3)
-                        .text_size(px(11.0))
+                        .text_size(px(type_size::LABEL))
                         .text_color(palette.ink),
                 ),
         )
-}
-
-// ---------------------------------------------------------------------------
-// small shared controls
-
-fn icon_action(glyph: Glyph, label: String, on_press: impl Fn() + 'static) -> View {
-    let palette = palette();
-    view()
-        .w(px(28.0))
-        .h(px(28.0))
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .label(label)
-        .on_press(on_press)
-        .hover(|style| style.bg(palette.well))
-        .child(icon(glyph, 14.0, palette.muted))
-}
-
-fn primary_icon(on_press: impl Fn() + 'static) -> View {
-    let palette = palette();
-    view()
-        .w(px(28.0))
-        .h(px(28.0))
-        .items_center()
-        .justify_center()
-        .bg(palette.ink)
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .label(t!("library.import").to_string())
-        .on_press(on_press)
-        .child(icon(Glyph::Plus, 13.0, palette.paper))
-}
-
-fn tool_button(glyph: Glyph, label: String, on_press: impl Fn() + 'static, height: f32) -> View {
-    let palette = palette();
-    view()
-        .h(px(height))
-        .px(px(10.0))
-        .flex_row()
-        .items_center()
-        .gap(px(6.0))
-        .border_1()
-        .border_color(palette.line_strong)
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .label(label.clone())
-        .on_press(on_press)
-        .hover(|style| style.bg(palette.well))
-        .child(icon(glyph, 13.0, palette.faint))
-        .child(text(label).text_size(px(10.0)).text_color(palette.muted))
-}
-
-fn primary(
-    label: String,
-    glyph: Option<Glyph>,
-    on_press: impl Fn() + 'static,
-    height: f32,
-) -> View {
-    let palette = palette();
-    let mut row = view().flex_row().items_center().gap(px(6.0));
-    if let Some(glyph) = glyph {
-        row = row.child(icon(glyph, 13.0, palette.paper));
-    }
-    row.child(
-        text(label)
-            .text_size(px(12.0))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(palette.paper),
-    )
-    .h(px(height))
-    .px(px(13.0))
-    .bg(palette.ink)
-    .cursor_pointer()
-    .role(AccessibilityRole::Button)
-    .transition_opacity()
-    .duration(120.0)
-    .hover(|style| style.opacity(0.92))
-    .on_press(on_press)
-}
-
-fn secondary_button(label: String, on_press: impl Fn() + 'static) -> View {
-    let palette = palette();
-    view()
-        .h(px(32.0))
-        .px(px(12.0))
-        .items_center()
-        .justify_center()
-        .border_1()
-        .border_color(palette.line_strong)
-        .cursor_pointer()
-        .role(AccessibilityRole::Button)
-        .on_press(on_press)
-        .child(text(label).text_size(px(11.5)).text_color(palette.muted))
-}
-
-fn focus_shadows() -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        offset_x: px(0.0),
-        offset_y: px(0.0),
-        blur: px(0.0),
-        spread: px(2.0),
-        color: if dark() {
-            rgba(0xa2b5a7ff).into()
-        } else {
-            rgba(0x61766aff).into()
-        },
-        inset: false,
-    }]
 }
 
 // ---------------------------------------------------------------------------

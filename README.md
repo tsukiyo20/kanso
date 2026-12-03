@@ -8,13 +8,14 @@ two panels, between the pages of a day. Light comes through it.
 
 ## Status
 
-Early. The shelf — one book pulled out of the row, search, sort, and a detail sheet —
-the importers, a paginated reader with a chapter list, a comic reader, and the first
-pass of the Wenku8 source are in place.
+Early. The library — a cover catalogue and a flat shelf, search, sort, and a detail
+sheet — the importers, a paginated reader with a chapter list, a comic reader, and the
+first pass of the Wenku8 source are in place. The component and token rules are in
+[the design system](docs/design-system.md).
 
 What works today:
 
-- `nsh run` opens the shelf.
+- `nsh run` opens the library, with the catalogue in front.
 - **Import** reads TXT (UTF-8, UTF-16, GB18030), EPUB 2/3 and CBZ from the system's
   file dialog, in the background.
 - The library is a SQLite database under the app's data directory, and a book that
@@ -36,6 +37,9 @@ What works today:
   cover grid, the shelf keeps its five-book bank, and the page scrolls rather than
   clipping. **⌘I** opens the selected book's details, with a scrim, a focus trap and a
   keyboard-only close.
+- The system title bar is hidden: the rail and page reach the window edge, the app
+  reserves the native controls' room, and the top strip drags the window. `⌘⇧D` opens
+  the developer UI gallery for reviewing the shared controls.
 - **English, 简体中文 and 繁體中文**, following the system or chosen in Settings; every
   label and error the reader sees is translated. The app remembers the choice.
 - **Light, dark or system appearance**, chosen in the same sheet and applied at once;

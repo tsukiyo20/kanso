@@ -12,6 +12,7 @@ mod screens;
 mod source;
 mod state;
 mod theme;
+mod ui;
 mod widgets;
 
 use nsh_core::element::desktop::window as app_window;
@@ -33,8 +34,10 @@ fn native(registry: &mut Registry) {
 pub fn App() -> impl IntoElement {
     let app = state::AppState::new();
     app.bind_keys();
+    ui::titlebar::configure();
     let screen = app.screen;
     let library = app.clone();
+    let gallery = app.clone();
     let reader = app;
     let content = move || {
         let library_state = library.clone();
@@ -54,6 +57,18 @@ pub fn App() -> impl IntoElement {
                 move || screen.get() == state::Screen::Reader,
                 move || screens::reader::reader(reader_state.clone()),
             ))
+            .child({
+                let gallery = gallery.clone();
+                dynamic(move || {
+                    if gallery.gallery_open.get() {
+                        let close = gallery.clone();
+                        ui::gallery::gallery(move || close.close_gallery())
+                    } else {
+                        view().into_element()
+                    }
+                })
+            })
+            .child(ui::titlebar::drag_area())
     };
     app_window().id("main").content(content)
 }

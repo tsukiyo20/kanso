@@ -14,8 +14,8 @@ use crate::comic::{
     strip_width,
 };
 use crate::state::AppState;
-use crate::theme::{clear, palette};
-use crate::widgets::controls::ghost_button;
+use crate::ui::button;
+use crate::ui::tokens::{media_black, media_ink, palette, radius, type_size};
 
 /// The gutter between the two pages of a spread.
 const GUTTER: f32 = 8.0;
@@ -89,7 +89,7 @@ fn page_view(state: AppState) -> View {
             view()
                 .w(px(size.0 * zoom))
                 .h(px(size.1 * zoom))
-                .rounded(px(2.0))
+                .rounded(px(radius::SM))
                 .overflow_hidden()
                 .shadow_lg()
                 .child(
@@ -148,10 +148,14 @@ fn loading(state: &AppState, page: usize) -> View {
         .gap(px(6.0))
         .child(
             text(t!("comic.page_of", page = page + 1, total = total))
-                .text_size(px(13.0))
+                .text_size(px(type_size::CONTROL))
                 .text_color(palette.muted),
         )
-        .child(text(status.0).text_size(px(11.0)).text_color(status.1))
+        .child(
+            text(status.0)
+                .text_size(px(type_size::LABEL))
+                .text_color(status.1),
+        )
 }
 
 /// How many pages the open comic chapter has.
@@ -232,7 +236,7 @@ fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
         .w(px(width))
         .h(px(height))
         .overflow_hidden()
-        .rounded(px(2.0))
+        .rounded(px(radius::SM))
         .child(dynamic(move || {
             let _decoded = inner.comic_epoch.get();
             let pages = inner.strip_pages();
@@ -250,7 +254,7 @@ fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
                     let palette = palette();
                     cell = cell.bg(palette.card).items_center().justify_center().child(
                         text(format!("{}", index + 1))
-                            .text_size(px(13.0))
+                            .text_size(px(type_size::CONTROL))
                             .text_color(palette.faint),
                     );
                 }
@@ -268,7 +272,7 @@ fn measuring() -> View {
         .justify_center()
         .child(
             text(move || t!("comic.measuring"))
-                .text_size(px(12.0))
+                .text_size(px(type_size::BODY))
                 .text_color(palette().faint),
         )
 }
@@ -302,9 +306,13 @@ fn folio(state: AppState) -> View {
         .px(px(7.0))
         .py(px(3.0))
         .rounded(px(4.0))
-        .bg(rgb(0x000000))
+        .bg(media_black())
         .opacity(0.38)
-        .child(text(label).text_size(px(11.0)).text_color(rgb(0xf7f2e7)))
+        .child(
+            text(label)
+                .text_size(px(type_size::LABEL))
+                .text_color(media_ink()),
+        )
 }
 
 /// The comic's controls, for the reader's foot: modes, direction and zoom.
@@ -334,13 +342,17 @@ pub fn controls(state: AppState) -> View {
         let input = state.clone();
         let shown = state;
         row = row
-            .child(ghost_button("−", move || out.zoom_comic(0.8)))
+            .child(button::ghost("−".to_string(), move || {
+                out.zoom_comic(0.8)
+            }))
             .child(
                 text(move || format!("{:.0}%", shown.comic.get().zoom * 100.0))
-                    .text_size(px(11.0))
+                    .text_size(px(type_size::LABEL))
                     .text_color(palette.faint),
             )
-            .child(ghost_button("+", move || input.zoom_comic(1.25)));
+            .child(button::ghost("+".to_string(), move || {
+                input.zoom_comic(1.25)
+            }));
     }
     row
 }
@@ -356,30 +368,9 @@ fn mode_name(mode: ComicMode) -> SharedString {
 
 /// A small mode or direction button.
 fn chip(
-    label: impl IntoReactive<SharedString> + 'static,
+    label: impl Into<SharedString>,
     active: bool,
     on_press: impl Fn() + 'static,
-) -> View {
-    let palette = palette();
-    view()
-        .px(px(8.0))
-        .py(px(3.0))
-        .rounded(px(999.0))
-        .border_1()
-        .border_color(if active { palette.accent } else { palette.line })
-        .bg(if active { palette.accent } else { clear() })
-        .transition_colors()
-        .hover(move |style| {
-            if active {
-                style.opacity(0.9)
-            } else {
-                style.border_color(palette.accent)
-            }
-        })
-        .on_press(on_press)
-        .child(text(label).text_size(px(11.0)).text_color(if active {
-            palette.on_accent
-        } else {
-            palette.muted
-        }))
+) -> impl IntoElement {
+    button::chip(label, active, on_press)
 }

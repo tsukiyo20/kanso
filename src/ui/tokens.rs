@@ -1,0 +1,222 @@
+//! The scales and surfaces of Sukima's UI.
+//!
+//! Colors are resolved from the theme tokens in `theme.json`; the app-only
+//! roles live there too. The spacing, type, radius and motion scales below
+//! are the only steps screens should use. A literal point value is reserved
+//! for content geometry (a cover, a window minimum) or a physical boundary.
+
+use nsh_core::prelude::*;
+
+pub use crate::theme::{clear, display_family, mono_family, palette};
+
+/// Spacing relationships: optical, parts, controls, groups, sections.
+pub mod space {
+    /// Parts of one control.
+    pub const XS: f32 = 4.0;
+    /// Closely related controls.
+    pub const SM: f32 = 8.0;
+    /// A content group.
+    pub const MD: f32 = 12.0;
+    /// Groups in one section, and panel inset.
+    pub const LG: f32 = 16.0;
+    /// Sections.
+    pub const XL: f32 = 24.0;
+}
+
+/// The interface type scale. `MICRO` is for machine codes only; translated
+/// text starts at `CAPTION`.
+pub mod type_size {
+    /// Archive codes, counters and keyboard hints.
+    pub const MICRO: f32 = 8.5;
+    /// Metadata and captions.
+    pub const CAPTION: f32 = 10.0;
+    /// Labels and navigation.
+    pub const LABEL: f32 = 11.0;
+    /// Body copy and controls.
+    pub const BODY: f32 = 12.0;
+    /// A control with a clear label.
+    pub const CONTROL: f32 = 13.0;
+    /// A section heading.
+    pub const SECTION: f32 = 16.0;
+    /// A subhead.
+    pub const SUBHEAD: f32 = 14.0;
+    /// A page title.
+    pub const TITLE: f32 = 17.0;
+    /// A compact page title.
+    pub const HEADLINE: f32 = 21.0;
+    /// The library's display title.
+    pub const DISPLAY: f32 = 34.0;
+}
+
+/// The radius scale. Segmented controls and menus use `SM`; cards `CARD`;
+/// dialogs `DIALOG`; circles and pills `FULL`.
+pub mod radius {
+    /// Hairline-adjacent controls.
+    pub const SM: f32 = 2.0;
+    /// Buttons, menu rows, inputs.
+    pub const CONTROL: f32 = 6.0;
+    /// Cards and panels.
+    pub const CARD: f32 = 10.0;
+    /// Dialogs and sheets.
+    pub const DIALOG: f32 = 16.0;
+    /// Circles and pills.
+    pub const FULL: f32 = 999.0;
+}
+
+/// The motion scale, in milliseconds.
+pub mod motion {
+    /// Hover and press feedback.
+    pub const FAST: f32 = 120.0;
+    /// Surface entrances.
+    pub const BASE: f32 = 180.0;
+}
+
+/// The reusable control sizes.
+pub mod size {
+    /// A small icon.
+    pub const ICON: f32 = 14.0;
+    /// A toolbar icon.
+    pub const ICON_LARGE: f32 = 16.0;
+    /// A compact control.
+    pub const CONTROL: f32 = 30.0;
+    /// A standard row.
+    pub const ROW: f32 = 32.0;
+}
+
+/// The scrim behind a modal surface.
+pub fn scrim() -> Hsla {
+    rgba(0x121215b8).into()
+}
+
+/// The ring the keyboard focus draws.
+pub fn focus_ring() -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(0.0),
+        blur: px(0.0),
+        spread: px(2.0),
+        color: if dark() {
+            rgba(0xa2b5a7ff).into()
+        } else {
+            rgba(0x61766aff).into()
+        },
+        inset: false,
+    }]
+}
+
+/// The shadow of an anchored popover or menu.
+pub fn popover_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            offset_y: px(10.0),
+            blur: px(30.0),
+            color: rgba(0x00000055).into(),
+            ..BoxShadow::default()
+        },
+        BoxShadow {
+            offset_y: px(1.0),
+            blur: px(3.0),
+            color: rgba(0x00000024).into(),
+            ..BoxShadow::default()
+        },
+    ]
+}
+
+/// The shadow of a dialog or sheet.
+pub fn dialog_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            offset_y: px(24.0),
+            blur: px(70.0),
+            color: rgba(0x00000055).into(),
+            ..BoxShadow::default()
+        },
+        BoxShadow {
+            offset_y: px(2.0),
+            blur: px(8.0),
+            color: rgba(0x00000026).into(),
+            ..BoxShadow::default()
+        },
+    ]
+}
+
+/// The three samples the appearance picker draws (they depict other themes,
+/// not the theme in use).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewTone {
+    /// Follow the system.
+    System,
+    /// The light theme.
+    Light,
+    /// The dark theme.
+    Dark,
+}
+
+/// The colors of an appearance preview.
+#[derive(Debug, Clone, Copy)]
+pub struct PreviewColors {
+    /// The sample page.
+    pub paper: Rgba,
+    /// The sample card.
+    pub card: Rgba,
+    /// The sample ink.
+    pub ink: Rgba,
+}
+
+/// The colors a preview of `tone` draws.
+pub fn preview(tone: PreviewTone) -> PreviewColors {
+    match tone {
+        PreviewTone::System => PreviewColors {
+            paper: rgb(0xf4f3ef),
+            card: rgb(0xf0eee6),
+            ink: rgb(0x181816),
+        },
+        PreviewTone::Light => PreviewColors {
+            paper: rgb(0xf4f3ef),
+            card: rgb(0xfbfaf6),
+            ink: rgb(0x181816),
+        },
+        PreviewTone::Dark => PreviewColors {
+            paper: rgb(0x191919),
+            card: rgb(0x242422),
+            ink: rgb(0xf2f1ec),
+        },
+    }
+}
+
+/// The black behind a page or a strip while its image loads.
+pub fn media_black() -> Hsla {
+    rgb(0x000000).into()
+}
+
+/// The warm ink the comic folio draws on black.
+pub fn media_ink() -> Hsla {
+    rgb(0xf7f2e7).into()
+}
+
+/// The shadow under the small cover in the detail sheet.
+pub fn cover_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            offset_y: px(8.0),
+            blur: px(22.0),
+            color: rgba(0x0000002e).into(),
+            ..BoxShadow::default()
+        },
+        BoxShadow {
+            spread: px(1.0),
+            color: rgba(0x0000001a).into(),
+            ..BoxShadow::default()
+        },
+    ]
+}
+
+/// The shadow of a toast or notice.
+pub fn toast_shadow() -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        offset_y: px(12.0),
+        blur: px(36.0),
+        color: rgba(0x00000038).into(),
+        ..BoxShadow::default()
+    }]
+}

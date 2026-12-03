@@ -5,6 +5,7 @@
 //! Every color is adaptive, so the platform switches it with the appearance
 //! without a render.
 
+use nsh_base::theme as theme_source;
 use nsh_core::prelude::*;
 
 /// The face novels are set in: a serif CJK subset shipped with the app.
@@ -28,23 +29,8 @@ pub fn mono_family() -> &'static str {
     "SF Mono, Menlo, monospace"
 }
 
-/// A color for each appearance.
-const fn tone(light: u32, dark: u32) -> AdaptiveColor {
-    AdaptiveColor {
-        light: rgb(light).to_hsla(),
-        dark: rgb(dark).to_hsla(),
-    }
-}
-
-/// A translucent color for each appearance.
-const fn veil(light: u32, dark: u32) -> AdaptiveColor {
-    AdaptiveColor {
-        light: rgba(light).to_hsla(),
-        dark: rgba(dark).to_hsla(),
-    }
-}
-
-/// Every color Sukima draws with.
+/// Every color Sukima draws with, by semantic role.
+#[derive(Debug, Clone, Copy)]
 pub struct Palette {
     /// The page behind everything.
     pub paper: AdaptiveColor,
@@ -52,6 +38,8 @@ pub struct Palette {
     pub sidebar: AdaptiveColor,
     /// A raised surface: the reader's page, a card.
     pub card: AdaptiveColor,
+    /// A surface above the page: a popover, a menu.
+    pub popover: AdaptiveColor,
     /// A recessed fill: search, segmented controls.
     pub well: AdaptiveColor,
     /// The selected row of a list, or a hovered control.
@@ -60,7 +48,7 @@ pub struct Palette {
     pub ink: AdaptiveColor,
     /// Supporting text: authors, counts, hints.
     pub muted: AdaptiveColor,
-    /// The quietest text.
+    /// The quietest text that must still be read.
     pub faint: AdaptiveColor,
     /// Barely there: version numbers, disabled marks.
     pub quiet: AdaptiveColor,
@@ -80,29 +68,34 @@ pub struct Palette {
     pub shelf_edge: AdaptiveColor,
 }
 
-/// The palette.
-pub const PALETTE: Palette = Palette {
-    paper: tone(0xf4f3ef, 0x191919),
-    sidebar: tone(0xf0efea, 0x1d1d1d),
-    card: tone(0xfbfaf6, 0x212120),
-    well: tone(0xf0eee6, 0x292925),
-    selection: tone(0xe9e7df, 0x2a2a26),
-    ink: tone(0x181816, 0xf2f1ec),
-    muted: tone(0x55554f, 0xb7b5ad),
-    faint: tone(0x87867e, 0x8b8982),
-    quiet: tone(0xaaa89e, 0x65635d),
-    line: veil(0x1818161f, 0xf2f1ec1f),
-    line_strong: veil(0x1818163d, 0xf2f1ec3d),
-    accent: tone(0x61766a, 0xa2b5a7),
-    on_accent: tone(0xfbfaf6, 0x191919),
-    shelf: tone(0xf4f3ef, 0x191919),
-    shelf_mid: tone(0xf0eee6, 0x2d2d2a),
-    shelf_edge: tone(0xe4e1d6, 0x3a3a36),
-};
-
-/// The app's palette.
-pub fn palette() -> &'static Palette {
-    &PALETTE
+/// The app's palette, resolved from the theme the platform loaded.
+///
+/// The hex values live in `theme.json`; no screen defines a color of its
+/// own. The custom roles (`sidebar`, `selection`, `faint`, `quiet`,
+/// `line-strong`, `shelf`, `shelf-mid`, `shelf-edge`) are app tokens added
+/// to that file, so an embedding host can retheme the whole app.
+pub fn palette() -> Palette {
+    let theme = theme_source();
+    let color = |name: &str, fallback: AdaptiveColor| theme.color(name).unwrap_or(fallback);
+    Palette {
+        paper: theme.background,
+        sidebar: color("sidebar", theme.secondary),
+        card: theme.card,
+        popover: theme.popover,
+        well: theme.secondary,
+        selection: color("selection", theme.accent),
+        ink: theme.foreground,
+        muted: theme.muted_foreground,
+        faint: color("faint", theme.muted_foreground),
+        quiet: color("quiet", theme.muted_foreground),
+        line: theme.border,
+        line_strong: color("line-strong", theme.border),
+        accent: theme.ring,
+        on_accent: theme.primary_foreground,
+        shelf: color("shelf", theme.background),
+        shelf_mid: color("shelf-mid", theme.secondary),
+        shelf_edge: color("shelf-edge", theme.border),
+    }
 }
 
 /// A color that draws nothing, where a color of the palette is expected.

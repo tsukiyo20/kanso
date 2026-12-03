@@ -8,16 +8,34 @@
   "root": "App",
   "theme": "theme.json",
   "appearance": "system",
-  "locales": ["en", "zh-CN", "zh-Hant"],
+  "locales": [
+    "en",
+    "zh-CN",
+    "zh-Hant"
+  ],
   "window": {
     "title": "Sukima",
-    "defaultSize": { "width": 1280, "height": 800 },
-    "minSize": { "width": 760, "height": 560 }
+    "defaultSize": {
+      "width": 1280,
+      "height": 800
+    },
+    "minSize": {
+      "width": 760,
+      "height": 560
+    },
+    "titleBar": {
+      "style": "hidden",
+      "height": 34
+    }
   },
   "fileTypes": [
     {
       "name": "Books",
-      "extensions": ["txt", "epub", "cbz"],
+      "extensions": [
+        "txt",
+        "epub",
+        "cbz"
+      ],
       "mimeTypes": [
         "text/plain",
         "application/epub+zip",
@@ -27,13 +45,19 @@
   ],
   "capabilities": {
     "network": {
-      "hosts": ["www.wenku8.net", "img.wenku8.com", "pic.777743.xyz"]
+      "hosts": [
+        "www.wenku8.net",
+        "img.wenku8.com",
+        "pic.777743.xyz"
+      ]
     },
     "application": true,
     "windows": true,
     "picker": true,
     "fs": {
-      "read": ["${dataDir}"]
+      "read": [
+        "${dataDir}"
+      ]
     }
   }
 }

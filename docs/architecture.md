@@ -70,6 +70,21 @@ event has arrived for 140 ms, so the momentum after a flick turns nothing more a
 next flick counts again. The axis that moved further is the one meant: a horizontal flick
 across a trackpad works like a vertical one.
 
+## The interface layer
+
+`src/ui/` is the app's visual component layer on top of `nsh/base`: the buttons,
+menu, dialog, segmented control, radio choices, icon set, title bar and token
+scales. Screens compose those components; they do not import `nsh/base`
+controls or define colors, radii and type sizes of their own. Colors are
+resolved from the theme tokens in `theme.json`, including the app roles for
+the rail, selection, quiet text, rules and the shelf. The component rules and
+scales are written down in `docs/design-system.md`.
+
+The desktop window uses an app-drawn title bar: `nsh.json` hides the system
+one, `ui::titlebar` reserves the native controls' inset and provides the drag
+strip, and the rail/page backgrounds reach the window edge. `⌘⇧D` opens the
+developer UI gallery; it is the review surface for every shared control.
+
 ## The library
 
 The library has two views over the same sorted and filtered books.
