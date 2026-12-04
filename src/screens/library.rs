@@ -46,6 +46,10 @@ const INDEX_COVER_MAX: f32 = 136.0;
 /// duplicated spines. The reference shelf caps at 520 on mobile; a desktop
 /// stage can hold a longer table without losing the packed-bank reading.
 const ARCHIVE_MAX_WIDTH: f32 = 600.0;
+/// The compact stage is shorter, so its volumes are smaller. Cap the bank
+/// earlier there; otherwise the same stage width turns the packed bank into
+/// a picket fence.
+const ARCHIVE_COMPACT_MAX_WIDTH: f32 = 520.0;
 
 /// The cover in the detail sheet.
 const DETAIL_COVER: f32 = 112.0;
@@ -1508,7 +1512,11 @@ fn archive_stage(
     let web = books.iter().filter(|book| is_web(book)).count();
     let local = books.len().saturating_sub(web);
     let count = books.len();
-    let shelf_width = width.min(ARCHIVE_MAX_WIDTH);
+    let shelf_width = width.min(if height < 400.0 {
+        ARCHIVE_COMPACT_MAX_WIDTH
+    } else {
+        ARCHIVE_MAX_WIDTH
+    });
     let stage_ref = element_ref();
     view()
         .element_ref(&stage_ref)
@@ -1518,6 +1526,14 @@ fn archive_stage(
         .relative()
         .border_b_1()
         .border_color(palette.line)
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .bg_linear_to_b()
+                .gradient_from(palette.paper)
+                .gradient_to(palette.shelf_mid),
+        )
         .child(
             view()
                 .absolute()

@@ -173,9 +173,9 @@ pub fn cover_shadow() -> Vec<BoxShadow> {
 /// source. It fades from nothing to a quiet edge in the current appearance.
 pub fn spine_shade() -> (Rgba, Rgba) {
     if dark() {
-        (rgba(0xffffff00), rgba(0xffffff12))
+        (rgba(0xffffff00), rgba(0xffffff1c))
     } else {
-        (rgba(0x00000000), rgba(0x00000014))
+        (rgba(0x00000000), rgba(0x0000001a))
     }
 }
 
@@ -187,14 +187,14 @@ pub fn shelf_cap() -> (Hsla, Hsla) {
     if dark() {
         (palette.shelf_edge.dark, palette.shelf_mid.dark)
     } else {
-        (palette.shelf_edge.light, palette.card.light)
+        (palette.shelf_edge.light, palette.shelf_mid.light)
     }
 }
 
 /// The hairline around a top face: the line token, quiet enough to read as
 /// a cut paper edge rather than a border.
 pub fn shelf_cap_edge() -> Hsla {
-    resolve(palette().line_strong).opacity(0.40)
+    resolve(palette().line_strong).opacity(0.35)
 }
 
 /// The floor shadow under a volume: one ink wash that fades to nothing along

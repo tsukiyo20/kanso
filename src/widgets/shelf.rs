@@ -47,7 +47,7 @@ const SHELF: ShelfScene = ShelfScene {
     top: 190.0,
     cover: 160.0,
     body: 260.0,
-    spine: 20.0,
+    spine: 24.0,
     pitch: 36.0,
 };
 
@@ -167,31 +167,7 @@ pub fn archive_bank(
         .h(px(stage_height))
         .relative()
         .flex_none()
-        .child(floor(metrics, content_width, lanes, width))
-        .child(
-            view()
-                .absolute()
-                .left(px(0.0))
-                .top(px(metrics.top + metrics.body))
-                .w(px(content_width))
-                .h(px(1.0))
-                .bg(palette().line)
-                .opacity(0.65),
-        )
-        .child({
-            let line = resolve(palette().line);
-            let pad = (width - metrics.footprint) / 2.0 + metrics.pull_x;
-            view()
-                .absolute()
-                .left(px(pad + metrics.spine * 0.5))
-                .top(px(metrics.top + metrics.body - 7.0 * metrics.scale))
-                .w(px(metrics.cover * DEPTH_X * 0.96))
-                .h(px(14.0 * metrics.scale))
-                .rounded_full()
-                .bg_linear_to_b()
-                .gradient_from(line.opacity(0.30))
-                .gradient_to(line.opacity(0.0))
-        });
+        .child(floor(metrics, content_width));
     for lane in 0..lanes {
         let index = book_index(lane, edge, count);
         let Some(book) = books.get(index).cloned() else {
@@ -328,6 +304,29 @@ fn book_index(lane: usize, edge: usize, count: usize) -> usize {
 }
 
 impl ShelfMetrics {
+    /// The reference's shallow rail: distances are in pitches, clamped to
+    /// the seven lanes that can be on stage. The row rises just before the
+    /// centre and settles away from it, so a resting bank is not a dead
+    /// horizontal line.
+    fn rail_y(self, distance: f32) -> f32 {
+        let distance = distance.clamp(-7.0, 7.0);
+        (distance * 2.5 + distance * distance * 0.45) * self.scale
+    }
+
+    /// The animated rail offset for one lane. `display` is the bank's
+    /// wrapped logical offset; the lane's distance from the centre is
+    /// sampled across the visible window in both directions.
+    fn rail(self, display: &AnimatedNode, lane: usize) -> AnimatedNode {
+        let mut points = Vec::with_capacity(17);
+        let mut values = Vec::with_capacity(17);
+        for step in -8..=8 {
+            let step = step as f32;
+            points.push(self.rest(lane) + step * self.pitch);
+            values.push(self.rail_y(-step));
+        }
+        display.interpolate(&points, &values)
+    }
+
     /// The number of lanes on each side and the size of the whole pool.
     /// The pool repeats the catalogue; the centre copy stays at `edge`…
     /// `edge + count - 1`, so a wrap changes no pixels.
@@ -391,52 +390,36 @@ impl ShelfMetrics {
     }
 }
 
-fn floor(metrics: ShelfMetrics, width: f32, lanes: usize, viewport: f32) -> impl IntoElement {
+/// One quiet wash under the whole bank. The reference draws a shadow per
+/// volume, but its silhouette is almost invisible at rest; one soft band
+/// grounds the shelf without printing a row of grey shards between the
+/// books.
+fn floor(metrics: ShelfMetrics, width: f32) -> impl IntoElement {
+    let height = 44.0 * metrics.scale;
+    let top = metrics.top + metrics.body - height * 0.48;
     let painter = move || {
-        let mut painter = Painter::new();
-        let base = metrics.top + metrics.body;
-        let depth = (metrics.cover * DEPTH_X, metrics.cover * DEPTH_Y);
-        let tail = (-6.0 * metrics.scale, 6.0 * metrics.scale);
+        let painter = Painter::new();
         let ground = shelf_ground();
-        for lane in 0..lanes {
-            let x = metrics.lane_x(lane, viewport);
-            let front = (x + metrics.spine, base + metrics.spine * FACE_LIFT);
-            let back = (x + depth.0, base + depth.1);
-            let far = (
-                x + metrics.spine + depth.0,
-                base + metrics.spine * FACE_LIFT + depth.1,
-            );
-            let behind = (x + depth.0 + tail.0, base + depth.1 + tail.1);
-            let start = (x, base);
-            let gradient = CanvasGradient::linear(
-                point(px(x + metrics.spine * 0.5), px(base)),
-                point(px(back.0), px(back.1)),
-            )
-            .add_color_stop(percentage(0.0), ground.opacity(1.0))
+        let gradient = CanvasGradient::linear(point(px(0.0), px(0.0)), point(px(0.0), px(height)))
+            .add_color_stop(percentage(0.0), ground.opacity(0.0))
+            .add_color_stop(percentage(0.42), ground.opacity(0.80))
             .add_color_stop(percentage(1.0), ground.opacity(0.0));
-            painter = painter
-                .fill_style(gradient)
-                .begin_path()
-                .move_to(start.0, start.1)
-                .line_to(front.0, front.1)
-                .line_to(far.0, far.1)
-                .line_to(back.0, back.1)
-                .line_to(behind.0, behind.1)
-                .line_to(x + tail.0, base + tail.1)
-                .close_path()
-                .fill();
-        }
         painter
+            .fill_style(gradient)
+            .begin_path()
+            .move_to(0.0, 0.0)
+            .line_to(width, 0.0)
+            .line_to(width, height)
+            .line_to(0.0, height)
+            .close_path()
+            .fill()
     };
     canvas(painter)
         .absolute()
         .left(px(0.0))
-        .top(px(0.0))
+        .top(px(top))
         .w(px(width))
-        .h(px(metrics.top
-            + metrics.body
-            + metrics.cover * FACE_OVERHANG
-            + 12.0))
+        .h(px(height))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -458,6 +441,7 @@ fn bank_book(
     let palette = palette();
     let title = book.title.clone();
     let selected = computed(move || active_lane.get() == lane);
+    let distance = computed(move || lane.abs_diff(active_lane.get()));
     let rest = metrics.rest(lane);
     let points = [
         rest - WEIGHT_RADIUS * metrics.pitch,
@@ -470,6 +454,10 @@ fn bank_book(
     ];
     let weight = display.interpolate(&points, &[0.0, 0.24, 0.74, 1.0, 0.74, 0.24, 0.0]);
     let (pull_x, pull_y) = metrics.extraction(weight);
+    // The reference bank rides a shallow rail: the row is not a dead
+    // horizontal line, and the wave travels with the selected volume as the
+    // bank moves.
+    let pull_y = pull_y.add(&metrics.rail(&display, lane));
     let press = state.clone();
     let press_shift = scroll;
     let press_offset = offset;
@@ -510,65 +498,77 @@ fn bank_book(
         }
     };
     let ink = move || palette.ink;
-    let spine_bg = move || palette.shelf_mid;
+    let spine_bg = move || {
+        if dark() {
+            palette.shelf_mid
+        } else {
+            palette.card
+        }
+    };
+    // The board is milk in both appearances. The ink gutter, the page block
+    // and the wash over the art do the separating; a shadowed edge keeps the
+    // bank from turning into a row of outlined cards.
     let face_bg = move || palette.card;
-    let title_size = (metrics.cover * 0.075).clamp(6.5, 11.0);
-    let code_size = (metrics.cover * 0.046).clamp(4.5, 6.5);
+    let title_size = (metrics.cover * 0.090).clamp(9.0, 14.0);
+    let code_size = (metrics.cover * 0.060).clamp(5.5, 9.0);
     let cap_height = -DEPTH_Y * metrics.cover + metrics.spine * FACE_LIFT;
     let face_book = book.clone();
     let face_title = title.clone();
     let face = dynamic(move || {
-        if selected.get() {
-            view()
-                .relative()
-                .w_full()
-                .h_full()
-                .bg(palette.card)
-                .p(px(6.0 * metrics.scale))
-                .child(book_face(
-                    face_book.clone(),
-                    cover_tint(&face_title),
-                    metrics.cover - 12.0 * metrics.scale,
-                ))
-                .child(
-                    text(format!("NO.{:03}", index + 1))
-                        .absolute()
-                        .left(px(7.0 * metrics.scale))
-                        .top(px(2.0 * metrics.scale))
-                        .font_family(mono_family())
-                        .text_size(px(code_size * 0.85))
-                        .letter_spacing(px(0.5))
-                        .text_color(palette.faint),
-                )
-                .into_element()
-        } else {
-            // Every volume has a face, not only the pulled one. The queue
-            // recedes under a paper veil, so the selected cover remains the
-            // focus while the bank keeps the reference's solid overlap.
-            view()
-                .relative()
-                .w_full()
-                .h_full()
-                .overflow_hidden()
-                .bg(face_bg)
-                .child(book_face(
-                    face_book.clone(),
-                    cover_tint(&face_title),
-                    metrics.cover,
-                ))
-                .child(view().absolute().inset_0().bg(palette.paper).opacity(0.36))
-                .child(
-                    text(format!("NO.{:03}", index + 1))
-                        .absolute()
-                        .left(px(10.0 * metrics.scale))
-                        .top(px(8.0 * metrics.scale))
-                        .font_family(mono_family())
-                        .text_size(px(code_size))
-                        .letter_spacing(px(0.5))
-                        .text_color(palette.faint),
-                )
-                .into_element()
-        }
+        let pad = (metrics.cover * 0.075).clamp(5.0, 12.0);
+        let art_width = (metrics.cover - pad * 2.0).max(12.0);
+        let art_height = art_width * 166.0 / 118.0;
+        let selected_now = selected.get();
+        let art_distance = distance.get();
+        let label = move |value: String, size: f32| {
+            text(value)
+                .font_family(mono_family())
+                .text_size(px(size))
+                .line_height(px(size * 1.15))
+                .letter_spacing(px(0.45))
+                .text_color(palette.faint)
+        };
+        let plate = view()
+            .w_full()
+            .h_full()
+            .overflow_hidden()
+            .bg(face_bg)
+            .p(px(pad))
+            .flex_col()
+            .child(label(format!("NO.{:03}", index + 1), code_size))
+            .child(
+                view()
+                    .w_full()
+                    .flex_1()
+                    .items_center()
+                    .pt(px((pad * 0.55).max(2.0)))
+                    .child(
+                        view()
+                            .w(px(art_width))
+                            .h(px(art_height))
+                            .overflow_hidden()
+                            .child(book_face(
+                                face_book.clone(),
+                                cover_tint(&face_title),
+                                art_width,
+                            ))
+                            // The queue's art is printed on the same paper as
+                            // its neighbours; the pulled cover keeps its full
+                            // colour. Without this wash a colourful library
+                            // turns the bank into a fan of posters.
+                            .child(view().absolute().inset_0().bg(palette.paper).opacity(
+                                if selected_now {
+                                    0.03
+                                } else if art_distance <= 1 {
+                                    0.30
+                                } else {
+                                    0.56
+                                },
+                            )),
+                    ),
+            )
+            .child(label(format!("WK-{:05}", index + 1), code_size * 0.84));
+        plate.into_element()
     });
     let cover = view()
         .absolute()
@@ -581,17 +581,8 @@ fn bank_book(
         .scale_x(DEPTH_X)
         .overflow_hidden()
         .bg(face_bg)
-        .border_1()
-        .border_color(move || {
-            if selected.get() {
-                palette.ink
-            } else {
-                palette.line
-            }
-        })
         .child(face)
         .child({
-            let line = resolve(palette.line);
             view()
                 .absolute()
                 .left(px(0.0))
@@ -599,8 +590,8 @@ fn bank_book(
                 .bottom(px(0.0))
                 .w(px(5.0 * metrics.scale))
                 .bg_linear_to_r()
-                .gradient_from(line.opacity(0.22))
-                .gradient_to(line.opacity(0.0))
+                .gradient_from(resolve(palette.ink).opacity(0.14))
+                .gradient_to(resolve(palette.ink).opacity(0.0))
         })
         .child({
             let line = resolve(palette.line);
@@ -609,9 +600,9 @@ fn bank_book(
                 .left(px(0.0))
                 .right(px(0.0))
                 .top(px(0.0))
-                .h(px(7.0 * metrics.scale))
+                .h(px(9.0 * metrics.scale))
                 .bg_linear_to_b()
-                .gradient_from(line.opacity(0.18))
+                .gradient_from(line.opacity(0.22))
                 .gradient_to(line.opacity(0.0))
         })
         .child(
@@ -620,9 +611,49 @@ fn bank_book(
                 .right(px(0.0))
                 .top(px(0.0))
                 .bottom(px(0.0))
-                .w(px(3.0 * metrics.scale))
+                .w(px(6.0 * metrics.scale))
                 .bg(palette.shelf_edge)
-                .opacity(0.38),
+                .opacity(0.65)
+                .child(
+                    view()
+                        .absolute()
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .top(px(metrics.body * 0.32))
+                        .h(px(1.0))
+                        .bg(palette.line)
+                        .opacity(0.55),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .top(px(metrics.body * 0.58))
+                        .h(px(1.0))
+                        .bg(palette.line)
+                        .opacity(0.55),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .top(px(metrics.body * 0.82))
+                        .h(px(1.0))
+                        .bg(palette.line)
+                        .opacity(0.55),
+                ),
+        )
+        .child(
+            view()
+                .absolute()
+                .right(px(0.0))
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .w(px(1.0))
+                .bg(palette.line)
+                .opacity(0.6),
         )
         .child(
             view()
@@ -630,9 +661,49 @@ fn bank_book(
                 .left(px(0.0))
                 .right(px(0.0))
                 .bottom(px(0.0))
-                .h(px(2.0 * metrics.scale))
+                .h(px(4.0 * metrics.scale))
+                .bg(palette.shelf_edge)
+                .opacity(0.45),
+        )
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(0.0))
+                .h(px(1.0))
                 .bg(palette.line)
-                .opacity(0.28),
+                .opacity(0.55),
+        )
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .w(px(1.0))
+                .bg(resolve(palette.ink))
+                .opacity(0.10),
+        )
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .top(px(0.0))
+                .h(px(1.0))
+                .bg(resolve(palette.ink))
+                .opacity(0.14),
+        )
+        .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(0.0))
+                .h(px(1.0))
+                .bg(resolve(palette.ink))
+                .opacity(0.14),
         );
     let spine = view()
         .absolute()
@@ -644,46 +715,97 @@ fn bank_book(
         .skew_y(deg(5.71))
         .overflow_hidden()
         .bg(spine_bg)
-        .border_1()
-        .border_color(move || {
-            if selected.get() {
-                palette.ink
-            } else {
-                palette.line_strong
-            }
-        })
-        .child({
-            let (from, to) = spine_shade();
+        // A spine is printed from the same cover as the board: a narrow
+        // crop under milk, so its binding colour is the book's, not another
+        // palette. The crop is only 24 points wide; the title stays ink.
+        .child(
             view()
                 .absolute()
                 .inset_0()
-                .bg_linear_to_r()
-                .gradient_from(from)
-                .gradient_to(to)
-        })
-        .child(
-            text(format!("{:02}", index + 1))
+                .overflow_hidden()
+                .child(book_face(book.clone(), cover_tint(&title), metrics.spine))
+                .child(
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .bg(palette.card)
+                        .opacity(if dark() { 0.70 } else { 0.46 }),
+                ),
+        )
+        .child({
+            let (_, shade) = spine_shade();
+            view()
                 .absolute()
-                .top(px(9.0 * metrics.scale))
+                .left(px(0.0))
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .w(px(2.0 * metrics.scale))
+                .bg_linear_to_r()
+                .gradient_from(shade)
+                .gradient_to(shade.opacity(0.0))
+        })
+        .child({
+            let (_, shade) = spine_shade();
+            view()
+                .absolute()
+                .right(px(0.0))
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .w(px(4.0 * metrics.scale))
+                .bg_linear_to_r()
+                .gradient_from(shade.opacity(0.0))
+                .gradient_to(shade)
+        })
+        .child({
+            let line = resolve(palette.line);
+            view()
+                .absolute()
                 .left(px(0.0))
                 .right(px(0.0))
-                .text_center()
-                .font_family(mono_family())
-                .text_size(px(code_size))
-                .text_color(ink)
-                .opacity(0.55),
-        )
-        .child(spine_title(&title, ink, title_size, metrics.scale))
+                .top(px(2.0 * metrics.scale))
+                .h(px(1.0))
+                .bg(line)
+                .opacity(0.55)
+        })
+        .child({
+            let line = resolve(palette.line);
+            view()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(3.0 * metrics.scale))
+                .h(px(1.0))
+                .bg(line)
+                .opacity(0.55)
+        })
         .child(
             view()
                 .absolute()
-                .left(px(metrics.spine / 2.0 - 2.0 * metrics.scale))
-                .bottom(px(8.0 * metrics.scale))
-                .w(px(4.0 * metrics.scale))
-                .h(px(4.0 * metrics.scale))
-                .rounded_full()
-                .bg(ink)
-                .opacity(0.45),
+                .inset_0()
+                .flex_col()
+                .items_center()
+                .pt(px(9.0 * metrics.scale))
+                .pb(px(8.0 * metrics.scale))
+                .child(
+                    text(format!("{:02}", index + 1))
+                        .w_full()
+                        .text_center()
+                        .font_family(mono_family())
+                        .text_size(px(code_size))
+                        .line_height(px(code_size * 1.1))
+                        .text_color(ink)
+                        .opacity(0.55),
+                )
+                .child(spine_title(&title, ink, title_size, metrics))
+                .child(
+                    view()
+                        .w(px(4.0 * metrics.scale))
+                        .h(px(4.0 * metrics.scale))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(ink)
+                        .opacity(0.42),
+                ),
         )
         .child(
             view()
@@ -722,13 +844,6 @@ fn bank_book(
         .h(px(cap_height
             + metrics.body
             + metrics.cover * FACE_OVERHANG))
-        .z_index(move || {
-            if selected.get() {
-                1000
-            } else {
-                10 + lane as i32
-            }
-        })
         .bind_translate_x(&pull_x)
         .bind_translate_y(&pull_y)
         .child(target)
@@ -772,7 +887,19 @@ fn top_cap(metrics: ShelfMetrics) -> impl IntoElement {
         .add_color_stop(percentage(0.0), lit)
         .add_color_stop(percentage(1.0), front);
         let mut painter = path(Painter::new().fill_style(gradient)).fill();
-        painter = path(painter.stroke_color(shelf_cap_edge()).line_width(0.8)).stroke();
+        painter = path(painter.stroke_color(shelf_cap_edge()).line_width(0.6)).stroke();
+        // Two quiet page seams run with the depth vector. They are the only
+        // texture on the block and they stop the cap reading as a white fin.
+        let seam = shelf_cap_edge().opacity(0.34);
+        for t in [0.36_f32, 0.70] {
+            painter = painter
+                .stroke_color(seam)
+                .line_width(0.5)
+                .begin_path()
+                .move_to(t * spine, y + t * spine * FACE_LIFT)
+                .line_to(cover * DEPTH_X + t * spine, t * spine * FACE_LIFT)
+                .stroke();
+        }
         painter
     };
     canvas(painter)
@@ -783,40 +910,44 @@ fn top_cap(metrics: ShelfMetrics) -> impl IntoElement {
         .h(px(height))
 }
 
-/// Vertical title on a spine: CJK stacked, Latin turned on its side.
+/// Vertical title on a spine: CJK stacked and optically centred between the
+/// number and the printer's mark; Latin turned on its side.
 fn spine_title(
     title: &str,
     ink: impl Fn() -> AdaptiveColor + Copy + 'static,
     size: f32,
-    scale: f32,
+    metrics: ShelfMetrics,
 ) -> View {
+    let scale = metrics.scale;
     let cjk = title.chars().any(|character| character as u32 >= 0x2e80);
     if !cjk {
-        return view()
-            .absolute()
-            .left(px(6.0 * scale))
-            .top(px(30.0 * scale))
-            .w(px(150.0 * scale))
-            .h(px(12.0 * scale))
-            .origin_top_left()
-            .rotate(deg(90.0))
-            .overflow_hidden()
-            .child(
-                text(title.to_owned())
-                    .number_of_lines(1)
-                    .font_family(display_family())
-                    .text_size(px((6.0 * scale).clamp(4.5, 7.5)))
-                    .letter_spacing(px(0.3))
-                    .text_color(ink),
-            );
+        let length = (metrics.body - 34.0 * scale).max(40.0);
+        return view().relative().w_full().flex_1().overflow_hidden().child(
+            view()
+                .absolute()
+                .left(px(metrics.spine / 2.0 - length / 2.0))
+                .top(px(metrics.body * 0.34))
+                .w(px(length))
+                .h(px(metrics.spine))
+                .origin_center()
+                .rotate(deg(90.0))
+                .child(
+                    text(title.to_owned())
+                        .number_of_lines(1)
+                        .text_center()
+                        .font_family(display_family())
+                        .text_size(px((size * 0.72).clamp(5.0, 9.0)))
+                        .letter_spacing(px(0.3))
+                        .text_color(ink),
+                ),
+        );
     }
     let mut column = view()
-        .absolute()
-        .left(px(0.0))
-        .right(px(0.0))
-        .top(px(30.0 * scale))
+        .w_full()
+        .flex_1()
         .flex_col()
         .items_center()
+        .justify_center()
         .gap(px(0.5 * scale))
         .overflow_hidden();
     for character in title.chars().take(9) {
@@ -825,7 +956,7 @@ fn spine_title(
                 .font_family(display_family())
                 .text_size(px(size))
                 .line_height(px(size * 1.08))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::BOLD)
                 .text_color(ink),
         );
     }
@@ -898,6 +1029,15 @@ mod tests {
         let (x, y, width, height) = super::selected_cover_source(metrics, 600.0);
         assert!(x > 0.0 && y > 0.0);
         assert!((height - width * 1.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_rail_lifts_the_centre_and_clamps_the_edges() {
+        let metrics = ShelfMetrics::for_stage(400.0);
+        assert_eq!(metrics.rail_y(0.0), 0.0);
+        assert!(metrics.rail_y(-2.0) < 0.0);
+        assert!(metrics.rail_y(2.0) > 0.0);
+        assert!((metrics.rail_y(9.0) - metrics.rail_y(7.0)).abs() < 1e-3);
     }
 
     #[test]

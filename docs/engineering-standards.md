@@ -157,8 +157,16 @@ unbounded logical offset moves all volumes, the pool repeats the catalogue, and
 the visible offset wraps once per catalogue cycle. The settled index is the
 only fact the store receives. A `space` token would describe a control gap;
 using one here would let a spacing edit deform the drawing. The design-space
-dimensions, the pool wrap, the extraction window and the lane-to-book mapping
-are tested as pure functions.
+dimensions, the pool wrap, the extraction window, the rail and the lane-to-book
+mapping are tested as pure functions.
+
+The volume is a printed object, not an outlined card. Its cover is a cream plate
+with the catalogue mark, file code, hinge gutter and page block; its spine is
+printed from a narrow crop of the same cover under milk, so the binding colour
+belongs to the book rather than to a second palette. The focused volume keeps its
+art at full colour; the queue's art is washed toward paper as it recedes. The top
+face is a page block with two seams. These marks, not a border around every face,
+define the object at every scale.
 
 ### The appearance preview
 

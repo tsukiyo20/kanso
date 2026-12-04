@@ -28,8 +28,10 @@ What works today:
 - Covers come out of EPUBs and CBZs and are kept beside the library; a book without art
   gets a typographic binding. The library has two views: a **catalogue** (one large
   cover, the reading note and a flat cover index) and a **physical archive shelf** (a
-  packed infinite bank of paper volumes: every volume keeps its face, the centred one
-  pulls out, and the bank wraps without a blank edge). **Covers** is the default; the
+  packed infinite bank of paper volumes: every volume keeps its printed cover plate,
+  its spine is printed from the same cover under milk, and the centred volume pulls
+  out at full colour while the queue recedes under paper; the bank wraps without a
+  blank edge). **Covers** is the default; the
   segmented switch in the collection bar, `V`, or `⌘1`/`⌘2` changes the view without
   losing the selected book, search, sort or filter. The shelf moves with a horizontal
   drag or wheel; arrows and a press on any volume centre it too. Pressing the centre

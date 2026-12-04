@@ -106,9 +106,12 @@ hard 1 px rules and a paper offset only — no photographic light, halos or shel
 **Archive shelf** is the second view. It is a packed bank of paper volumes: each
 has a sheared spine, a 0.66-projected cover face and a real top face, all sharing
 one isometric depth vector. The volume at the centre is pulled out along that depth
-and lifted; its full cover read against the veiled covers and paper spines around
-it. Every volume keeps its face, not only the selected one, so the bank has the
-reference's solid overlap. The bank repeats the collection only as an infinite
+and lifted; its full cover reads against the cover-tinted spines and washed plates
+around it. Every volume keeps its printed plate, not only the selected one, so the
+bank has the reference's solid overlap: a cream board with `NO.xxx` and
+`WK-xxxxx`, a hinge gutter and a page block; the spine is a narrow crop of the
+same cover printed under milk. The bank rides a shallow rail, so the row is not a
+dead horizontal line. The bank repeats the collection only as an infinite
 pool to fill the stage, never as a second catalogue. It is still an index, not a
 room: no wood, no photographic light, no plinth.
 
