@@ -73,6 +73,28 @@ visual need is added to `ui` as a variant or size, not styled at a call site.
 - Motion explains a change; it is skipped or shortened under reduce motion.
 - Light and dark, compact and full, keyboard and pointer are all checked.
 
+## Motion inventory: archive shelf
+
+The NSH design guide requires a motion inventory before a screen's code and a
+check of each line in the running app. This is the shelf's.
+
+| Change | Motion | Tool |
+| --- | --- | --- |
+| Pointer enters a volume | No transform or lift; the base button's focus/hover state stays quiet. | Base `Button` state, tokens |
+| Volume pressed | Content dims to 0.94 on the base button; no scale, because the volume is a placed object. | Base `Button` active state |
+| Shelf dragged | The bank follows the pointer 1:1 in the same frame, with no easing. | Native `pan_values` |
+| Drag released | The nearest volume is projected from the release velocity and the bank springs to it; the speed carries into the spring. | `AnimatedValue::spring`, `Spring::new(260).damping_ratio(0.78)` |
+| Wheel or arrow step | One volume per step, then the same spring; reduced motion sets the detent at once. | `AnimatedValue::spring` / `set` |
+| Selection crosses a detent | Every volume's extraction weight is continuous over ±1.48 pitches; the selected cover pulls out and lifts as the bank moves, not after it stops. | One `interpolate` on the UI thread |
+| Selected volume changes | The note below fades up over 220 ms; the bank itself is not rebuilt. | `motion().entering(FadeInUp)` |
+| Centred volume opened | A soft haptic on iOS/Android; the desktops have no haptic equivalent and stay silent. The reader takes the screen; there is no ambient sound. | `haptic(Haptic::Impact(Soft))` |
+| Reduce motion | Drag still tracks the pointer; every release and selection change jumps to the detent, and the note appears at rest. | `reduce_motion()`, native motion policy |
+| Ambient / idle | None. Nothing pulses or loops while the bank is at rest. | — |
+
+The shelf has no haptic hardware on macOS, Windows or Linux. The calls are
+kept in the interaction so the same component is correct on a future mobile
+target; the desktop experience is visual and silent by design.
+
 ## Review
 
 The UI layer is the review surface: every component and its states should be

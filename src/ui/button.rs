@@ -2,6 +2,7 @@
 //! and keyboard activation keep their native behavior.
 
 use nsh_base::button;
+use nsh_core::element::IntoProp;
 use nsh_core::prelude::*;
 
 use crate::ui::icon::{Glyph, icon};
@@ -278,13 +279,12 @@ pub fn content(
 /// A rich, positioned object used as a button (a shelf volume): the base
 /// button supplies presses, focus, selected and accessible semantics; the
 /// caller owns the object's look and position.
-pub fn scene(
-    label: impl Into<SharedString>,
+pub fn scene<M>(
+    label: impl IntoProp<Option<SharedString>, M>,
     selected: bool,
     on_press: impl Fn() + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let label: SharedString = label.into();
     button()
         .accessibility_label(label)
         .selected(selected)
@@ -293,6 +293,8 @@ pub fn scene(
         .h_full()
         .focusable(true)
         .focus_visible(|style| style.shadow(focus_ring()))
+        .transition_opacity()
+        .duration(motion::FAST)
         .active(|style| style.opacity(0.94))
         .child(content)
 }

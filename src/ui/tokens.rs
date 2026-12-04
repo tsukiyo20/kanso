@@ -179,13 +179,38 @@ pub fn spine_shade() -> (Rgba, Rgba) {
     }
 }
 
-/// The shadow under the book bank, from the shelf edge.
+/// The two stops of a book's top face, from the lit back edge to the front
+/// edge. The same two tokens the shelf already owns; the gradient is the
+/// physical falloff between them, not a second palette.
+pub fn shelf_cap() -> (Hsla, Hsla) {
+    let palette = palette();
+    if dark() {
+        (palette.shelf_edge.dark, palette.shelf_mid.dark)
+    } else {
+        (palette.shelf_edge.light, palette.card.light)
+    }
+}
+
+/// The hairline around a top face: the line token, quiet enough to read as
+/// a cut paper edge rather than a border.
+pub fn shelf_cap_edge() -> Hsla {
+    resolve(palette().line_strong).opacity(0.40)
+}
+
+/// The floor shadow under a volume: one ink wash that fades to nothing along
+/// the projected footprint, replacing a flat strip.
 pub fn shelf_ground() -> Rgba {
     if dark() {
-        rgba(0xffffff08)
+        rgba(0xffffff1a)
     } else {
-        rgba(0x0000000c)
+        rgba(0x0000001a)
     }
+}
+
+/// Resolves an adaptive color for a canvas paint, which takes one concrete
+/// color per drawing.
+pub fn resolve(color: AdaptiveColor) -> Hsla {
+    if dark() { color.dark } else { color.light }
 }
 
 /// The shadow of a toast or notice.

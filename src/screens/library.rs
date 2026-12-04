@@ -41,6 +41,12 @@ const HERO_COVER_MAX: f32 = 250.0;
 const INDEX_COVER_MIN: f32 = 84.0;
 const INDEX_COVER_MAX: f32 = 136.0;
 
+/// The archive bank is a physical object, not a full-width banner: past
+/// this width the extra space belongs to the reader's note, not to more
+/// duplicated spines. The reference shelf caps at 520 on mobile; a desktop
+/// stage can hold a longer table without losing the packed-bank reading.
+const ARCHIVE_MAX_WIDTH: f32 = 600.0;
+
 /// The cover in the detail sheet.
 const DETAIL_COVER: f32 = 112.0;
 
@@ -1407,32 +1413,70 @@ fn archive_body(state: AppState, layout: Layout) -> View {
     // selected position, so only the detail below follows `selected`; a
     // scroll must not rebuild (and reset) the stage.
     let selected = state.selected_index_untracked();
-    let stage_height = if layout.compact {
-        330.0
-    } else if layout.wide() {
-        460.0
-    } else if layout.width >= 1100.0 {
-        440.0
+    // The shelf's live index: it follows the bank at every detent, while the
+    // store is written only when a gesture settles. The header and the note
+    // read this one signal, so they never disagree with the pulled volume.
+    let shelf_index = signal(selected);
+    let stage_height = if layout.compact { 330.0 } else { 460.0 };
+    // The reference shelf is a 520-point object, not a full-width banner.
+    // On a window that can hold both, the note sits beside it, as in the
+    // reference's wide archive; on a compact window the note stacks.
+    let split = !layout.compact && layout.content >= 760.0;
+    let shelf_width = if split {
+        (layout.content * 0.60).clamp(460.0, 560.0)
     } else {
-        380.0
+        layout.content.min(ARCHIVE_MAX_WIDTH)
     };
-    let body = view()
+    let detail_width = (layout.content - shelf_width - 36.0).max(240.0);
+    let detail_layout = Layout {
+        width: detail_width,
+        height: layout.height,
+        compact: true,
+        rail: 0.0,
+        margin: 0.0,
+        content: detail_width,
+    };
+    let mut body = view()
         .w_full()
         .flex_col()
         .px(px(layout.margin))
         .pt(px(if layout.compact { 12.0 } else { 22.0 }))
-        .pb(px(34.0))
-        .child(archive_stage(
-            state.clone(),
-            layout,
-            &books,
-            selected,
-            stage_height,
-        ))
-        .child(dynamic({
-            let state = state;
-            move || archive_detail_live(state.clone(), layout)
-        }));
+        .pb(px(34.0));
+    if split {
+        body = body.child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_start()
+                .gap(px(36.0))
+                .child(archive_stage(
+                    state.clone(),
+                    &books,
+                    selected,
+                    shelf_index,
+                    shelf_width,
+                    stage_height,
+                ))
+                .child(view().w(px(detail_width)).flex_none().child(dynamic({
+                    let state = state.clone();
+                    move || archive_detail_live(state.clone(), detail_layout, shelf_index)
+                }))),
+        );
+    } else {
+        body = body
+            .child(archive_stage(
+                state.clone(),
+                &books,
+                selected,
+                shelf_index,
+                layout.content,
+                stage_height,
+            ))
+            .child(dynamic({
+                let state = state;
+                move || archive_detail_live(state.clone(), layout, shelf_index)
+            }));
+    }
     view()
         .flex_1()
         .w_full()
@@ -1442,9 +1486,9 @@ fn archive_body(state: AppState, layout: Layout) -> View {
 
 /// The selected volume's note, rebuilt when the shelf comes to rest on a
 /// different book. Kept out of the stage so scrolling never resets it.
-fn archive_detail_live(state: AppState, layout: Layout) -> View {
+fn archive_detail_live(state: AppState, layout: Layout, active: Signal<usize>) -> View {
     let books = state.visible_books();
-    let selected = state.selected_index();
+    let selected = active.get();
     let Some(book) = books.get(selected).cloned() else {
         return view();
     };
@@ -1454,19 +1498,19 @@ fn archive_detail_live(state: AppState, layout: Layout) -> View {
 
 fn archive_stage(
     state: AppState,
-    layout: Layout,
     books: &[Book],
     selected: usize,
+    active: Signal<usize>,
+    width: f32,
     height: f32,
 ) -> View {
     let palette = palette();
     let web = books.iter().filter(|book| is_web(book)).count();
     let local = books.len().saturating_sub(web);
     let count = books.len();
-    let header_state = state.clone();
-    let footer_state = state.clone();
+    let shelf_width = width.min(ARCHIVE_MAX_WIDTH);
     view()
-        .w_full()
+        .w(px(width))
         .h(px(height))
         .flex_none()
         .relative()
@@ -1502,7 +1546,7 @@ fn archive_stage(
                         format!(
                             "{}  ·  {:02} / {:02}",
                             t!("library.recently_read"),
-                            header_state.selected_index() + 1,
+                            active.get() + 1,
                             count
                         )
                     })
@@ -1510,7 +1554,27 @@ fn archive_stage(
                     .text_color(palette.faint),
                 ),
         )
-        .child(archive_bank(state, books, selected, layout.content, height))
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .items_center()
+                .justify_center()
+                .child(
+                    view()
+                        .w(px(shelf_width))
+                        .h(px(height))
+                        .relative()
+                        .child(archive_bank(
+                            state,
+                            books,
+                            selected,
+                            active,
+                            shelf_width,
+                            height,
+                        )),
+                ),
+        )
         .child(
             view()
                 .absolute()
@@ -1552,11 +1616,7 @@ fn archive_stage(
                         )
                         .child(
                             text(move || {
-                                format!(
-                                    "{} {:02}",
-                                    t!("library.selected"),
-                                    footer_state.selected_index() + 1
-                                )
+                                format!("{} {:02}", t!("library.selected"), active.get() + 1)
                             })
                             .text_size(px(type_size::CAPTION))
                             .text_color(palette.faint),
@@ -1626,7 +1686,7 @@ fn archive_detail(
         column = column.child(archive_place(
             &book, progress, chapter, when, percent, started, open, details, id, upnext, true,
         ));
-        return column;
+        return detail_motion(column);
     }
 
     let place_width = if layout.content >= 1050.0 {
@@ -1697,7 +1757,19 @@ fn archive_detail(
     if layout.height < 900.0 && !upnext.is_empty() {
         detail = detail.child(upnext_strip(&upnext, palette));
     }
-    detail
+    detail_motion(detail)
+}
+
+/// A new selected volume fades up with its note instead of replacing the
+/// previous note between frames. The motion is created with the detail, so
+/// it plays once per selection and obeys reduced motion natively.
+fn detail_motion(detail: View) -> View {
+    let reveal = motion().entering(
+        MotionPreset::FadeInUp
+            .spec()
+            .timing(|_| KeyframeTiming::new(220.0)),
+    );
+    detail.bind_motion(&reveal)
 }
 
 fn upnext_strip(entries: &[(String, usize)], palette: crate::theme::Palette) -> View {

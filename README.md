@@ -28,11 +28,12 @@ What works today:
 - Covers come out of EPUBs and CBZs and are kept beside the library; a book without art
   gets a typographic binding. The library has two views: a **catalogue** (one large
   cover, the reading note and a flat cover index) and a **physical archive shelf** (a
-  packed bank of paper volumes with top faces, a pulled-out selected cover and a spring
-  snap). **Covers** is the default; the segmented switch in the collection bar, `V`, or
-  `⌘1`/`⌘2` changes the view without losing the selected book, search, sort or filter.
-  The shelf moves with a horizontal drag or wheel; arrows and a press on any volume
-  centre it too.
+  packed infinite bank of paper volumes: every volume keeps its face, the centred one
+  pulls out, and the bank wraps without a blank edge). **Covers** is the default; the
+  segmented switch in the collection bar, `V`, or `⌘1`/`⌘2` changes the view without
+  losing the selected book, search, sort or filter. The shelf moves with a horizontal
+  drag or wheel; arrows and a press on any volume centre it too. A wide window puts
+  the note beside the bank, as the reference archive does.
 - A quiet left rail filters the library by all, reading, finished, local or Wenku8
   books; search by title or author (`⌘F`, then Return), and a small sort menu of
   three orders.

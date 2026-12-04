@@ -153,10 +153,12 @@ The shelf is a drawing of an index, not a responsive layout. The volumes are
 composed in one design space (`SHELF`) and scaled uniformly to the stage, so
 the projection, the bank's spacing and the pulled-out volume keep their
 proportions at every window size. The stage is a viewport onto that scene: one
-animated offset moves all volumes, and the settled index is the only fact the
-store receives. A `space` token would describe a control gap; using one here
-would let a spacing edit deform the drawing. The design-space dimensions and
-the extraction window are tested as pure functions.
+unbounded logical offset moves all volumes, the pool repeats the catalogue, and
+the visible offset wraps once per catalogue cycle. The settled index is the
+only fact the store receives. A `space` token would describe a control gap;
+using one here would let a spacing edit deform the drawing. The design-space
+dimensions, the pool wrap, the extraction window and the lane-to-book mapping
+are tested as pure functions.
 
 ### The appearance preview
 

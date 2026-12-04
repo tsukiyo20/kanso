@@ -106,15 +106,17 @@ hard 1 px rules and a paper offset only — no photographic light, halos or shel
 **Archive shelf** is the second view. It is a packed bank of paper volumes: each
 has a sheared spine, a 0.66-projected cover face and a real top face, all sharing
 one isometric depth vector. The volume at the centre is pulled out along that depth
-and lifted; its full cover and black spine read against the paper spines around it.
-The bank repeats the collection only as a loop to fill the stage, never as a second
-catalogue. It is still an index, not a room: no wood, no photographic light, no
-plinth.
+and lifted; its full cover read against the veiled covers and paper spines around
+it. Every volume keeps its face, not only the selected one, so the bank has the
+reference's solid overlap. The bank repeats the collection only as an infinite
+pool to fill the stage, never as a second catalogue. It is still an index, not a
+room: no wood, no photographic light, no plinth.
 
 The bank is moved by a horizontal drag or wheel and settles on the next volume with
-a spring; the keyboard arrows and a press on any volume centre it too. The selected
-volume's detail below follows when the bank comes to rest, without rebuilding the
-stage and losing its position. The detail carries the title, summary, quote,
+a spring; the keyboard arrows and a press on any volume centre it too. A logical
+offset is unbounded while the visible pool stays fixed, so crossing a catalogue
+boundary wraps without a blank edge or a jump. The selected volume's note follows
+at every detent, without rebuilding the stage and losing its position. The detail carries the title, summary, quote,
 progress and the next three cached chapters.
 
 `src/screens/library.rs` measures its own width and height with `on_layout`, chooses the
