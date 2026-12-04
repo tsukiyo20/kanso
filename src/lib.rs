@@ -47,6 +47,7 @@ pub fn App() -> impl IntoElement {
             .w_full()
             .h_full()
             .flex_col()
+            .relative()
             .bg(move || theme::palette().paper)
             .text_color(move || theme::palette().ink)
             .child(when(

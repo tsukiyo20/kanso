@@ -122,6 +122,7 @@ pub fn archive_bank(
     books: &[Book],
     selected: usize,
     shelf_index: Signal<usize>,
+    stage_ref: ElementRef,
     width: f32,
     stage_height: f32,
 ) -> impl IntoElement {
@@ -209,6 +210,7 @@ pub fn archive_bank(
             shift,
             offset,
             active_lane,
+            stage_ref,
         ));
     }
 
@@ -451,10 +453,10 @@ fn bank_book(
     scroll: AnimatedValue,
     offset: Signal<f32>,
     active_lane: Signal<usize>,
+    stage_ref: ElementRef,
 ) -> View {
     let palette = palette();
     let title = book.title.clone();
-    let id = book.id.clone();
     let selected = computed(move || active_lane.get() == lane);
     let rest = metrics.rest(lane);
     let points = [
@@ -477,7 +479,23 @@ fn bank_book(
         let centred = metrics.focus_lane(now, edge, count) == lane;
         if selected.get() && centred {
             haptic(Haptic::Impact(HapticImpact::Soft));
-            press.open(id.clone());
+            press.select(index);
+            let state = press.clone();
+            let stage = stage_ref;
+            let source = selected_cover_source(metrics, viewport);
+            spawn(async move {
+                match stage.measure().await {
+                    Some(measured) => {
+                        state.open_detail_hero((
+                            source.0 + measured.page.x.0,
+                            source.1 + measured.page.y.0,
+                            source.2,
+                            source.3,
+                        ));
+                    }
+                    None => state.open_detail(),
+                }
+            });
         } else {
             // Every copy is the same volume. Centre the copy at the pool's
             // centre lane, reached from where the bank is now by the
@@ -689,7 +707,7 @@ fn bank_book(
     let label_title = title.clone();
     let label = move || {
         let action = if selected.get() {
-            t!("library.open")
+            t!("library.details")
         } else {
             t!("library.select")
         };
@@ -714,6 +732,20 @@ fn bank_book(
         .bind_translate_x(&pull_x)
         .bind_translate_y(&pull_y)
         .child(target)
+}
+
+/// The selected cover's upright rectangle relative to the stage, before the
+/// detail sheet has laid out. The flight starts here and lands on the sheet's
+/// measured cover.
+fn selected_cover_source(metrics: ShelfMetrics, viewport: f32) -> (f32, f32, f32, f32) {
+    let width = metrics.cover;
+    let height = width * 1.5;
+    let pull = width * PULL;
+    let pull_x = -pull * DEPTH_X;
+    let pull_y = pull * -DEPTH_Y - metrics.body * 0.60;
+    let left = viewport / 2.0 - width / 2.0 + pull_x;
+    let top = metrics.top + metrics.spine * FACE_LIFT + pull_y + (metrics.body - height) / 2.0;
+    (left, top, width, height)
 }
 
 fn top_cap(metrics: ShelfMetrics) -> impl IntoElement {
@@ -858,6 +890,14 @@ mod tests {
             (metrics.wrap(target, edge, count) - metrics.rest(edge + 4)).abs() < 1e-3,
             "the chosen copy is centred after the move"
         );
+    }
+
+    #[test]
+    fn the_cover_flight_starts_with_a_print_cover() {
+        let metrics = ShelfMetrics::for_stage(460.0);
+        let (x, y, width, height) = super::selected_cover_source(metrics, 600.0);
+        assert!(x > 0.0 && y > 0.0);
+        assert!((height - width * 1.5).abs() < 1e-3);
     }
 
     #[test]

@@ -87,7 +87,8 @@ check of each line in the running app. This is the shelf's.
 | Wheel or arrow step | One volume per step, then the same spring; reduced motion sets the detent at once. | `AnimatedValue::spring` / `set` |
 | Selection crosses a detent | Every volume's extraction weight is continuous over ±1.48 pitches; the selected cover pulls out and lifts as the bank moves, not after it stops. | One `interpolate` on the UI thread |
 | Selected volume changes | The note below fades up over 220 ms; the bank itself is not rebuilt. | `motion().entering(FadeInUp)` |
-| Centred volume opened | A soft haptic on iOS/Android; the desktops have no haptic equivalent and stay silent. The reader takes the screen; there is no ambient sound. | `haptic(Haptic::Impact(Soft))` |
+| Centred volume opened | The book detail sheet fades in over a scrim, while one cover flies from the shelf to the sheet's cover over 340 ms; the sheet's own cover stays hidden until it lands. A soft haptic on iOS/Android; the desktops have no haptic equivalent and stay silent. | `haptic(Haptic::Impact(Soft))`, `widgets::hero`, `AnimatedValue::timing` |
+| Detail sheet closes | The scrim and card fade out over 170 ms; the flight is cleared at once, so no cover survives the sheet. | `dialog::modal`, `DetailPhase::Closing` |
 | Reduce motion | Drag still tracks the pointer; every release and selection change jumps to the detent, and the note appears at rest. | `reduce_motion()`, native motion policy |
 | Ambient / idle | None. Nothing pulses or loops while the bank is at rest. | — |
 

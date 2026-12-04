@@ -195,6 +195,17 @@ pub enum DetailPhase {
     Closing,
 }
 
+/// A cover flight from the shelf to the detail sheet's cover.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeroFlight {
+    /// The book whose cover is flying.
+    pub book: Book,
+    /// The cover's source rectangle in window points.
+    pub source: (f32, f32, f32, f32),
+    /// The detail cover's rectangle, once the sheet has laid out.
+    pub target: Option<(f32, f32, f32, f32)>,
+}
+
 /// One excerpt from a book's cached text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Excerpt {
@@ -246,6 +257,10 @@ pub struct AppState {
     detail_phase: Signal<DetailPhase>,
     /// The sheet's close button, focused when the sheet finishes opening.
     detail_close: ElementRef,
+    /// The sheet's cover, measured for the shelf's cover flight.
+    detail_cover: ElementRef,
+    /// A cover flying from the shelf to the detail sheet.
+    hero: Signal<Option<HeroFlight>>,
     /// The sheet's "show on shelf" button.
     detail_shelf: ElementRef,
     /// The sheet's "continue reading" button.
@@ -379,6 +394,8 @@ impl AppState {
             detail_open: signal(false),
             detail_phase: signal(DetailPhase::Closed),
             detail_close: element_ref(),
+            detail_cover: element_ref(),
+            hero: signal(None),
             detail_shelf: element_ref(),
             detail_continue: element_ref(),
             detail_trigger: element_ref(),
@@ -801,6 +818,7 @@ impl AppState {
         if self.detail_open.get_untracked() {
             return;
         }
+        self.hero.set(None);
         self.detail_phase.set(DetailPhase::Opening);
         self.detail_open.set(true);
         // One frame at the sheet's starting scale and opacity, then the
@@ -824,6 +842,63 @@ impl AppState {
         });
     }
 
+    /// The sheet's cover, for the cover flight the detail sheet measures.
+    pub fn detail_cover(&self) -> ElementRef {
+        self.detail_cover
+    }
+
+    /// The cover flight in progress, if any.
+    pub fn hero(&self) -> Option<HeroFlight> {
+        self.hero.get()
+    }
+
+    /// Opens the detail sheet with the shelf's cover flying into its cover.
+    /// The target is measured once the sheet has laid out; until then the
+    /// sheet is already in place underneath.
+    pub fn open_detail_hero(&self, source: (f32, f32, f32, f32)) {
+        if self.detail_open.get_untracked() || reduce_motion() {
+            self.open_detail();
+            return;
+        }
+        let Some((book, _)) = self.selected_book() else {
+            return;
+        };
+        self.open_detail();
+        self.hero.set(Some(HeroFlight {
+            book,
+            source,
+            target: None,
+        }));
+        let state = self.clone();
+        set_timeout(Duration::from_millis(50), move || {
+            if !state.detail_open.get_untracked() {
+                return;
+            }
+            let state = state.clone();
+            spawn(async move {
+                if let Some(measured) = state.detail_cover.measure().await {
+                    let rect = (
+                        measured.page.x.0,
+                        measured.page.y.0,
+                        measured.frame.size.width.0,
+                        measured.frame.size.height.0,
+                    );
+                    state.hero.update(|flight| {
+                        if let Some(flight) = flight {
+                            flight.target = Some(rect);
+                        }
+                    });
+                }
+            });
+        });
+        let state = self.clone();
+        set_timeout(Duration::from_millis(460), move || {
+            if state.hero.get_untracked().is_some() {
+                state.hero.set(None);
+            }
+        });
+    }
+
     /// Closes the book-detail sheet, giving the keyboard focus back to the
     /// control that opened it.
     pub fn close_detail(&self) {
@@ -833,6 +908,7 @@ impl AppState {
             return;
         }
         self.detail_phase.set(DetailPhase::Closing);
+        self.hero.set(None);
         let state = self.clone();
         let delay = if reduce_motion() { 120 } else { 170 };
         set_timeout(Duration::from_millis(delay), move || {
@@ -849,6 +925,7 @@ impl AppState {
     pub fn dismiss_detail(&self) {
         self.detail_open.set(false);
         self.detail_phase.set(DetailPhase::Closed);
+        self.hero.set(None);
     }
 
     /// A sentence from the first cached chapter of `book`, for the shelf's

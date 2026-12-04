@@ -1509,7 +1509,9 @@ fn archive_stage(
     let local = books.len().saturating_sub(web);
     let count = books.len();
     let shelf_width = width.min(ARCHIVE_MAX_WIDTH);
+    let stage_ref = element_ref();
     view()
+        .element_ref(&stage_ref)
         .w(px(width))
         .h(px(height))
         .flex_none()
@@ -1570,6 +1572,7 @@ fn archive_stage(
                             books,
                             selected,
                             active,
+                            stage_ref,
                             shelf_width,
                             height,
                         )),
@@ -2140,6 +2143,7 @@ fn detail_sheet(state: AppState) -> AnyElement {
         return view().into_element();
     };
     let close = state.clone();
+    let flight = state.clone();
     let content = view()
         .h_full()
         .flex_col()
@@ -2148,14 +2152,16 @@ fn detail_sheet(state: AppState) -> AnyElement {
             state.clone(),
             book.clone(),
             detail_position(&state),
+            state.detail_cover(),
         ))
         .child(sheet_foot(state, book, progress.as_ref()));
-    dialog::modal(
+    dialog::modal_with_overlay(
         t!("library.sheet_title").to_string(),
         660.0,
         448.0,
         move || close.close_detail(),
         content,
+        crate::widgets::hero::flight(flight),
     )
     .into_element()
 }
@@ -2220,8 +2226,14 @@ fn sheet_head(state: AppState, _book: Book) -> View {
         ))
 }
 
-fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize, String)) -> View {
+fn sheet_body(
+    state: AppState,
+    book: Book,
+    (code, total, source): (usize, usize, String),
+    cover_ref: ElementRef,
+) -> View {
     let palette = palette();
+    let flying = state.hero().is_some();
     let meta = meta_line(&book);
     let summary = summary_line(&book);
     let author = author_line(&book);
@@ -2355,6 +2367,8 @@ fn sheet_body(state: AppState, book: Book, (code, total, source): (usize, usize,
                 .rounded(px(radius::SM))
                 .overflow_hidden()
                 .shadow(cover_shadow())
+                .element_ref(&cover_ref)
+                .opacity(if flying { 0.0 } else { 1.0 })
                 .child(book_face(
                     book.clone(),
                     cover_tint(&book.title),

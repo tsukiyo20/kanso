@@ -113,7 +113,9 @@ pool to fill the stage, never as a second catalogue. It is still an index, not a
 room: no wood, no photographic light, no plinth.
 
 The bank is moved by a horizontal drag or wheel and settles on the next volume with
-a spring; the keyboard arrows and a press on any volume centre it too. A logical
+a spring; the keyboard arrows and a press on any volume centre it too. Pressing the
+centred volume opens the book-detail sheet, and one cover flies from the bank to the
+sheet's cover inside the modal's own window layer. A logical
 offset is unbounded while the visible pool stays fixed, so crossing a catalogue
 boundary wraps without a blank edge or a jump. The selected volume's note follows
 at every detent, without rebuilding the stage and losing its position. The detail carries the title, summary, quote,

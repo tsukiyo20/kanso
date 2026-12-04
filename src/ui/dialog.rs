@@ -21,6 +21,20 @@ pub fn modal(
     on_cancel: impl Fn() + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
+    modal_with_overlay(label, width, height, on_cancel, content, view())
+}
+
+/// [`modal`] with one more layer inside the modal's native window layer,
+/// above the card. The shelf's cover flight uses it: a root-level view cannot
+/// paint over a dialog, which has its own window layer.
+pub fn modal_with_overlay(
+    label: impl IntoReactive<SharedString>,
+    width: f32,
+    height: f32,
+    on_cancel: impl Fn() + 'static,
+    content: impl IntoElement,
+    overlay: impl IntoElement,
+) -> impl IntoElement {
     let palette = palette();
     let cancel: Rc<dyn Fn()> = Rc::new(on_cancel);
     let backdrop_close = {
@@ -58,5 +72,12 @@ pub fn modal(
         .label(label)
         .animation(ModalAnimation::Fade)
         .on_cancel(dialog_close)
-        .child(view().w_full().h_full().child(backdrop).child(layer))
+        .child(
+            view()
+                .w_full()
+                .h_full()
+                .child(backdrop)
+                .child(layer)
+                .child(overlay),
+        )
 }
