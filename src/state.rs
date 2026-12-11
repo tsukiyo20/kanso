@@ -338,7 +338,10 @@ pub struct AppState {
 impl AppState {
     /// The state, with the library loaded from the data directory.
     pub fn new() -> Self {
-        let directory = data_dir();
+        let directory = std::env::var_os("SUKIMA_DATA_DIR")
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(data_dir);
         let store = directory.as_ref().and_then(|directory| {
             match Store::open(directory.join("sukima.db")) {
                 Ok(store) => Some(Arc::new(store)),

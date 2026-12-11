@@ -103,25 +103,28 @@ index below: five columns on a wide window, three on a compact one, with the sel
 card marked by a top rule rather than a lift or shadow. Covers, cards and controls use
 hard 1 px rules and a paper offset only — no photographic light, halos or shelf plinth.
 
-**Archive shelf** is the second view. It is a packed bank of paper volumes: each
-has a sheared spine, a 0.66-projected cover face and a real top face, all sharing
-one isometric depth vector. The volume at the centre is pulled out along that depth
-and lifted; its full cover reads against the cover-tinted spines and washed plates
-around it. Every volume keeps its printed plate, not only the selected one, so the
-bank has the reference's solid overlap: a cream board with `NO.xxx` and
-`WK-xxxxx`, a hinge gutter and a page block; the spine is a narrow crop of the
-same cover printed under milk. The bank rides a shallow rail, so the row is not a
-dead horizontal line. The bank repeats the collection only as an infinite
-pool to fill the stage, never as a second catalogue. It is still an index, not a
+**Archive shelf** is the second view. It is a slender isometric bank of milk-paper
+volumes: each has a sheared spine, a `0.66`-projected cover face (`atan(-0.27) ≈ -15.11°`
+under NSH's `ScaleX * SkewY` composition) and a top face that meet at exact shared
+vertices along one depth vector. Resting spines stay pure solid paper; as a volume pulls
+out to the centre its spine smoothly transitions to a high-contrast ink binding on the
+UI thread. Books currently being read carry a solid sage registration dot at the foot of
+the spine. Only the centred volume, its immediate left/right neighbours and any hovered
+volume mount cover art; distant queue volumes stay clean milk paper so no clipped
+half-glyphs or busy art leak through the inter-spine gaps. Each volume draws its own
+isometric floor shadow riding the same shallow rail curve, and an extracted volume casts
+a live diagonal shadow onto its immediate right neighbour. It is still an index, not a
 room: no wood, no photographic light, no plinth.
 
-The bank is moved by a horizontal drag or wheel and settles on the next volume with
-a spring; the keyboard arrows and a press on any volume centre it too. Pressing the
-centred volume opens the book-detail sheet, and one cover flies from the bank to the
-sheet's cover inside the modal's own window layer. A logical
-offset is unbounded while the visible pool stays fixed, so crossing a catalogue
-boundary wraps without a blank edge or a jump. The selected volume's note follows
-at every detent, without rebuilding the stage and losing its position. The detail carries the title, summary, quote,
+The bank moves with a horizontal drag or continuous trackpad/wheel glide and settles on
+the nearest volume with a spring; hovering any resting volume peeks it forward along the
+depth axis, and keyboard arrows or a press on any volume centre it too. Pressing the
+centred volume opens the book-detail sheet, unfolding its cover smoothly from the
+isometric plane (`skew_y`, `scale_x`) onto the flat sheet cover inside the modal's own
+window layer. Multi-book collections loop infinitely inside a fixed pool framed by soft
+paper-veil edge fades so the centred volume is always symmetrically flanked. The
+selected volume's 3-column reading note sits directly below the stage and follows at
+every detent without rebuilding the stage. The detail carries the title, summary, quote,
 progress and the next three cached chapters.
 
 `src/screens/library.rs` measures its own width and height with `on_layout`, chooses the

@@ -80,16 +80,17 @@ check of each line in the running app. This is the shelf's.
 
 | Change | Motion | Tool |
 | --- | --- | --- |
-| Pointer enters a volume | No transform or lift; the base button's focus/hover state stays quiet. | Base `Button` state, tokens |
+| Stage mounts | Volumes glide gently forward along the isometric depth axis over 560 ms; skipped under reduce motion. | `AnimatedValue::timing` |
+| Pointer enters a resting volume | The volume peeks 14 pt forward and 6 pt up along the depth axis over 160 ms, revealing its cover plate and a quiet spine sheen; clears immediately on leave, select or drag. | Local `AnimatedValue::timing` (`160 ms`, cubic out) |
 | Volume pressed | Content dims to 0.94 on the base button; no scale, because the volume is a placed object. | Base `Button` active state |
 | Shelf dragged | The bank follows the pointer 1:1 in the same frame, with no easing. | Native `pan_values` |
 | Drag released | The nearest volume is projected from the release velocity and the bank springs to it; the speed carries into the spring. | `AnimatedValue::spring`, `Spring::new(260).damping_ratio(0.78)` |
-| Wheel or arrow step | One volume per step, then the same spring; reduced motion sets the detent at once. | `AnimatedValue::spring` / `set` |
-| Selection crosses a detent | Every volume's extraction weight is continuous over ±1.48 pitches; the selected cover pulls out and lifts as the bank moves, not after it stops. | One `interpolate` on the UI thread |
+| Trackpad or wheel glide | Continuous pixel-coupled scroll along the bank; 120 ms after wheel input stops, the bank springs to the nearest volume. Arrow keys step one volume with the same spring. | Continuous offset + `AnimatedValue::spring` / `set` |
+| Selection crosses a detent | Every volume's extraction weight is continuous over ±1.48 pitches: the centred volume pulls forward, lifts gently (`0.34×` height), transitions its spine to ink contrast and casts a diagonal shadow onto its right neighbour on the UI thread. | `interpolate` + `interpolate_colors` on the UI thread |
 | Selected volume changes | The note below fades up over 220 ms; the bank itself is not rebuilt. | `motion().entering(FadeInUp)` |
-| Centred volume opened | The book detail sheet fades in over a scrim, while one cover flies from the shelf to the sheet's cover over 340 ms; the sheet's own cover stays hidden until it lands. A soft haptic on iOS/Android; the desktops have no haptic equivalent and stay silent. | `haptic(Haptic::Impact(Soft))`, `widgets::hero`, `AnimatedValue::timing` |
+| Centred volume opened | The book detail sheet fades in over a scrim, while the cover unfolds smoothly from its isometric plane (`skew_y`, `scale_x`) onto the flat sheet cover over 340 ms; the sheet's own cover stays hidden until it lands. | `haptic(Haptic::Impact(Soft))`, `widgets::hero`, `bind_transform` |
 | Detail sheet closes | The scrim and card fade out over 170 ms; the flight is cleared at once, so no cover survives the sheet. | `dialog::modal`, `DetailPhase::Closing` |
-| Reduce motion | Drag still tracks the pointer; every release and selection change jumps to the detent, and the note appears at rest. | `reduce_motion()`, native motion policy |
+| Reduce motion | Drag still tracks the pointer; mount assembly is skipped, hover peek snaps without travel, and every release and selection change jumps to the detent. | `reduce_motion()`, native motion policy |
 | Ambient / idle | None. Nothing pulses or loops while the bank is at rest. | — |
 
 The shelf has no haptic hardware on macOS, Windows or Linux. The calls are

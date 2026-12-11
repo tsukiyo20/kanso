@@ -1,16 +1,18 @@
 //! The shelf's cover flight into the book-detail sheet.
 //!
-//! NSH has no shared-element API. The library measures the selected cover,
-//! the sheet measures its own cover, and this window-level layer carries one
-//! cover between the two rectangles on the UI thread while the sheet mounts
-//! underneath. It draws nothing once the flight is over.
+//! NSH has no shared-element API. The shelf measures the pulled cover's exact
+//! isometric origin and dimensions, the sheet measures its flat destination
+//! cover, and this window-level layer unfolds the cover from its isometric
+//! plane (`skew_y`, `scale_x`) onto the flat sheet rectangle on the UI thread.
 
+use nsh_core::TransformKind;
 use nsh_core::prelude::*;
 
 use crate::state::AppState;
 use crate::theme::cover_tint;
 use crate::ui::tokens::{cover_shadow, palette, radius};
 use crate::widgets::cover::book_face;
+use crate::widgets::shelf::{COVER_SKEW_DEG, DEPTH_X};
 
 /// The window-level cover in flight, or nothing.
 pub fn flight(state: AppState) -> AnyElement {
@@ -28,7 +30,9 @@ pub fn flight(state: AppState) -> AnyElement {
     progress.timing(1.0, 340.0, Easing::Curve(Curve::Cubic, EaseMode::Out));
     let x = progress.interpolate(&[0.0, 1.0], &[0.0, target_x - source_x]);
     let y = progress.interpolate(&[0.0, 1.0], &[0.0, target_y - source_y]);
-    let scale = progress.interpolate(&[0.0, 1.0], &[1.0, target_w / source_w]);
+    let skew_y = progress.interpolate(&[0.0, 1.0], &[COVER_SKEW_DEG, 0.0]);
+    let scale_x = progress.interpolate(&[0.0, 1.0], &[DEPTH_X, target_w / source_w]);
+    let scale_y = progress.interpolate(&[0.0, 1.0], &[1.0, target_h / source_h]);
     let title = hero.book.title.clone();
     view()
         .absolute()
@@ -36,12 +40,15 @@ pub fn flight(state: AppState) -> AnyElement {
         .top(px(source_y))
         .w(px(source_w))
         .h(px(source_h))
+        .origin_top_left()
         .z_index(20_000)
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .bind_translate_x(&x)
         .bind_translate_y(&y)
-        .bind_scale(&scale)
+        .bind_transform(TransformKind::SkewY, &skew_y)
+        .bind_transform(TransformKind::ScaleX, &scale_x)
+        .bind_transform(TransformKind::ScaleY, &scale_y)
         .child(
             view()
                 .w_full()

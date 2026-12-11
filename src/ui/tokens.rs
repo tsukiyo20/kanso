@@ -169,41 +169,93 @@ pub fn cover_shadow() -> Vec<BoxShadow> {
     ]
 }
 
-/// The shade along a spine's curved edge: a paper falloff, not a light
-/// source. It fades from nothing to a quiet edge in the current appearance.
-pub fn spine_shade() -> (Rgba, Rgba) {
-    if dark() {
-        (rgba(0xffffff00), rgba(0xffffff1c))
-    } else {
-        (rgba(0x00000000), rgba(0x0000001a))
+/// The solid milk-paper surface of a resting spine on the archive shelf.
+pub fn shelf_spine_rest() -> AdaptiveColor {
+    palette().shelf_mid
+}
+
+/// The high-contrast ink binding a centred shelf volume transitions into as it
+/// pulls out of the bank.
+pub fn shelf_spine_focus() -> AdaptiveColor {
+    palette().ink
+}
+
+/// Primary title ink on a focused spine.
+pub fn shelf_spine_focus_ink() -> AdaptiveColor {
+    palette().paper
+}
+
+/// Secondary index ink on a focused spine.
+pub fn shelf_spine_focus_sub() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xf4f2ecaa).into(),
+        dark: rgba(0x181816aa).into(),
+    }
+}
+
+/// The pure milk-paper board of a volume's cover face.
+pub fn shelf_milk() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgb(0xfefdf8).into(),
+        dark: rgb(0x252523).into(),
+    }
+}
+
+/// Quiet architectural hairline around a shelf spine or cover board.
+pub fn shelf_hairline() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0x827c6e47).into(),
+        dark: rgba(0xf2f1ec24).into(),
+    }
+}
+
+/// Subtle highlight wash over a resting spine while the desktop pointer peeks
+/// at it.
+pub fn shelf_hover_sheen() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xffffff66).into(),
+        dark: rgba(0xffffff12).into(),
     }
 }
 
 /// The two stops of a book's top face, from the lit back edge to the front
-/// edge. The same two tokens the shelf already owns; the gradient is the
-/// physical falloff between them, not a second palette.
+/// edge.
 pub fn shelf_cap() -> (Hsla, Hsla) {
     let palette = palette();
     if dark() {
         (palette.shelf_edge.dark, palette.shelf_mid.dark)
     } else {
-        (palette.shelf_edge.light, palette.shelf_mid.light)
+        (palette.shelf_edge.light, shelf_milk().light)
     }
 }
 
-/// The hairline around a top face: the line token, quiet enough to read as
-/// a cut paper edge rather than a border.
+/// The hairline around a top face: quiet enough to read as a cut paper edge
+/// rather than a drawn box.
 pub fn shelf_cap_edge() -> Hsla {
-    resolve(palette().line_strong).opacity(0.35)
+    if dark() {
+        rgba(0xf2f1ec33).into()
+    } else {
+        rgba(0x9a927f47).into()
+    }
 }
 
-/// The floor shadow under a volume: one ink wash that fades to nothing along
-/// the projected footprint, replacing a flat strip.
-pub fn shelf_ground() -> Rgba {
+/// The warm-ink floor shadow drawn under each standing volume along its exact
+/// isometric footprint.
+pub fn shelf_ground() -> Hsla {
     if dark() {
-        rgba(0xffffff1a)
+        rgba(0x0000005c).into()
     } else {
-        rgba(0x0000001a)
+        rgba(0x8a806b26).into()
+    }
+}
+
+/// The diagonal shadow cast by an extracted volume onto its immediate right
+/// neighbour's cover face.
+pub fn shelf_cast_shadow() -> Hsla {
+    if dark() {
+        rgba(0x0000006b).into()
+    } else {
+        rgba(0x18181629).into()
     }
 }
 

@@ -41,14 +41,11 @@ const HERO_COVER_MAX: f32 = 250.0;
 const INDEX_COVER_MIN: f32 = 84.0;
 const INDEX_COVER_MAX: f32 = 136.0;
 
-/// The archive bank is a physical object, not a full-width banner: past
-/// this width the extra space belongs to the reader's note, not to more
-/// duplicated spines. The reference shelf caps at 520 on mobile; a desktop
-/// stage can hold a longer table without losing the packed-bank reading.
-const ARCHIVE_MAX_WIDTH: f32 = 600.0;
+/// The desktop archive stage stays bounded so wide monitors keep a balanced
+/// focal width while giving infinite libraries room for soft edge fades.
+const ARCHIVE_MAX_WIDTH: f32 = 660.0;
 /// The compact stage is shorter, so its volumes are smaller. Cap the bank
-/// earlier there; otherwise the same stage width turns the packed bank into
-/// a picket fence.
+/// earlier there so the stage stays proportionate.
 const ARCHIVE_COMPACT_MAX_WIDTH: f32 = 520.0;
 
 /// The cover in the detail sheet.
@@ -1421,66 +1418,25 @@ fn archive_body(state: AppState, layout: Layout) -> View {
     // store is written only when a gesture settles. The header and the note
     // read this one signal, so they never disagree with the pulled volume.
     let shelf_index = signal(selected);
-    let stage_height = if layout.compact { 330.0 } else { 460.0 };
-    // The reference shelf is a 520-point object, not a full-width banner.
-    // On a window that can hold both, the note sits beside it, as in the
-    // reference's wide archive; on a compact window the note stacks.
-    let split = !layout.compact && layout.content >= 760.0;
-    let shelf_width = if split {
-        (layout.content * 0.60).clamp(460.0, 560.0)
-    } else {
-        layout.content.min(ARCHIVE_MAX_WIDTH)
-    };
-    let detail_width = (layout.content - shelf_width - 36.0).max(240.0);
-    let detail_layout = Layout {
-        width: detail_width,
-        height: layout.height,
-        compact: true,
-        rail: 0.0,
-        margin: 0.0,
-        content: detail_width,
-    };
-    let mut body = view()
+    let stage_height = if layout.compact { 310.0 } else { 376.0 };
+    let body = view()
         .w_full()
         .flex_col()
         .px(px(layout.margin))
-        .pt(px(if layout.compact { 12.0 } else { 22.0 }))
-        .pb(px(34.0));
-    if split {
-        body = body.child(
-            view()
-                .w_full()
-                .flex_row()
-                .items_start()
-                .gap(px(36.0))
-                .child(archive_stage(
-                    state.clone(),
-                    &books,
-                    selected,
-                    shelf_index,
-                    shelf_width,
-                    stage_height,
-                ))
-                .child(view().w(px(detail_width)).flex_none().child(dynamic({
-                    let state = state.clone();
-                    move || archive_detail_live(state.clone(), detail_layout, shelf_index)
-                }))),
-        );
-    } else {
-        body = body
-            .child(archive_stage(
-                state.clone(),
-                &books,
-                selected,
-                shelf_index,
-                layout.content,
-                stage_height,
-            ))
-            .child(dynamic({
-                let state = state;
-                move || archive_detail_live(state.clone(), layout, shelf_index)
-            }));
-    }
+        .pt(px(if layout.compact { 12.0 } else { 18.0 }))
+        .pb(px(28.0))
+        .child(archive_stage(
+            state.clone(),
+            &books,
+            selected,
+            shelf_index,
+            layout.content,
+            stage_height,
+        ))
+        .child(dynamic({
+            let state = state;
+            move || archive_detail_live(state.clone(), layout, shelf_index)
+        }));
     view()
         .flex_1()
         .w_full()
@@ -1519,21 +1475,13 @@ fn archive_stage(
     });
     let stage_ref = element_ref();
     view()
-        .element_ref(&stage_ref)
         .w(px(width))
         .h(px(height))
         .flex_none()
         .relative()
+        .bg(palette.paper)
         .border_b_1()
         .border_color(palette.line)
-        .child(
-            view()
-                .absolute()
-                .inset_0()
-                .bg_linear_to_b()
-                .gradient_from(palette.paper)
-                .gradient_to(palette.shelf_mid),
-        )
         .child(
             view()
                 .absolute()
@@ -1580,6 +1528,7 @@ fn archive_stage(
                 .justify_center()
                 .child(
                     view()
+                        .element_ref(&stage_ref)
                         .w(px(shelf_width))
                         .h(px(height))
                         .relative()

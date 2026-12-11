@@ -160,13 +160,14 @@ using one here would let a spacing edit deform the drawing. The design-space
 dimensions, the pool wrap, the extraction window, the rail and the lane-to-book
 mapping are tested as pure functions.
 
-The volume is a printed object, not an outlined card. Its cover is a cream plate
-with the catalogue mark, file code, hinge gutter and page block; its spine is
-printed from a narrow crop of the same cover under milk, so the binding colour
-belongs to the book rather than to a second palette. The focused volume keeps its
-art at full colour; the queue's art is washed toward paper as it recedes. The top
-face is a page block with two seams. These marks, not a border around every face,
-define the object at every scale.
+The volume is an architectural paper object, not an outlined card. Resting spines stay
+pure solid milk paper; as a volume pulls to the centre its spine smoothly transitions to
+high-contrast ink. Only the centred volume, its immediate neighbours and any hovered
+volume mount cover artwork; distant queue volumes remain clean milk paper so narrow gaps
+never leak half-clipped glyphs. Each volume draws its own isometric floor shadow
+synchronized with the rail, books currently being read carry a solid sage dot at the
+foot of the spine, and multi-book libraries loop infinitely with soft paper-veil edge
+fades so the centred volume is always symmetrically flanked.
 
 ### The appearance preview
 
