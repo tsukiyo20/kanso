@@ -1,4 +1,4 @@
-//! Sukima: a quiet reader for novels and comics, written in Rust with NSH.
+//! Kanso: a quiet reader for novels and comics, written in Rust with NSH.
 //!
 //! The app is its Rust crate: there is no TypeScript entry and no JavaScript
 //! runtime. [`App`] is the root component, mounted by `nsh run` and
@@ -18,11 +18,11 @@ mod widgets;
 use nsh_core::element::desktop::window as app_window;
 use nsh_core::prelude::*;
 
-/// The crate's UI set: what a TSX entry may import from `sukima/native`.
+/// The crate's UI set: what a TSX entry may import from `kanso/native`.
 ///
 /// The registry also ships the crate's assets: the book face and its
 /// license, which the engine registers before the first frame.
-#[native_module("sukima/native")]
+#[native_module("kanso/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
     registry.assets(assets!());

@@ -32,12 +32,12 @@ jobs:
       - name: Clippy
         run: >-
           cargo clippy
-          -p sukima-core -p sukima-formats -p sukima-store -p sukima-wenku8
+          -p kanso-core -p kanso-formats -p kanso-store -p kanso-wenku8
           --all-targets
       - name: Test
         run: >-
           cargo test
-          -p sukima-core -p sukima-formats -p sukima-store -p sukima-wenku8
+          -p kanso-core -p kanso-formats -p kanso-store -p kanso-wenku8
 
   app:
     name: app (macos)
@@ -49,6 +49,6 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy -p sukima --all-targets -- -D warnings
+        run: cargo clippy -p kanso --all-targets -- -D warnings
       - name: Test
-        run: cargo test -p sukima
+        run: cargo test -p kanso

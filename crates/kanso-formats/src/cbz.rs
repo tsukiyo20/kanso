@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use sukima_core::{Book, BookFormat, BookSource, Error, Result};
+use kanso_core::{Book, BookFormat, BookSource, Error, Result};
 use zip::ZipArchive;
 
 use crate::natural::natural_cmp;

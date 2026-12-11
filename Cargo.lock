@@ -1668,6 +1668,65 @@ dependencies = [
 ]
 
 [[package]]
+name = "kanso"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "kanso-core",
+ "kanso-formats",
+ "kanso-store",
+ "kanso-wenku8",
+ "log",
+ "nsh-base",
+ "nsh-core",
+ "nsh-platform-linux",
+ "nsh-platform-macos",
+ "nsh-platform-windows",
+]
+
+[[package]]
+name = "kanso-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "kanso-formats"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "image",
+ "kanso-core",
+ "log",
+ "quick-xml",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "kanso-store"
+version = "0.1.0"
+dependencies = [
+ "kanso-core",
+ "log",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "kanso-wenku8"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "thiserror",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3243,65 +3302,6 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
-
-[[package]]
-name = "sukima"
-version = "0.1.0"
-dependencies = [
- "env_logger",
- "log",
- "nsh-base",
- "nsh-core",
- "nsh-platform-linux",
- "nsh-platform-macos",
- "nsh-platform-windows",
- "sukima-core",
- "sukima-formats",
- "sukima-store",
- "sukima-wenku8",
-]
-
-[[package]]
-name = "sukima-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "sukima-formats"
-version = "0.1.0"
-dependencies = [
- "encoding_rs",
- "image",
- "log",
- "quick-xml",
- "sukima-core",
- "tempfile",
- "zip",
-]
-
-[[package]]
-name = "sukima-store"
-version = "0.1.0"
-dependencies = [
- "log",
- "rusqlite",
- "serde",
- "serde_json",
- "sukima-core",
- "tempfile",
-]
-
-[[package]]
-name = "sukima-wenku8"
-version = "0.1.0"
-dependencies = [
- "encoding_rs",
- "thiserror",
-]
 
 [[package]]
 name = "svgtypes"

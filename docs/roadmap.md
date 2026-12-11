@@ -43,8 +43,8 @@ Done:
 Done:
 
 - Add a book by its page address or number; fetch the book page and catalog over NSH's
-  network stack with Sukima's user agent, decode the page's encoding, and cache the cover.
-- Read chapters lazily with the parsers in `sukima-wenku8`: a chapter is read from the
+  network stack with Kanso's user agent, decode the page's encoding, and cache the cover.
+- Read chapters lazily with the parsers in `kanso-wenku8`: a chapter is read from the
   SQLite cache when it is there, else fetched and cached, and the page shows the fetch and
   its errors.
 - **Download all** fills every missing chapter into SQLite, one request at a time and
@@ -65,7 +65,7 @@ Left:
   Reading and the whole-book download above are anonymous. The site's login page
   currently shows its closure notice and has not been tested, so this may not be
   available at all.
-- Exporting a downloaded book to TXT or EPUB, if it is wanted outside Sukima.
+- Exporting a downloaded book to TXT or EPUB, if it is wanted outside Kanso.
 - Discovering books from inside the app (search or lists), not just a known address.
 
 ## M5 — Languages and light (done)

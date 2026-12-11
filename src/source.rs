@@ -1,27 +1,27 @@
 //! Wenku8 over the network.
 //!
-//! [`sukima_wenku8`] knows the site's addresses and its pages; this module
+//! [`kanso_wenku8`] knows the site's addresses and its pages; this module
 //! is the transport, using NSH's `fetch` so requests pass through the
 //! engine's network stack. It also turns the pages' bytes into text, following
 //! the encoding each page declares.
 //!
-//! Requests name Sukima and its address, so the site can see who is reading;
+//! Requests name Kanso and its address, so the site can see who is reading;
 //! only the read-only pages a reader asks for are fetched.
 
 use std::time::Duration;
 
-use nsh_core::prelude::*;
-use sukima_formats::CoverImage;
-use sukima_wenku8::{
+use kanso_formats::CoverImage;
+use kanso_wenku8::{
     BookId as WenkuBookId, BookInfo, ChapterPage, ChapterRef, DEFAULT_BASE, Wenku8, decode_page,
     has_chapter_content, parse_book, parse_catalog, parse_chapter_page,
 };
+use nsh_core::prelude::*;
 
 /// The user agent every request carries.
 pub const USER_AGENT: &str = concat!(
-    "Sukima/",
+    "Kanso/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/20Tsuki/sukima)"
+    " (+https://github.com/20Tsuki/kanso)"
 );
 
 /// A book's metadata and catalog, as two fetched pages give them.

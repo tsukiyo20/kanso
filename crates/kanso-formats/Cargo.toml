@@ -1,12 +1,12 @@
 [package]
-name = "sukima-formats"
+name = "kanso-formats"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Importers for the book formats Sukima reads"
+description = "Importers for the book formats Kanso reads"
 publish = false
 
 [dependencies]
@@ -14,7 +14,7 @@ encoding_rs = { workspace = true }
 image = { workspace = true }
 log = { workspace = true }
 quick-xml = { workspace = true }
-sukima-core = { workspace = true }
+kanso-core = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]

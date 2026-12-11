@@ -7,7 +7,7 @@ it looks right in one window.
 The standard follows [NSH's Coding Guides](https://github.com/longbridge/nsh/blob/main/skills/nsh/references/coding-guides.md),
 [Reactivity](https://nsh.dev/docs/reactivity) and the
 [Rust application recipe](https://github.com/longbridge/nsh/blob/main/skills/nsh/references/rust-recipe.md).
-Where this document restates those guides, it applies them to Sukima's actual
+Where this document restates those guides, it applies them to Kanso's actual
 layers and names the code that owns the rule. The [design system](design-system.md)
 owns the visual vocabulary; the [architecture](architecture.md) owns how the app
 fits together. This document owns the rules that connect them.
@@ -90,7 +90,7 @@ The rules:
 Why: this is the NSH recipe's `store.rs` contract ("the state's signal stays
 private, pages read and change it through these functions"), and it is the
 only way a reader can tell whether an action preserves unrelated invariants.
-`ReadSignal` exists in NSH for read-only views; Sukima prefers a read method
+`ReadSignal` exists in NSH for read-only views; Kanso prefers a read method
 because it can also name the domain fact (`library_len`, `progress`) instead of
 exposing the shape of the state.
 
@@ -202,7 +202,7 @@ in CI rather than only on a small screen.
 
 ## 6. Gates
 
-Run from `sukima/`:
+Run from `kanso/`:
 
 ```sh
 ./scripts/check.sh

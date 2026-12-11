@@ -1,6 +1,6 @@
 # The book face
 
-`SukimaSerifSC-Regular.woff2` is the face Sukima sets novels in: a Song-style
+`KansoSerifSC-Regular.woff2` is the face Kanso sets novels in: a Song-style
 serif for Chinese prose, with Latin and punctuation to match.
 
 ## Where it came from
@@ -11,7 +11,7 @@ serif for Chinese prose, with Latin and punctuation to match.
 - **License**: the SIL Open Font License 1.1, in [`OFL.txt`](./OFL.txt).
   Copyright © 2017–2024 Adobe. Noto fonts specify no reserved font name, so
   the subset may be renamed.
-- **Name of the subset**: `Sukima Serif SC` (PostScript `SukimaSerifSC-Regular`),
+- **Name of the subset**: `Kanso Serif SC` (PostScript `KansoSerifSC-Regular`),
   so a full Noto Serif SC installed on the system is never mistaken for it.
 
 ## What the subset holds
@@ -21,7 +21,7 @@ ASCII, Latin-1, general punctuation, CJK symbols and punctuation, and halfwidth
 and fullwidth forms: 7,518 glyphs, 1.5 MB as WOFF2, against 11.6 MB of source.
 
 A character the subset lacks is drawn by the system serif, the next family in
-the reader's font list (`Sukima Serif SC, serif`). Rare names and dialects can
+the reader's font list (`Kanso Serif SC, serif`). Rare names and dialects can
 fall back that way; common prose does not.
 
 ## Rebuilding it

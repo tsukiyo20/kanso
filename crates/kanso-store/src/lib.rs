@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, params};
-use sukima_core::{
+use kanso_core::{
     Book, BookFormat, BookId, BookSource, Error, Library, Position, ReadingProgress, Result,
 };
+use rusqlite::{Connection, OptionalExtension, params};
 
 pub use covers::CoverCache;
 pub use images::ImageCache;
@@ -203,7 +203,7 @@ impl Store {
             .map_err(database)?;
         if version > SCHEMA_VERSION {
             return Err(Error::Corrupt(format!(
-                "library database version {version} is newer than this Sukima ({SCHEMA_VERSION})"
+                "library database version {version} is newer than this Kanso ({SCHEMA_VERSION})"
             )));
         }
         connection.execute_batch(SCHEMA).map_err(database)?;
@@ -717,7 +717,7 @@ fn json(error: serde_json::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sukima_core::{Book, BookFormat, BookSource, ReadingProgress};
+    use kanso_core::{Book, BookFormat, BookSource, ReadingProgress};
 
     fn library() -> Library {
         let mut library = Library::new();
@@ -743,7 +743,7 @@ mod tests {
 
     fn store() -> (tempfile::TempDir, Store) {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(directory.path().join("nested/sukima.db")).unwrap();
+        let store = Store::open(directory.path().join("nested/kanso.db")).unwrap();
         (directory, store)
     }
 
@@ -768,7 +768,7 @@ mod tests {
     #[test]
     fn reopening_keeps_the_library() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sukima.db");
+        let path = directory.path().join("kanso.db");
         let library = library();
         {
             let store = Store::open(&path).unwrap();
@@ -786,7 +786,7 @@ mod tests {
     #[test]
     fn preferences_survive_reopening() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sukima.db");
+        let path = directory.path().join("kanso.db");
         {
             let store = Store::open(&path).unwrap();
             assert_eq!(store.setting("locale").unwrap(), None);
@@ -852,7 +852,7 @@ mod tests {
     #[test]
     fn a_newer_schema_is_refused() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sukima.db");
+        let path = directory.path().join("kanso.db");
         {
             let connection = Connection::open(&path).unwrap();
             connection.pragma_update(None, "user_version", 99).unwrap();
@@ -1024,7 +1024,7 @@ mod tests {
     #[test]
     fn a_version_one_database_gains_the_cache_tables() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sukima.db");
+        let path = directory.path().join("kanso.db");
         {
             let connection = Connection::open(&path).unwrap();
             connection
@@ -1135,7 +1135,7 @@ mod tests {
     #[test]
     fn an_empty_chapter_from_version_two_is_fetched_again() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("sukima.db");
+        let path = directory.path().join("kanso.db");
         {
             let store = Store::open(&path).unwrap();
             store.upsert_book(&remote_book()).unwrap();

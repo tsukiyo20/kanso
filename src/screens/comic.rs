@@ -5,9 +5,9 @@
 //! arrives and the reader's place is a page index, so a chapter can be left
 //! and reopened without losing it.
 
+use kanso_formats::ChapterBody;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use sukima_formats::ChapterBody;
 
 use crate::comic::{
     ComicMode, Direction, Page, STAGE_MARGIN, STRIP_GAP, clamp_pan, fitted, strip_layout,

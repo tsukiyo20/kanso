@@ -1,6 +1,6 @@
 # Architecture
 
-Sukima is a Rust application in four layers. The rule that keeps it maintainable is
+Kanso is a Rust application in four layers. The rule that keeps it maintainable is
 simple: **only the top layer knows about NSH**. Everything below it is ordinary Rust
 that can be tested without a window.
 
@@ -9,11 +9,11 @@ that can be tested without a window.
 │ src/            NSH app: screens, widgets, signals       │
 │                 windows · text layout · input · files    │
 ├──────────────────────────────────────────────────────────┤
-│ crates/sukima-formats    TXT · EPUB · CBZ → chapters     │
-│ crates/sukima-wenku8     Wenku8 pages → chapters         │
-│ crates/sukima-store      SQLite library and source cache  │
+│ crates/kanso-formats    TXT · EPUB · CBZ → chapters     │
+│ crates/kanso-wenku8     Wenku8 pages → chapters         │
+│ crates/kanso-store      SQLite library and source cache  │
 ├──────────────────────────────────────────────────────────┤
-│ crates/sukima-core       Book · Library · ReadingProgress│
+│ crates/kanso-core       Book · Library · ReadingProgress│
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -35,7 +35,7 @@ are read one at a time: a decoded volume would not fit in memory beside the libr
 ## Reading a book
 
 1. The app calls `pick_paths` (NSH's file dialog) and gets paths.
-2. `sukima-formats::import` runs on `blocking`, off the engine thread: detect the
+2. `kanso-formats::import` runs on `blocking`, off the engine thread: detect the
    format, parse it, return `ImportedBook` (metadata, chapters, optional cover bytes).
 3. The book and its place are written to the SQLite store and the shelf signal is set.
 4. Opening a book re-reads the file in the background and sets `Opened` on the reader
@@ -171,7 +171,7 @@ second light: a view switch is a switch of layout, not of theme.
 ## The book face
 
 Novels are set in a serif CJK face that ships with the app:
-`assets/fonts/SukimaSerifSC-Regular.woff2`, a GB 2312 subset of Noto Serif SC
+`assets/fonts/KansoSerifSC-Regular.woff2`, a GB 2312 subset of Noto Serif SC
 renamed and cut down by `scripts/subset-font.py` (its provenance and license are in
 `assets/fonts/README.md`). The `#[native_module]` function ships it with
 `registry.assets(assets!())`, so the engine registers it before the first frame;
@@ -192,7 +192,7 @@ view carries an `ElementRef`; when the panel first lays out, it scrolls to
 
 A Wenku8 book has no file of its own. `BookSource::Wenku8` keeps its numeric id and
 `BookFormat::Web` tells the shelf it is a web book. Adding one takes a page address or a
-number (`sukima_wenku8::parse_book_id`), fetches the book page, reads its title, author,
+number (`kanso_wenku8::parse_book_id`), fetches the book page, reads its title, author,
 cover and catalog address, then fetches the catalog. The cover is downloaded once and
 stored beside the other covers.
 
@@ -209,7 +209,7 @@ sizes live in `remote_images`; the encoded JPEGs live in `illustrations/` beside
 covers. The database never holds the bytes. A fetched chapter page fills the image rows,
 and the reader then fetches the missing files one at a time, updating the gallery as each
 arrives; a complete chapter gets an empty body row so a whole-book download sees it as
-done. `sukima_formats::image_dimensions` reads each image's size before it is displayed,
+done. `kanso_formats::image_dimensions` reads each image's size before it is displayed,
 so the gallery can reserve the right height without decoding every picture into memory.
 
 Chapters are fetched lazily. `OpenedChapter` has a heading, an optional body and its
@@ -235,8 +235,8 @@ contents panel's **Check** asks for it explicitly. The fetched catalog is merged
 and the reader stays on the chapter URL they were on. A catalog that cannot be fetched,
 because the app is offline, leaves the cached one in place.
 
-`src/source.rs` is the transport. It calls NSH's `fetch` with Sukima's own user agent and
-decodes the response with `sukima_wenku8::decode_page`, which follows the page's `charset`
+`src/source.rs` is the transport. It calls NSH's `fetch` with Kanso's own user agent and
+decodes the response with `kanso_wenku8::decode_page`, which follows the page's `charset`
 (GBK, GB2312, Big5, UTF-8; GB18030 when it says nothing). The parsers themselves never
 touch the network, so they are tested against synthetic markup without a connection.
 
@@ -249,7 +249,7 @@ which is why imports and the window are listed too.
 ## Reading a comic
 
 A CBZ chapter is a list of archive entries, and a page is decoded when it is shown.
-`sukima-formats::page_image` reads the entry and decodes it to straight RGBA;
+`kanso-formats::page_image` reads the entry and decodes it to straight RGBA;
 `src/state.rs` runs that on a worker thread, keeps the last eight pages in an LRU
 (`src/comic.rs::PageCache`) and asks for the next view's pages at the same time, so a
 turn rarely waits. A page that arrives after the reader moved on is dropped by the
@@ -281,23 +281,23 @@ Covers, imported books and illustration JPEGs stay on disk; the cache holds text
 image index, not image bytes or archives.
 
 **Formats are parsed, not rendered.** EPUB gives chapters, not CSS. The reader owns the
-typography: measure, line height, justification and spacing come from Sukima's theme, not
+typography: measure, line height, justification and spacing come from Kanso's theme, not
 from the file. This is what makes books from different sources look like one library.
 
 **Comic pages are decoded on demand.** CBZ gives entry names; the reader asks
-`sukima-formats::page_image` for the pages it shows and hands the pixels to NSH
+`kanso-formats::page_image` for the pages it shows and hands the pixels to NSH
 (`ImageSrc::rgba`). The pages are decoded away from the engine thread, the last few are
 kept, and the next view is decoded behind the current one.
 
 ## Testing
 
-- `sukima-core`: library semantics and progress.
-- `sukima-formats`: decoding, heading detection, EPUB package parsing, CBZ page order,
+- `kanso-core`: library semantics and progress.
+- `kanso-formats`: decoding, heading detection, EPUB package parsing, CBZ page order,
   with fixtures built in the tests.
-- `sukima-store`: books and progress round trips, schema versions, covers, the
+- `kanso-store`: books and progress round trips, schema versions, covers, the
   catalog/chapter cache and the illustration index (including refresh, deletion and an
   older-schema upgrade).
-- `sukima-wenku8`: GBK decoding, book ids, and page parsers, including illustration pages,
+- `kanso-wenku8`: GBK decoding, book ids, and page parsers, including illustration pages,
   against synthetic markup shaped like captured pages.
 - The app's pagination (`src/pagination.rs`): page counts, offsets, reflow and the
   chapter's ends, without a window.

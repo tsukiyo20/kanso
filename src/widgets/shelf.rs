@@ -20,9 +20,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use kanso_core::{Book, BookFormat, BookSource};
 use nsh_core::canvas::CanvasGradient;
 use nsh_core::prelude::*;
-use sukima_core::{Book, BookFormat, BookSource};
 
 use crate::state::AppState;
 use crate::theme::cover_tint;

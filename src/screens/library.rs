@@ -4,9 +4,9 @@
 //! flat cover index; the shelf is a second, packed bank of physical volumes
 //! that can be switched with the same selected book.
 
+use kanso_core::{Book, BookFormat, BookSource, ReadingProgress, Sort};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
-use sukima_core::{Book, BookFormat, BookSource, ReadingProgress, Sort};
 
 use crate::preferences::ViewMode;
 use crate::state::{AppState, ShelfFilter};
@@ -233,7 +233,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
                         .flex_col()
                         .gap(px(2.0))
                         .child(
-                            text("Sukima")
+                            text("Kanso")
                                 .font_family(display_family())
                                 .text_size(px(type_size::TITLE))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -300,7 +300,7 @@ fn brand_mark(size: f32) -> View {
         .justify_center()
         .bg(palette.ink)
         .child(
-            text("S")
+            text("K")
                 .font_family(display_family())
                 .text_size(px(size * 0.66))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -391,7 +391,7 @@ fn header(state: AppState, layout: Layout) -> View {
     let wenku8 = state.clone();
     let import = state.clone();
     let more = state.clone();
-    let kicker = format!("SUKIMA / LIBRARY / {books:02}");
+    let kicker = format!("KANSO / LIBRARY / {books:02}");
 
     view()
         .w_full()
@@ -1850,7 +1850,7 @@ fn archive_place(
     started: bool,
     open: AppState,
     details: AppState,
-    id: sukima_core::BookId,
+    id: kanso_core::BookId,
     upnext: Vec<(String, usize)>,
     compact: bool,
 ) -> View {
@@ -2166,7 +2166,7 @@ fn sheet_head(state: AppState, _book: Book) -> View {
                 .flex_col()
                 .gap(px(2.0))
                 .child(
-                    text("SUKIMA / LIBRARY")
+                    text("KANSO / LIBRARY")
                         .font_family(mono_family())
                         .text_size(px(type_size::MICRO))
                         .letter_spacing(px(1.5))
@@ -2678,7 +2678,7 @@ fn when_only(_book: &Book, progress: Option<&ReadingProgress>) -> String {
     let Some(progress) = progress else {
         return t!("library.on_shelf");
     };
-    let now = sukima_core::now_ms();
+    let now = kanso_core::now_ms();
     let days = ((now - progress.updated_at).max(0) as f64 / 86_400_000.0).floor() as i64;
     if days < 1 {
         t!("library.today").to_string()

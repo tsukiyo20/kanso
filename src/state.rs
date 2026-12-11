@@ -13,18 +13,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use nsh_core::WheelDelta;
-use nsh_core::file_dialog::{FileFilter, OpenDialog};
-use nsh_core::prelude::*;
-use sukima_core::{
+use kanso_core::{
     Book, BookFormat, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms,
 };
-use sukima_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook, image_dimensions};
-use sukima_store::{
+use kanso_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook, image_dimensions};
+use kanso_store::{
     CachedCatalog, CachedChapter, CachedImage, ChapterEntry, CoverCache, ImageCache, ImageFile,
     Store,
 };
-use sukima_wenku8::{BookId as WenkuBookId, ChapterRef};
+use kanso_wenku8::{BookId as WenkuBookId, ChapterRef};
+use nsh_core::WheelDelta;
+use nsh_core::file_dialog::{FileFilter, OpenDialog};
+use nsh_core::prelude::*;
 
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
@@ -338,12 +338,12 @@ pub struct AppState {
 impl AppState {
     /// The state, with the library loaded from the data directory.
     pub fn new() -> Self {
-        let directory = std::env::var_os("SUKIMA_DATA_DIR")
+        let directory = std::env::var_os("KANSO_DATA_DIR")
             .filter(|value| !value.is_empty())
             .map(std::path::PathBuf::from)
             .or_else(data_dir);
         let store = directory.as_ref().and_then(|directory| {
-            match Store::open(directory.join("sukima.db")) {
+            match Store::open(directory.join("kanso.db")) {
                 Ok(store) => Some(Arc::new(store)),
                 Err(error) => {
                     log::warn!("library: {error}");
@@ -1142,7 +1142,7 @@ impl AppState {
         // the reader shows).
         Owner::detached().run(move || {
             spawn(async move {
-                match blocking(move || sukima_formats::import(&path)).await {
+                match blocking(move || kanso_formats::import(&path)).await {
                     Ok(Ok(imported)) => {
                         // A library entry from before covers were kept gets
                         // its cover the first time the book is opened.
@@ -1169,7 +1169,7 @@ impl AppState {
                         }
                     }
                     Ok(Err(error)) => {
-                        log::warn!("sukima: import failed: {error}");
+                        log::warn!("kanso: import failed: {error}");
                         state.notice.set(Some(
                             t!("notice.open_failed", title = label, error = error)
                                 .to_string()
@@ -1177,7 +1177,7 @@ impl AppState {
                         ));
                     }
                     Err(error) => {
-                        log::warn!("sukima: task failed: {error}");
+                        log::warn!("kanso: task failed: {error}");
                         state.notice.set(Some(format!("{label}: {error}").into()));
                     }
                 }
@@ -1208,7 +1208,7 @@ impl AppState {
                 };
                 for path in paths {
                     let label = path.display().to_string();
-                    match blocking(move || sukima_formats::import(&path)).await {
+                    match blocking(move || kanso_formats::import(&path)).await {
                         Ok(Ok(mut imported)) => {
                             if let Some(cover) = imported.cover.as_ref() {
                                 imported.book.cover = state.store_cover(&imported.book.id, cover);
@@ -1256,7 +1256,7 @@ impl AppState {
                 .set(Some(t!("wenku.body").to_string().into()));
             return;
         }
-        let Some(id) = sukima_wenku8::parse_book_id(&input) else {
+        let Some(id) = kanso_wenku8::parse_book_id(&input) else {
             self.wenku8_error
                 .set(Some(t!("wenku.invalid", input = input).to_string().into()));
             return;
@@ -2621,7 +2621,7 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                match blocking(move || sukima_formats::page_sizes(&path, &entries)).await {
+                match blocking(move || kanso_formats::page_sizes(&path, &entries)).await {
                     Ok(Ok(list)) => sizes.set(Some(Sizes::new(list))),
                     Ok(Err(error)) => {
                         log::warn!("comic: {error}");
@@ -2663,7 +2663,7 @@ impl AppState {
                     }
                     let path = path.clone();
                     let name = entry.clone();
-                    let decoded = blocking(move || sukima_formats::page_image(&path, &name)).await;
+                    let decoded = blocking(move || kanso_formats::page_image(&path, &name)).await;
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
                         Ok(Ok(decoded)) => {
@@ -2746,7 +2746,7 @@ impl AppState {
                     }
                     let path = path.clone();
                     let name = entry.clone();
-                    let decoded = blocking(move || sukima_formats::page_image(&path, &name)).await;
+                    let decoded = blocking(move || kanso_formats::page_image(&path, &name)).await;
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
                         Ok(Ok(decoded)) => {
@@ -3022,7 +3022,7 @@ fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgres
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sukima_core::BookFormat;
+    use kanso_core::BookFormat;
 
     fn book(title: &str, author: Option<&str>) -> Book {
         let book = Book::new(
@@ -3042,11 +3042,11 @@ mod tests {
 
     #[test]
     fn a_search_matches_titles_and_authors() {
-        let book = book("纸上的灯", Some("Sukima"));
+        let book = book("纸上的灯", Some("Kanso"));
         assert!(matches(&book, ""));
         assert!(matches(&book, "   "));
         assert!(matches(&book, "纸上"));
-        assert!(matches(&book, "sukima"), "authors are searched case aside");
+        assert!(matches(&book, "kanso"), "authors are searched case aside");
         assert!(!matches(&book, "长夜"));
     }
 

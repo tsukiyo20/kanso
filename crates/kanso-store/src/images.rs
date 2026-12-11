@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sukima_core::{BookId, Result};
+use kanso_core::{BookId, Result};
 
 use crate::CoverCache;
 

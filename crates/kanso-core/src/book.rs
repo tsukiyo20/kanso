@@ -60,7 +60,7 @@ pub enum BookFormat {
 }
 
 impl BookFormat {
-    /// Every format Sukima imports from a file.
+    /// Every format Kanso imports from a file.
     pub const ALL: [Self; 3] = [Self::Text, Self::Epub, Self::Cbz];
 
     /// The file extension books of this format use.

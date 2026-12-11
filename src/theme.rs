@@ -1,4 +1,4 @@
-//! Sukima's look: milk paper, black ink, and one sage mark.
+//! Kanso's look: milk paper, black ink, and one sage mark.
 //!
 //! The palette is deliberately small. Controls, labels and rules recede;
 //! the books, their covers and the one accent are what the eye should find.
@@ -9,7 +9,7 @@ use nsh_base::theme as theme_source;
 use nsh_core::prelude::*;
 
 /// The face novels are set in: a serif CJK subset shipped with the app.
-pub const BOOK: FontAsset = asset!("fonts/SukimaSerifSC-Regular.woff2");
+pub const BOOK: FontAsset = asset!("fonts/KansoSerifSC-Regular.woff2");
 
 /// The reader's font list: the bundled face, and the system serif for the
 /// characters the subset leaves out.
@@ -21,7 +21,7 @@ pub fn book_family() -> &'static str {
 /// Display type: Apple's New York, with Songti for CJK, and the book face
 /// as the last resort.
 pub fn display_family() -> &'static str {
-    "New York, Songti SC, Sukima Serif SC, serif"
+    "New York, Songti SC, Kanso Serif SC, serif"
 }
 
 /// Archive codes, counts and progress numerals.
@@ -29,7 +29,7 @@ pub fn mono_family() -> &'static str {
     "SF Mono, Menlo, monospace"
 }
 
-/// Every color Sukima draws with, by semantic role.
+/// Every color Kanso draws with, by semantic role.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     /// The page behind everything.
@@ -173,8 +173,8 @@ mod tests {
 
     #[test]
     fn the_book_face_is_the_family_the_reader_names() {
-        assert_eq!(BOOK.family, "Sukima Serif SC");
-        assert_eq!(book_family(), "Sukima Serif SC, serif");
+        assert_eq!(BOOK.family, "Kanso Serif SC");
+        assert_eq!(book_family(), "Kanso Serif SC, serif");
     }
 
     #[test]

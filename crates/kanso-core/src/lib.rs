@@ -1,9 +1,9 @@
-//! The domain model of Sukima.
+//! The domain model of Kanso.
 //!
 //! Everything here is plain data with no I/O: what a book is, where it came
 //! from, how far the reader got in it, and the library that holds them. The
-//! importers in `sukima-formats`, the persistence in `sukima-store` and the
-//! NSH views in the `sukima` crate all speak these types.
+//! importers in `kanso-formats`, the persistence in `kanso-store` and the
+//! NSH views in the `kanso` crate all speak these types.
 
 mod book;
 mod error;

@@ -1,9 +1,9 @@
 _version: 2
 
 app.tagline:
-  en: the space between
-  zh-CN: 文字之间的余白
-  zh-Hant: 文字之間的餘白
+  en: quiet reading, pared back
+  zh-CN: 简素阅读，归于本质
+  zh-Hant: 簡素閱讀，歸於本質
 
 nav.library:
   en: CATALOG

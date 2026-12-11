@@ -1,6 +1,6 @@
-# What Sukima needs from NSH
+# What Kanso needs from NSH
 
-Sukima is built on [Native Shell](https://github.com/longbridge/nsh) 0.8. This page records
+Kanso is built on [Native Shell](https://github.com/longbridge/nsh) 0.8. This page records
 what NSH already gives us, what it does not, and which gaps belong in NSH at all — because
 NSH's contribution guide draws that line sharply, and most of what an app wants is not
 NSH's business.
@@ -25,7 +25,7 @@ That test is what we apply below.
 
 ## What NSH already covers
 
-| Sukima needs | NSH 0.8 |
+| Kanso needs | NSH 0.8 |
 |---|---|
 | A Rust-only app, no JS runtime | `nsh.json` `"rust"` + `"root"`; `#[component]`, `#[native_module]` |
 | Opening files | `pick_paths(OpenDialog::files().filter(..))` — native panels on macOS, Windows, Linux |
@@ -45,7 +45,7 @@ That test is what we apply below.
 | Persistence | `data_dir()` plus the app's own SQLite file |
 | Packaging | `nsh package` for macOS, Windows and Linux |
 
-Sukima's first three milestones need no change to NSH beyond the indent below, which
+Kanso's first three milestones need no change to NSH beyond the indent below, which
 shipped in 0.8.
 
 ## The gaps
@@ -64,7 +64,7 @@ the offset belongs to the paragraph, inside the text engine. NSH now has `textIn
 start and after every `\n`, on every engine. A value that is not positive is no indent on
 every backend, as documented in NSH's `docs/dev/text.md`.
 
-The change shipped in NSH 0.8.0, and Sukima asks for 0.8.0: the reader sets
+The change shipped in NSH 0.8.0, and Kanso asks for 0.8.0: the reader sets
 `text_indent(px(36.0))` on the chapter text, two characters at the page's 18 pt type, so
 every paragraph starts in without a character entering the text. Prefixing `　　` stays
 rejected: it would corrupt every saved position.
@@ -76,7 +76,7 @@ attribute, placement above the base run, and per-backend support (CoreText has n
 Android has `RubySpan`, the web has `<ruby>`; DirectWrite and Pango would need it built). It
 is not needed for Chinese novels or comics and would be a large cross-backend feature.
 
-When Sukima reaches a Japanese typography milestone, we open an issue with the same four-point
+When Kanso reaches a Japanese typography milestone, we open an issue with the same four-point
 case; until then it stays out.
 
 ### 3. Vertical writing (`writing-mode: vertical-rl`) — later, and a new direction
@@ -85,12 +85,12 @@ Setting a novel top-to-bottom and right-to-left is the strongest visual signatur
 Japanese book, and the reference reader implemented it by hand. In NSH it would need vertical
 line progression, vertical glyph forms, selection and hit-testing in two directions, on every
 backend — a new section of the documentation, which NSH says to question hardest. It is not in
-Sukima's first milestones, and an issue is not worth opening until the reading experience
+Kanso's first milestones, and an issue is not worth opening until the reading experience
 justifies the cost.
 
 ## What stays out of NSH
 
-Per the guide, these belong to Sukima's crates, not to NSH:
+Per the guide, these belong to Kanso's crates, not to NSH:
 
 - EPUB, CBZ and TXT parsing; Wenku8's pages.
 - The library file, the import pipeline and reading progress.

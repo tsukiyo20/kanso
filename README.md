@@ -1,10 +1,10 @@
-# Sukima
+# Kanso
 
 A quiet reader for novels and comics: the books on your disk, and the serials you
 follow online.
 
-*Sukima* is the space between things — between two books on a shelf, between
-two panels, between the pages of a day. Light comes through it.
+*Kanso* (簡素) is simplicity pared back to what matters — paper, ink, and the
+book in front of you, without the clutter around it.
 
 ## Status
 
@@ -61,7 +61,7 @@ What works today:
   every chapter read are kept in SQLite. **Download all** fills the missing chapters for
   offline reading; **Check** refreshes a cached catalog, keeping chapter text for URLs the
   site still lists. Illustration chapters are downloaded image by image into
-  `illustrations/` and shown as a vertical gallery. Parsing lives in `sukima-wenku8`; the
+  `illustrations/` and shown as a vertical gallery. Parsing lives in `kanso-wenku8`; the
   app's `src/source.rs` is the transport.
 
 Not there yet: Wenku8 login and the official TXT package, vertical text and ruby.
@@ -95,12 +95,12 @@ the platform crate directly.
 │   ├── ui/               styled controls, tokens, icons, title bar, preview
 │   └── widgets/          the shelf and cover illustrations
 ├── crates/
-│   ├── sukima-core/      the domain: Book, Library, progress
-│   ├── sukima-formats/   TXT, EPUB and CBZ importers
-│   ├── sukima-store/     the SQLite library and source cache
-│   └── sukima-wenku8/    Wenku8 URLs, page decoding and parsers
+│   ├── kanso-core/      the domain: Book, Library, progress
+│   ├── kanso-formats/   TXT, EPUB and CBZ importers
+│   ├── kanso-store/     the SQLite library and source cache
+│   └── kanso-wenku8/    Wenku8 URLs, page decoding and parsers
 ├── locales/app.yml       every string, in English, 简体中文 and 繁體中文
-├── docs/                 architecture, roadmap, what Sukima asks of NSH
+├── docs/                 architecture, roadmap, what Kanso asks of NSH
 ├── nsh.json              the NSH app: name, id, window, file types
 └── theme.json            design tokens
 ```
@@ -114,5 +114,5 @@ that knows about windows and text layout. See [docs/architecture.md](docs/archit
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Sukima links [NSH](https://github.com/longbridge/nsh), which is Apache-2.0 and
+Kanso links [NSH](https://github.com/longbridge/nsh), which is Apache-2.0 and
 compatible with the GPLv3.

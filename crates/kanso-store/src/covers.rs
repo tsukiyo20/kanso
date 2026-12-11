@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sukima_core::{BookId, Error, Result};
+use kanso_core::{BookId, Error, Result};
 
 /// The extensions a cover may have, in the order a lookup tries them.
 const EXTENSIONS: [&str; 6] = ["jpg", "png", "webp", "gif", "avif", "bmp"];

@@ -6,7 +6,7 @@
 //! here, so the parsing is testable without a network and the transport
 //! stays replaceable.
 //!
-//! Only the parts Sukima needs are read: a book's title, author and cover,
+//! Only the parts Kanso needs are read: a book's title, author and cover,
 //! the address of its catalog, its chapter list, and a chapter's text. Page
 //! bytes are decoded here too, because Wenku8 serves GBK and the transport
 //! only deals in bytes.

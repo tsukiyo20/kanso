@@ -216,7 +216,7 @@ fn about_section() -> View {
                         .text_color(palette.faint),
                 )
                 .child(
-                    text("Sukima")
+                    text("Kanso")
                         .text_size(px(type_size::MICRO))
                         .text_color(palette.faint),
                 ),

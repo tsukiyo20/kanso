@@ -19,9 +19,9 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use sukima_core::{Book, BookFormat, BookId, BookSource, Error, Result};
+use kanso_core::{Book, BookFormat, BookId, BookSource, Error, Result};
 
-pub(crate) use sukima_core::now_ms;
+pub(crate) use kanso_core::now_ms;
 
 /// What one imported file held.
 #[derive(Debug, Clone)]

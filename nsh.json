@@ -1,6 +1,6 @@
 {
-  "name": "Sukima",
-  "id": "dev.sukima.reader",
+  "name": "Kanso",
+  "id": "dev.kanso.reader",
   "version": "0.1.0",
   "build": 1,
   "nsh": ">=0.8, <0.9",
@@ -14,7 +14,7 @@
     "zh-Hant"
   ],
   "window": {
-    "title": "Sukima",
+    "title": "Kanso",
     "defaultSize": {
       "width": 1280,
       "height": 800

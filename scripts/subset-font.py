@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Rebuilds assets/fonts/SukimaSerifSC-Regular.woff2 from Noto Serif SC.
+"""Rebuilds assets/fonts/KansoSerifSC-Regular.woff2 from Noto Serif SC.
 
 The book face is Noto Serif SC, subset to the characters a Chinese novel
 almost always uses and renamed, so a system's own Noto Serif SC is never
@@ -17,8 +17,8 @@ from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
 
 # The family and full name the subset registers under.
-FAMILY = "Sukima Serif SC"
-POSTSCRIPT = "SukimaSerifSC-Regular"
+FAMILY = "Kanso Serif SC"
+POSTSCRIPT = "KansoSerifSC-Regular"
 
 # The blocks every book needs: ASCII, Latin-1, general punctuation, CJK
 # symbols and punctuation, and halfwidth and fullwidth forms.
@@ -78,4 +78,4 @@ def main(source: str, output: str) -> None:
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: subset-font.py NotoSerifSC-Regular.otf")
-    main(sys.argv[1], "assets/fonts/SukimaSerifSC-Regular.woff2")
+    main(sys.argv[1], "assets/fonts/KansoSerifSC-Regular.woff2")

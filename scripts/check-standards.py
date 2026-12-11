@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enforce Sukima's mechanical engineering standards.
+"""Enforce Kanso's mechanical engineering standards.
 
 The rules are normative in docs/engineering-standards.md. This script checks
 the ones that can be read from source; compiler privacy and tests check the

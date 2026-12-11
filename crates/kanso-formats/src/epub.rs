@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use kanso_core::{Book, BookFormat, BookSource, Error, Result};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
-use sukima_core::{Book, BookFormat, BookSource, Error, Result};
 use zip::ZipArchive;
 
 use crate::util;
@@ -21,7 +21,7 @@ struct Item {
     media_type: String,
 }
 
-/// The parts of the OPF Sukima reads.
+/// The parts of the OPF Kanso reads.
 #[derive(Debug, Default)]
 struct Package {
     title: Option<String>,
@@ -149,7 +149,7 @@ fn rootfile(xml: &str) -> Option<String> {
     }
 }
 
-/// Reads the OPF into the parts Sukima needs.
+/// Reads the OPF into the parts Kanso needs.
 fn parse_package(xml: &str) -> Result<Package> {
     let mut package = Package::default();
     let mut reader = Reader::from_str(xml);
@@ -232,7 +232,7 @@ fn parse_package(xml: &str) -> Result<Package> {
     Ok(package)
 }
 
-/// A text element of the OPF Sukima reads.
+/// A text element of the OPF Kanso reads.
 #[derive(Debug, Clone, Copy)]
 enum Field {
     Title,

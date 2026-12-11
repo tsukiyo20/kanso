@@ -3,7 +3,7 @@
 //! EPUB chapters are XHTML; the reader shows their text, not their styling.
 //! [`html_to_text`] keeps the words, the paragraph breaks and nothing else.
 
-/// One named entity Sukima understands, besides numeric ones.
+/// One named entity Kanso understands, besides numeric ones.
 const NAMED: [(&str, char); 14] = [
     ("amp", '&'),
     ("lt", '<'),
@@ -51,7 +51,7 @@ pub(crate) fn unescape_entities(text: &str) -> String {
     out
 }
 
-/// The character `name` stands for, when it is one Sukima knows.
+/// The character `name` stands for, when it is one Kanso knows.
 fn entity(name: &str) -> Option<char> {
     if let Some(number) = name.strip_prefix('#') {
         let value = if let Some(hex) = number.strip_prefix(['x', 'X']) {

@@ -10,9 +10,9 @@
 //! hold, rounded down to a multiple of the line height, so a page boundary
 //! never cuts a line in half.
 
+use kanso_core::BookFormat;
+use kanso_formats::ChapterBody;
 use nsh_core::prelude::*;
-use sukima_core::BookFormat;
-use sukima_formats::ChapterBody;
 
 use crate::state::AppState;
 use crate::theme::book_family;

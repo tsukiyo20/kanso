@@ -1,4 +1,4 @@
-//! Runs Sukima directly on the machine's native desktop backend.
+//! Runs Kanso directly on the machine's native desktop backend.
 
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
@@ -13,11 +13,11 @@ use nsh_platform_windows as platform;
 fn main() -> impl std::process::Termination {
     env_logger::init();
     platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<sukima::App>()),
+        platform::AppSource::Rust(platform::Root::of::<kanso::App>()),
         platform::AppOptions {
-            title: "Sukima".to_owned(),
+            title: "Kanso".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            app_id: "dev.sukima.reader".to_owned(),
+            app_id: "dev.kanso.reader".to_owned(),
             size: (1280, 800),
             ..Default::default()
         },

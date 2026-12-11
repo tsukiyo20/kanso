@@ -1,4 +1,4 @@
-//! Sukima's own UI layer: tokens, icons and the styled controls the screens
+//! Kanso's own UI layer: tokens, icons and the styled controls the screens
 //! compose. Nothing here decides a screen's workflow; every color, size and
 //! state comes from this layer so the whole app stays one system.
 

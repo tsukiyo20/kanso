@@ -5,8 +5,8 @@
 //! its bindings blank; only the book pulled out to face the reader shows
 //! its art, title and marks.
 
+use kanso_core::{Book, BookFormat, BookSource};
 use nsh_core::prelude::*;
-use sukima_core::{Book, BookFormat, BookSource};
 
 use crate::theme::{binding, display_family, mono_family};
 use crate::ui::tokens::{space, type_size};
@@ -138,7 +138,7 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                 .items_center()
                 .justify_between()
                 .child(
-                    text("SUKIMA")
+                    text("KANSO")
                         .font_family(mono_family())
                         .text_size(px(if detail { 6.5 } else { 5.5 }))
                         .letter_spacing(px(1.4))

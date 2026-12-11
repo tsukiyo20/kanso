@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use sukima_core::{Book, BookFormat, BookSource, Error, Result};
+use kanso_core::{Book, BookFormat, BookSource, Error, Result};
 
 use crate::util;
 use crate::{Chapter, ChapterBody, ImportedBook};

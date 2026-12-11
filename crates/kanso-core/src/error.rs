@@ -7,7 +7,7 @@ pub enum Error {
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 
-    /// The file is not a format Sukima imports.
+    /// The file is not a format Kanso imports.
     #[error("unsupported format: {0}")]
     Unsupported(String),
 
@@ -19,7 +19,7 @@ pub enum Error {
     #[error("text encoding: {0}")]
     Encoding(String),
 
-    /// A source answered with something Sukima does not understand.
+    /// A source answered with something Kanso does not understand.
     #[error("unexpected response: {0}")]
     Protocol(String),
 }

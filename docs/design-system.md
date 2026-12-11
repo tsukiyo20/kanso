@@ -1,11 +1,11 @@
-# Sukima's design system
+# Kanso's design system
 
 This is the standard every screen and component follows. It is intentionally
 small: paper, ink, one sage accent, a serif display face and a quiet UI scale.
 
 ## Targets
 
-Sukima is a desktop reader for macOS, Windows and Linux. Pointer and keyboard
+Kanso is a desktop reader for macOS, Windows and Linux. Pointer and keyboard
 are both first-class; there is no touch-only path. The window is resizable from
 760 × 560, and the layout has three deliberate shapes: compact, tight and full.
 

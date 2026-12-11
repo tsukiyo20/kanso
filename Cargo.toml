@@ -1,5 +1,5 @@
 [package]
-name = "sukima"
+name = "kanso"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,10 +12,10 @@ publish = false
 [workspace]
 resolver = "3"
 members = [
-  "crates/sukima-core",
-  "crates/sukima-formats",
-  "crates/sukima-store",
-  "crates/sukima-wenku8",
+  "crates/kanso-core",
+  "crates/kanso-formats",
+  "crates/kanso-store",
+  "crates/kanso-wenku8",
 ]
 
 [workspace.package]
@@ -23,15 +23,15 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-or-later"
-authors = ["Sukima contributors"]
-repository = "https://github.com/20Tsuki/sukima"
+authors = ["Kanso contributors"]
+repository = "https://github.com/20Tsuki/kanso"
 
 [workspace.dependencies]
 # Local crates.
-sukima-core = { path = "crates/sukima-core" }
-sukima-formats = { path = "crates/sukima-formats" }
-sukima-store = { path = "crates/sukima-store" }
-sukima-wenku8 = { path = "crates/sukima-wenku8" }
+kanso-core = { path = "crates/kanso-core" }
+kanso-formats = { path = "crates/kanso-formats" }
+kanso-store = { path = "crates/kanso-store" }
+kanso-wenku8 = { path = "crates/kanso-wenku8" }
 # Third party.
 encoding_rs = "0.8.44"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
@@ -55,10 +55,10 @@ nsh-core = "0.8.0"
 nsh-base = { version = "0.8.0", default-features = false }
 env_logger = "0.11"
 log = { workspace = true }
-sukima-core = { workspace = true }
-sukima-formats = { workspace = true }
-sukima-store = { workspace = true }
-sukima-wenku8 = { workspace = true }
+kanso-core = { workspace = true }
+kanso-formats = { workspace = true }
+kanso-store = { workspace = true }
+kanso-wenku8 = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.8.0", default-features = false, features = ["net", "shader", "svg", "sound"] }

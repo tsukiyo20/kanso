@@ -1,4 +1,4 @@
-//! The scales and surfaces of Sukima's UI.
+//! The scales and surfaces of Kanso's UI.
 //!
 //! Colors are resolved from the theme tokens in `theme.json`; the app-only
 //! roles live there too. The spacing, type, radius and motion scales below
