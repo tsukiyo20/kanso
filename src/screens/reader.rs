@@ -74,6 +74,7 @@ fn stage_bg() -> AdaptiveColor {
 
 /// The reader screen.
 pub fn reader(state: AppState) -> impl IntoElement {
+    let ending = state.clone();
     let top_state = state.clone();
     let body_state = state.clone();
     let footer_state = state.clone();
@@ -131,6 +132,7 @@ pub fn reader(state: AppState) -> impl IntoElement {
                 footer(footer_state.clone()).into_element()
             }
         }))
+        .child(dynamic(move || closing_page(ending.clone())))
         .child(dynamic(move || immersive_pill(focus_pill_state.clone())))
         .child(dynamic(move || {
             selection_bar_overlay(selection_state.clone())
@@ -2550,6 +2552,99 @@ fn ai_popover_overlay(state: AppState) -> View {
                 .top(px(titlebar::inset() + 52.0))
                 .right(px(20.0))
                 .child(card),
+        )
+}
+
+fn closing_page(state: AppState) -> View {
+    if !state.ending_open() {
+        return view();
+    }
+    let Some(opened) = state.opened() else {
+        return view();
+    };
+    let p = palette();
+    let dismiss = state.clone();
+    let home = state.clone();
+    let reflect = state.clone();
+    let mut actions = view()
+        .flex_row()
+        .gap(px(space::SM))
+        .items_center()
+        .child(button::ghost(t!("reader.library").to_string(), move || {
+            home.close()
+        }));
+    if !state.current_has_images() {
+        actions = actions.child(button::secondary(
+            t!("reader.reflect").to_string(),
+            None,
+            move || reflect.reflect(),
+        ));
+    }
+    if let Some(book) = state.next_book() {
+        let next = state.clone();
+        actions = actions.child(button::primary(
+            t!("reader.next_volume").to_string(),
+            None,
+            move || {
+                next.close();
+                next.open(book.id.clone());
+            },
+        ));
+    }
+    view()
+        .absolute()
+        .inset_0()
+        .z_index(155)
+        .bg(scrim())
+        .items_center()
+        .justify_center()
+        .child(
+            view()
+                .w_full()
+                .max_w(px(440.))
+                .rounded(px(radius::CARD))
+                .bg(p.card)
+                .p(px(space::XL))
+                .flex_col()
+                .items_center()
+                .gap(px(space::LG))
+                .child(
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .justify_end()
+                        .child(button::icon_button(
+                            Glyph::Xmark,
+                            t!("reader.cancel").to_string(),
+                            move || dismiss.dismiss_ending(),
+                        )),
+                )
+                .child(
+                    text(t!("reader.finished").to_string())
+                        .text_color(p.muted)
+                        .text_size(px(type_size::LABEL)),
+                )
+                .child(
+                    text(opened.book.title)
+                        .font_family(book_family())
+                        .number_of_lines(2)
+                        .text_size(px(24.))
+                        .text_color(p.ink),
+                )
+                .child(
+                    text(
+                        t!(
+                            "reader.closing_counts",
+                            marks = state.bookmarks().len(),
+                            notes = state.annotations().len()
+                        )
+                        .to_string(),
+                    )
+                    .text_color(p.muted)
+                    .text_size(px(type_size::LABEL)),
+                )
+                .child(surface::hairline_h())
+                .child(actions),
         )
 }
 

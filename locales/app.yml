@@ -1400,3 +1400,20 @@ comic.crop:
   en: Trim
   zh-CN: 切白边
   zh-Hant: 切白邊
+
+reader.finished:
+  en: Finished
+  zh-CN: 读毕
+  zh-Hant: 讀畢
+reader.reflect:
+  en: Reflect
+  zh-CN: 写读后感
+  zh-Hant: 寫讀後感
+reader.next_volume:
+  en: Next volume
+  zh-CN: 阅读下一卷
+  zh-Hant: 閱讀下一卷
+reader.closing_counts:
+  en: "%{marks} bookmarks · %{notes} notes and highlights"
+  zh-CN: "%{marks} 枚书签 · %{notes} 条摘录与笔记"
+  zh-Hant: "%{marks} 枚書籤 · %{notes} 則摘錄與筆記"

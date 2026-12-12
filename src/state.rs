@@ -630,6 +630,7 @@ pub struct AppState {
     glossary_dst_input: Signal<String>,
     /// Whether the spoiler-free story recap sheet is open.
     ai_recap_open: Signal<bool>,
+    ending: Signal<bool>,
     /// Generated spoiler-free story recap text.
     ai_recap_text: Signal<Option<String>>,
     /// Monotonic token so late AI replies for an earlier chapter/book are dropped.
@@ -909,6 +910,7 @@ impl AppState {
             glossary_src_input: signal(String::new()),
             glossary_dst_input: signal(String::new()),
             ai_recap_open: signal(false),
+            ending: signal(false),
             ai_recap_text: signal(None),
             ai_token: Rc::new(Cell::new(0)),
         };
@@ -2503,8 +2505,35 @@ impl AppState {
         Some((book.clone(), *progress))
     }
 
+    pub fn ending_open(&self) -> bool {
+        self.ending.get()
+    }
+    pub fn dismiss_ending(&self) {
+        self.ending.set(false);
+    }
+    pub fn next_book(&self) -> Option<Book> {
+        let opened = self.opened.get()?;
+        self.library.get().next_volume(&opened.book.id).cloned()
+    }
+    pub fn reflect(&self) {
+        self.dismiss_ending();
+        if self.current_is_comic() {
+            let comic = self.comic.get_untracked();
+            let page = if comic.mode == ComicMode::Strip {
+                self.strip_page.get()
+            } else {
+                comic.page
+            };
+            self.open_note_composer_for_comic_page(page);
+        } else {
+            self.open_note_composer();
+        }
+    }
+
     /// Shows the shelf.
     pub fn close(&self) {
+        self.ending.set(false);
+        self.next_open_token();
         self.dismiss_detail();
         self.search_focused.set(false);
         self.opened.set(None);
@@ -4131,6 +4160,9 @@ impl AppState {
 
     /// Moves `delta` chapters through the open book.
     pub fn turn(&self, delta: isize) {
+        if self.ending.get_untracked() {
+            return;
+        }
         if self.contents.get_untracked() {
             return;
         }
@@ -4140,18 +4172,14 @@ impl AppState {
         let last = opened.chapters.len().saturating_sub(1);
         let next = opened.chapter.saturating_add_signed(delta).min(last);
         if next == opened.chapter {
-            if delta > 0 && !opened.chapters.is_empty() {
-                self.mark_book_finished(&opened.book.id);
-            }
             if delta > 0
-                && let Some(id) = self
-                    .library
-                    .get_untracked()
-                    .next_volume(&opened.book.id)
-                    .map(|b| b.id.clone())
+                && opened
+                    .current()
+                    .is_some_and(|c| c.body.is_some() || !c.images.is_empty())
             {
-                self.close();
-                self.open(id);
+                self.mark_book_finished(&opened.book.id);
+                self.clear_notice();
+                self.ending.set(true);
             }
             return;
         }
@@ -4204,6 +4232,9 @@ impl AppState {
 
     /// Turns `delta` pages; at a chapter's edges, turns the chapter.
     pub fn turn_page(&self, delta: isize) {
+        if self.ending.get_untracked() {
+            return;
+        }
         if self.contents.get_untracked() || self.opened.get_untracked().is_none() {
             return;
         }
@@ -5452,6 +5483,7 @@ impl AppState {
             || self.lightbox.get_untracked().is_some()
             || self.ai_panel_open.get_untracked()
             || self.ai_settings_open.get_untracked()
+            || self.ending.get_untracked()
             || self.ai_recap_open.get_untracked()
     }
 
@@ -5588,6 +5620,10 @@ impl AppState {
             }
             if list.ai_settings_open.get_untracked() {
                 list.close_ai_settings();
+                return;
+            }
+            if list.ending.get_untracked() {
+                list.dismiss_ending();
                 return;
             }
             if list.ai_recap_open.get_untracked() {
@@ -5805,6 +5841,9 @@ impl AppState {
     /// Turns `delta` views through a comic, at the chapter's ends turning
     /// the chapter.
     pub fn turn_comic(&self, delta: isize) {
+        if self.ending.get_untracked() {
+            return;
+        }
         if self.contents.get_untracked() {
             return;
         }
