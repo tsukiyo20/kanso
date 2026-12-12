@@ -952,6 +952,27 @@ impl Store {
         Ok(())
     }
 
+    /// Earlier volumes provide defaults. Local overrides are edited separately
+    /// so deleting a term here never edits another volume's dictionary.
+    pub fn translation_glossary(&self, id: &BookId) -> Result<Vec<(String, String)>> {
+        let connection = self.connection()?;
+        let mut stmt=connection.prepare(
+            "SELECT g.source_term, g.target_term FROM book_glossary g
+             JOIN books b ON b.id=g.book_id JOIN books current_book ON current_book.id=?1
+             WHERE b.id=?1 OR (b.series=current_book.series AND b.series_index<current_book.series_index
+                 AND (b.author IS NULL OR current_book.author IS NULL OR b.author=current_book.author))
+             ORDER BY b.series_index, b.id").map_err(database)?;
+        let rows = stmt
+            .query_map([id.as_str()], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(database)?;
+        let terms = rows
+            .collect::<rusqlite::Result<std::collections::BTreeMap<_, _>>>()
+            .map_err(database)?;
+        Ok(terms.into_iter().collect())
+    }
+
     /// Lists all glossary `(source_term, target_term)` pairs for `book_id`.
     pub fn book_glossary(&self, book_id: &BookId) -> Result<Vec<(String, String)>> {
         let connection = self.connection()?;
@@ -1626,6 +1647,41 @@ mod tests {
         store.remove_book(&id).unwrap();
         assert!(store.bookmarks(&id).unwrap().is_empty());
         assert!(store.annotations(&id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn glossary_inherits_only_prior_volumes_and_respects_local_overrides() {
+        let (_dir, store) = store();
+        for n in 1..=3 {
+            let mut b = library()
+                .get(&"a".into())
+                .unwrap()
+                .clone()
+                .with_series("River", Some(n));
+            b.id = BookId::new(n.to_string());
+            store.upsert_book(&b).unwrap();
+        }
+        let id = BookId::new("2");
+        store
+            .upsert_glossary_term(&"1".into(), "Ada", "艾达")
+            .unwrap();
+        store
+            .upsert_glossary_term(&"3".into(), "secret", "秘密")
+            .unwrap();
+        assert_eq!(
+            store.translation_glossary(&id).unwrap(),
+            [("Ada".into(), "艾达".into())]
+        );
+        store.upsert_glossary_term(&id, "Ada", "爱达").unwrap();
+        assert_eq!(
+            store.translation_glossary(&id).unwrap(),
+            [("Ada".into(), "爱达".into())]
+        );
+        store.remove_glossary_term(&id, "Ada").unwrap();
+        assert_eq!(
+            store.translation_glossary(&id).unwrap(),
+            [("Ada".into(), "艾达".into())]
+        );
     }
 
     #[test]

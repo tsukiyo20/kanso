@@ -1271,9 +1271,9 @@ ai.recap_button:
   zh-CN: 防剧透回顾
   zh-Hant: 防劇透回顧
 ai.glossary_title:
-  en: Book Glossary
-  zh-CN: 本书术语表
-  zh-Hant: 本書術語表
+  en: Local terms · earlier volumes supply defaults
+  zh-CN: 本卷术语 · 默认沿用前卷译名
+  zh-Hant: 本卷術語 · 預設沿用前卷譯名
 ai.glossary_source:
   en: Original term
   zh-CN: 原文词条

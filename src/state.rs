@@ -6494,7 +6494,7 @@ impl AppState {
         self.ai_token.set(token);
         self.ai_busy.set(true);
         self.ai_error.set(None);
-        let glossary = self.book_glossary.get_untracked();
+        let glossary = self.translation_terms(&book_id);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
@@ -6581,7 +6581,7 @@ impl AppState {
         self.ai_token.set(token);
         self.ai_busy.set(true);
         self.ai_error.set(None);
-        let glossary = self.book_glossary.get_untracked();
+        let glossary = self.translation_terms(&book_id);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
@@ -6635,6 +6635,22 @@ impl AppState {
                 }
             });
         });
+    }
+
+    fn translation_terms(&self, id: &BookId) -> Vec<GlossaryEntry> {
+        self.store
+            .as_ref()
+            .and_then(|s| s.translation_glossary(id).ok())
+            .map(|terms| {
+                terms
+                    .into_iter()
+                    .map(|(source_term, target_term)| GlossaryEntry {
+                        source_term,
+                        target_term,
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|| self.book_glossary.get_untracked())
     }
 
     /// Saves a new source→target glossary term for the currently open book.
