@@ -347,6 +347,8 @@ fn immersive_pill(state: AppState) -> View {
 
 /// The page on the desk, centered in what the window leaves.
 fn body(state: AppState, measure: Signal<f32>, body_height: Signal<f32>) -> impl IntoElement {
+    let swipe = state.clone();
+    let start = std::cell::Cell::new(None);
     let wheeled = state.clone();
     let page_state = state;
     let sized = measure;
@@ -359,6 +361,49 @@ fn body(state: AppState, measure: Signal<f32>, body_height: Signal<f32>) -> impl
         .justify_center()
         .px(px(space::XL))
         .bg(stage_bg())
+        .on_touch(move |event: &nsh_core::TouchEvent| {
+            let [point] = event.points.as_slice() else {
+                start.set(None);
+                return;
+            };
+            if point.pointer_type != nsh_core::PointerType::Touch {
+                return;
+            }
+            match event.phase {
+                nsh_core::TouchPhase::Start => {
+                    start.set(Some((point.id, point.page, event.timestamp)))
+                }
+                nsh_core::TouchPhase::Cancel => start.set(None),
+                nsh_core::TouchPhase::End => {
+                    let Some((id, from, time)) = start.take() else {
+                        return;
+                    };
+                    if point.id != id || swipe.current_has_images() || swipe.contents_open() {
+                        return;
+                    }
+                    let comic = swipe.comic_untracked();
+                    let rtl = if swipe.current_is_comic() {
+                        if comic.zoom > 1. || comic.mode == crate::comic::ComicMode::Strip {
+                            return;
+                        }
+                        comic.direction == crate::comic::Direction::Rtl
+                    } else {
+                        swipe.vertical()
+                    };
+                    let delta = crate::gestures::swipe(
+                        point.page.x.0 - from.x.0,
+                        point.page.y.0 - from.y.0,
+                        event.timestamp - time,
+                        rtl,
+                    );
+                    if delta != 0 {
+                        swipe.clear_text_selection();
+                        swipe.turn_page(delta);
+                    }
+                }
+                _ => {}
+            }
+        })
         .on_wheel(move |event: &WheelEvent| {
             if !wheeled.current_has_images() {
                 wheeled.wheel(event.delta);

@@ -37,6 +37,14 @@ impl Default for PageTurns {
     }
 }
 
+/// Only deliberate one-finger horizontal flicks turn a page.
+pub fn swipe(dx: f32, dy: f32, elapsed: f64, rtl: bool) -> isize {
+    if !(0.0..=500.).contains(&elapsed) || dx.abs() < THRESHOLD || dx.abs() < dy.abs() * 1.7 {
+        return 0;
+    }
+    if (dx < 0.) != rtl { 1 } else { -1 }
+}
+
 impl PageTurns {
     /// A gesture reader with the reader's threshold and quiet gap.
     pub fn new() -> Self {
@@ -128,6 +136,14 @@ mod tests {
 
     fn at(millis: u64) -> Instant {
         Instant::now() + Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn swipe_respects_direction_and_rejects_vertical_or_held_drags() {
+        assert_eq!(swipe(-80., 10., 210., false), 1);
+        assert_eq!(swipe(80., 10., 210., true), 1);
+        assert_eq!(swipe(80., 70., 210., true), 0);
+        assert_eq!(swipe(-180., 10., 650., false), 0);
     }
 
     #[test]
