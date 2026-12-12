@@ -16,6 +16,7 @@ mod source;
 mod state;
 mod theme;
 mod ui;
+mod vertical;
 mod widgets;
 
 use nsh_core::element::desktop::window as app_window;

@@ -1482,3 +1482,8 @@ reader.facing:
   en: Two columns on wide screens
   zh-CN: 宽屏双栏对开
   zh-Hant: 寬螢幕雙欄對開
+
+reader.vertical:
+  en: Vertical · right to left
+  zh-CN: 纵排 · 从右向左
+  zh-Hant: 直排 · 從右向左

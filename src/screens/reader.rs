@@ -108,7 +108,7 @@ pub fn reader(state: AppState) -> impl IntoElement {
         let height = body_height.get();
         let font_size = repage_state.reader_font_size();
         let spacing = repage_state.reader_spacing();
-        if height > 0.0 {
+        if height > 0.0 && !repage_state.vertical() {
             repage_state.set_per_page(
                 column_count(repage_state.facing(), measure.get())
                     * lines_per_page(height, line_height_for(font_size, spacing)),
@@ -390,18 +390,75 @@ fn body(state: AppState, measure: Signal<f32>, body_height: Signal<f32>) -> impl
                 let w = width.get();
                 page(
                     page_state.clone(),
-                    if column_count(page_state.facing(), w) == 2 {
+                    if !page_state.vertical() && column_count(page_state.facing(), w) == 2 {
                         w
                     } else {
                         w.min(MEASURE)
                     },
+                    body_height.get(),
                 )
             }
         }))
 }
 
+/// Stack grapheme clusters from the right margin. Page anchors remain in
+/// the source string and are shared with the horizontal text engine.
+fn vertical_page(state: AppState, body: &str, ink: AdaptiveColor, width: f32, height: f32) -> View {
+    let size = state.reader_font_size();
+    let pitch = line_height_for(size, state.reader_spacing());
+    let stride = (size * 1.28).ceil();
+    let rows = ((height - 2. * (SHEET_MARGIN_Y + SHEET_PADDING_Y) - HEADER_HEIGHT - FOOTER_HEIGHT)
+        / stride)
+        .floor()
+        .max(4.) as usize;
+    let capacity = ((width - 2. * SHEET_PADDING_X) / pitch).floor().max(1.) as usize;
+    let columns = crate::vertical::columns(body, rows);
+    let starts = columns.iter().map(|c| c.start).collect::<Vec<_>>();
+    let mut position = state.pagination();
+    if position.is_pending() || position.lines() != starts || position.per_page() != capacity {
+        position.set_per_page(capacity);
+        position.set_lines(starts.clone());
+        let update = state.clone();
+        let book = state.opened_untracked().map(|o| (o.book.id, o.chapter));
+        effect(move || {
+            if update.vertical()
+                && update.opened_untracked().map(|o| (o.book.id, o.chapter)) == book
+            {
+                update.set_per_page(capacity);
+                update.set_lines(starts.clone());
+            }
+        });
+    }
+    let mut page = view()
+        .w_full()
+        .h(px(stride * rows as f32))
+        .flex_row()
+        .justify_end()
+        .items_start()
+        .overflow_hidden();
+    for c in columns
+        .iter()
+        .skip(position.page() * capacity)
+        .take(capacity)
+        .rev()
+    {
+        page = page.child(
+            view().w(px(pitch)).flex_none().items_center().child(
+                text(c.text.clone())
+                    .w_full()
+                    .text_center()
+                    .text_size(px(size))
+                    .line_height(px(stride))
+                    .text_color(ink)
+                    .font_family(book_family()),
+            ),
+        );
+    }
+    page
+}
+
 /// The page: a chapter line, the text, and its folio.
-fn page(state: AppState, measure: f32) -> View {
+fn page(state: AppState, measure: f32, height: f32) -> View {
     let palette = palette();
     let paper = state.reader_paper();
     let (paper_bg, prose_ink, paper_muted) = reader_paper_colors(paper);
@@ -467,7 +524,9 @@ fn page(state: AppState, measure: f32) -> View {
                 (TranslationDisplayMode::Replace, Some(translated)) => translated,
                 _ => body,
             };
-            if column_count(state.facing(), measure) == 2 {
+            if state.vertical() {
+                vertical_page(state.clone(), &displayed, prose_ink, measure, height)
+            } else if column_count(state.facing(), measure) == 2 {
                 let w = (measure - 2. * SHEET_PADDING_X - FACING_GUTTER) * 0.5;
                 let pane = |n| {
                     view().w(px(w)).flex_none().child(text_column(
@@ -1188,6 +1247,7 @@ fn typography_overlay(state: AppState) -> Vec<View> {
         ));
     }
 
+    let vertical = state.clone();
     let facing = state.clone();
     let mut profiles = view().w_full().flex_row().justify_between();
     for (label, profile) in [
@@ -1219,9 +1279,22 @@ fn typography_overlay(state: AppState) -> Vec<View> {
             )
             .child(profiles)
             .child(button::chip(
+                t!("reader.vertical").to_string(),
+                state.vertical(),
+                move || vertical.toggle_vertical(),
+            ))
+            .child(button::chip(
                 t!("reader.facing").to_string(),
                 state.facing(),
-                move || facing.toggle_facing(),
+                move || {
+                    if facing.vertical() {
+                        facing.toggle_vertical();
+                        if facing.facing() {
+                            return;
+                        }
+                    }
+                    facing.toggle_facing()
+                },
             ))
             .child(surface::hairline_h())
             .child(

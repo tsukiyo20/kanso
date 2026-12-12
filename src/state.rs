@@ -400,6 +400,7 @@ pub struct AppState {
     /// The novel reader's prose font size, in points.
     reader_font_size: Signal<f32>,
     facing: Signal<bool>,
+    vertical: Signal<bool>,
     /// The novel reader's line-height rhythm.
     reader_spacing: Signal<LineSpacing>,
     /// The novel reader's page paper tint.
@@ -799,6 +800,7 @@ impl AppState {
             reader_immersive: signal(false),
             reader_font_size: signal(reader_font_size),
             facing: signal(false),
+            vertical: signal(false),
             reader_spacing: signal(reader_spacing),
             reader_paper: signal(reader_paper),
             contents_scroll: element_ref(),
@@ -2329,6 +2331,22 @@ impl AppState {
         self.save_layout();
     }
 
+    pub fn vertical(&self) -> bool {
+        self.vertical.get()
+    }
+    pub fn toggle_vertical(&self) {
+        let enabled = !self.vertical.get_untracked();
+        self.vertical.set(enabled);
+        self.clear_text_selection();
+        *self.text_geometry.borrow_mut() = None;
+        if let Some(o) = self.opened.get_untracked() {
+            self.remember(
+                &format!("vertical/{}", o.book.id.as_str()),
+                if enabled { "1" } else { "0" },
+            );
+        }
+    }
+
     pub fn facing(&self) -> bool {
         self.facing.get()
     }
@@ -2372,6 +2390,8 @@ impl AppState {
         };
         self.facing
             .set(setting(&format!("facing/{}", id.as_str())).as_deref() == Some("1"));
+        self.vertical
+            .set(setting(&format!("vertical/{}", id.as_str())).as_deref() == Some("1"));
         let profile = setting(&format!("profile/{}", id.as_str()))
             .as_deref()
             .and_then(LayoutProfile::decode)

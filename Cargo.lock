@@ -1749,6 +1749,7 @@ dependencies = [
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
+ "unicode-segmentation",
 ]
 
 [[package]]
