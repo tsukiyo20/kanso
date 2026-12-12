@@ -39,7 +39,8 @@ pub fn settings_sheet(state: AppState) -> AnyElement {
                     .flex_col()
                     .gap(px(space::XL))
                     .child(appearance_section(state.clone()))
-                    .child(language_section(state))
+                    .child(language_section(state.clone()))
+                    .child(ai_section(state))
                     .child(about_section()),
             ),
         );
@@ -128,6 +129,60 @@ fn appearance_preview(mode: AppearanceMode) -> View {
         AppearanceMode::Dark => PreviewTone::Dark,
     };
     preview::appearance(tone)
+}
+
+/// Local AI translation & reading assistant configuration entry.
+fn ai_section(state: AppState) -> View {
+    let palette = palette();
+    let config = state.ai_config();
+    let open = state;
+    view()
+        .flex_col()
+        .gap(px(space::SM))
+        .child(section_label(t!("ai.settings_title").to_string()))
+        .child(
+            view()
+                .w_full()
+                .rounded(px(radius::CARD))
+                .bg(palette.card)
+                .border_1()
+                .border_color(palette.line)
+                .shadow(card_shadow())
+                .px(px(space::LG))
+                .py(px(space::MD))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(space::MD))
+                .child(
+                    view()
+                        .flex_1()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            text(format!(
+                                "{} · {} / {}",
+                                config.preset.label(),
+                                config.text_model,
+                                config.vision_model
+                            ))
+                            .number_of_lines(1)
+                            .text_size(px(type_size::BODY))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.ink),
+                        )
+                        .child(
+                            text(t!("ai.settings_subtitle").to_string())
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(palette.muted),
+                        ),
+                )
+                .child(button::chip(
+                    t!("ai.configure_models").to_string(),
+                    false,
+                    move || open.open_ai_settings(),
+                )),
+        )
 }
 
 /// The name of an appearance in the language the app speaks.

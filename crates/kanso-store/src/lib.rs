@@ -100,7 +100,7 @@ impl CachedCatalog {
 }
 
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -183,6 +183,24 @@ CREATE TABLE IF NOT EXISTS annotations (
     color TEXT NOT NULL DEFAULT 'yellow',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ai_translations (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    target_lang TEXT NOT NULL,
+    model TEXT NOT NULL,
+    content TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (book_id, chapter, kind, target_lang)
+);
+
+CREATE TABLE IF NOT EXISTS book_glossary (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    source_term TEXT NOT NULL,
+    target_term TEXT NOT NULL,
+    PRIMARY KEY (book_id, source_term)
 );
 
 CREATE INDEX IF NOT EXISTS books_last_opened ON books(last_opened_at DESC);
@@ -883,6 +901,109 @@ impl Store {
         Ok(())
     }
 
+    /// Reads a cached AI translation (novel prose or comic bubble JSON).
+    pub fn ai_translation(
+        &self,
+        book_id: &BookId,
+        chapter: usize,
+        kind: &str,
+        target_lang: &str,
+    ) -> Result<Option<String>> {
+        let connection = self.connection()?;
+        connection
+            .query_row(
+                "SELECT content FROM ai_translations
+                 WHERE book_id = ?1 AND chapter = ?2 AND kind = ?3 AND target_lang = ?4",
+                params![
+                    book_id.as_str(),
+                    i64::try_from(chapter).unwrap_or(i64::MAX),
+                    kind,
+                    target_lang,
+                ],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(database)
+    }
+
+    /// Saves or replaces a cached AI translation entry.
+    pub fn save_ai_translation(&self, entry: &AiTranslation<'_>) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute(
+                "INSERT INTO ai_translations
+                    (book_id, chapter, kind, target_lang, model, content, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(book_id, chapter, kind, target_lang) DO UPDATE SET
+                     model = excluded.model,
+                     content = excluded.content,
+                     updated_at = excluded.updated_at",
+                params![
+                    entry.book_id.as_str(),
+                    i64::try_from(entry.chapter).unwrap_or(i64::MAX),
+                    entry.kind,
+                    entry.target_lang,
+                    entry.model,
+                    entry.content,
+                    entry.updated_at,
+                ],
+            )
+            .map_err(database)?;
+        Ok(())
+    }
+
+    /// Lists all glossary `(source_term, target_term)` pairs for `book_id`.
+    pub fn book_glossary(&self, book_id: &BookId) -> Result<Vec<(String, String)>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT source_term, target_term FROM book_glossary
+                 WHERE book_id = ?1 ORDER BY source_term ASC",
+            )
+            .map_err(database)?;
+        let mut rows = statement.query([book_id.as_str()]).map_err(database)?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().map_err(database)? {
+            out.push((
+                row.get::<_, String>(0).map_err(database)?,
+                row.get::<_, String>(1).map_err(database)?,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Upserts one glossary mapping for `book_id`.
+    pub fn upsert_glossary_term(
+        &self,
+        book_id: &BookId,
+        source_term: &str,
+        target_term: &str,
+    ) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute(
+                "INSERT INTO book_glossary (book_id, source_term, target_term)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(book_id, source_term) DO UPDATE SET
+                     target_term = excluded.target_term",
+                params![book_id.as_str(), source_term, target_term],
+            )
+            .map_err(database)?;
+        Ok(())
+    }
+
+    /// Removes one glossary mapping from `book_id`.
+    pub fn remove_glossary_term(&self, book_id: &BookId, source_term: &str) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute(
+                "DELETE FROM book_glossary WHERE book_id = ?1 AND source_term = ?2",
+                params![book_id.as_str(), source_term],
+            )
+            .map_err(database)?;
+        Ok(())
+    }
+
     /// Removes a book and the reader's place in it.
     pub fn remove_book(&self, id: &BookId) -> Result<()> {
         let connection = self.connection()?;
@@ -897,6 +1018,24 @@ impl Store {
             .lock()
             .map_err(|_| Error::Corrupt("library database: the lock is poisoned".into()))
     }
+}
+
+/// One cached AI translation record (novel prose or comic bubble JSON).
+pub struct AiTranslation<'a> {
+    /// Book identifier.
+    pub book_id: &'a BookId,
+    /// Zero-based chapter index.
+    pub chapter: usize,
+    /// Translation kind (`"novel"` or `"comic:<page>"`).
+    pub kind: &'a str,
+    /// Target language label.
+    pub target_lang: &'a str,
+    /// Model identifier that produced this translation.
+    pub model: &'a str,
+    /// Translated prose or serialized bubble JSON.
+    pub content: &'a str,
+    /// Last updated timestamp in milliseconds.
+    pub updated_at: i64,
 }
 
 fn read_book(row: &rusqlite::Row<'_>) -> Result<Book> {
@@ -1487,5 +1626,76 @@ mod tests {
         store.remove_book(&id).unwrap();
         assert!(store.bookmarks(&id).unwrap().is_empty());
         assert!(store.annotations(&id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn ai_translations_and_glossary_round_trip_and_cascade() {
+        let (_dir, store) = store();
+        let lib = library();
+        let id: BookId = "a".into();
+        store.upsert_book(lib.get(&id).unwrap()).unwrap();
+
+        assert_eq!(
+            store.ai_translation(&id, 0, "novel", "简体中文").unwrap(),
+            None
+        );
+        store
+            .save_ai_translation(&AiTranslation {
+                book_id: &id,
+                chapter: 0,
+                kind: "novel",
+                target_lang: "简体中文",
+                model: "qwen2.5:7b",
+                content: "第一段译文",
+                updated_at: 1000,
+            })
+            .unwrap();
+        assert_eq!(
+            store
+                .ai_translation(&id, 0, "novel", "简体中文")
+                .unwrap()
+                .as_deref(),
+            Some("第一段译文")
+        );
+        store
+            .save_ai_translation(&AiTranslation {
+                book_id: &id,
+                chapter: 0,
+                kind: "novel",
+                target_lang: "简体中文",
+                model: "qwen2.5:14b",
+                content: "修订译文",
+                updated_at: 2000,
+            })
+            .unwrap();
+        assert_eq!(
+            store
+                .ai_translation(&id, 0, "novel", "简体中文")
+                .unwrap()
+                .as_deref(),
+            Some("修订译文")
+        );
+
+        store.upsert_glossary_term(&id, "キリト", "桐人").unwrap();
+        store.upsert_glossary_term(&id, "アスナ", "亚丝娜").unwrap();
+        assert_eq!(
+            store.book_glossary(&id).unwrap(),
+            vec![
+                ("アスナ".into(), "亚丝娜".into()),
+                ("キリト".into(), "桐人".into()),
+            ]
+        );
+        store.remove_glossary_term(&id, "アスナ").unwrap();
+        assert_eq!(
+            store.book_glossary(&id).unwrap(),
+            vec![("キリト".into(), "桐人".into())]
+        );
+
+        store.remove_book(&id).unwrap();
+        assert_eq!(
+            store.ai_translation(&id, 0, "novel", "简体中文").unwrap(),
+            None
+        );
+        assert!(store.book_glossary(&id).unwrap().is_empty());
     }
 }

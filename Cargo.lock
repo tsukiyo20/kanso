@@ -1737,6 +1737,7 @@ name = "kanso"
 version = "0.1.0"
 dependencies = [
  "env_logger",
+ "kanso-ai",
  "kanso-core",
  "kanso-formats",
  "kanso-sources",
@@ -1748,6 +1749,14 @@ dependencies = [
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
+]
+
+[[package]]
+name = "kanso-ai"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

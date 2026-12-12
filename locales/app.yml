@@ -1210,3 +1210,147 @@ sync.unpaired:
   en: Device unpaired; future sync requests will be rejected.
   zh-CN: 已取消配对，后续同步请求将被拒绝。
   zh-Hant: 已取消配對，後續同步請求將被拒絕。
+ai.translating_short:
+  en: "AI…"
+  zh-CN: "翻译中…"
+  zh-Hant: "翻譯中…"
+ai.panel_title:
+  en: Local AI Assistant
+  zh-CN: 本地 AI 翻译助手
+  zh-Hant: 本機 AI 翻譯助手
+ai.configure_models:
+  en: Models…
+  zh-CN: 模型设置…
+  zh-Hant: 模型設定…
+ai.translating:
+  en: "Translating…"
+  zh-CN: "正在翻译…"
+  zh-Hant: "正在翻譯…"
+ai.translate_chapter:
+  en: Translate Chapter
+  zh-CN: 翻译本章
+  zh-Hant: 翻譯本章
+ai.retranslate_chapter:
+  en: Retranslate
+  zh-CN: 重新翻译
+  zh-Hant: 重新翻譯
+ai.translate_page:
+  en: Translate Page Bubbles
+  zh-CN: 翻译当前漫画页
+  zh-Hant: 翻譯目前漫畫頁
+ai.retranslate_page:
+  en: Retranslate Page
+  zh-CN: 重新翻译本页
+  zh-Hant: 重新翻譯本頁
+ai.peek_original:
+  en: Peek Original (O)
+  zh-CN: 对比原图 (O)
+  zh-Hant: 對比原圖 (O)
+ai.comic_hint:
+  en: "Non-destructive overlays via local VLM. Press O anytime to peek at original art."
+  zh-CN: "由本地视觉模型识别气泡并无损叠层显示，随时按 O 键对比原图。"
+  zh-Hant: "由本機視覺模型辨識氣泡並無損疊層顯示，隨時按 O 鍵對比原圖。"
+ai.display_mode:
+  en: Display Mode
+  zh-CN: 显示模式
+  zh-Hant: 顯示模式
+ai.mode_off:
+  en: "Off"
+  zh-CN: "原文"
+  zh-Hant: "原文"
+ai.mode_bilingual:
+  en: Bilingual
+  zh-CN: 双语对照
+  zh-Hant: 雙語對照
+ai.mode_replace:
+  en: Translated
+  zh-CN: 仅译文
+  zh-Hant: 僅譯文
+ai.recap_button:
+  en: Recap
+  zh-CN: 防剧透回顾
+  zh-Hant: 防劇透回顧
+ai.glossary_title:
+  en: Book Glossary
+  zh-CN: 本书术语表
+  zh-Hant: 本書術語表
+ai.glossary_source:
+  en: Original term
+  zh-CN: 原文词条
+  zh-Hant: 原文詞條
+ai.glossary_target:
+  en: Translation
+  zh-CN: 指定译名
+  zh-Hant: 指定譯名
+ai.glossary_add:
+  en: Add
+  zh-CN: 添加
+  zh-Hant: 新增
+ai.glossary_remove:
+  en: Remove term
+  zh-CN: 删除词条
+  zh-Hant: 刪除詞條
+ai.recap_generating:
+  en: "Summarizing chapters read so far…"
+  zh-CN: "正在根据已读进度生成剧情回顾…"
+  zh-Hant: "正在根據已讀進度產生劇情回顧…"
+ai.recap_title:
+  en: Story Recap
+  zh-CN: 防剧透剧情回顾
+  zh-Hant: 防劇透劇情回顧
+ai.recap_subtitle:
+  en: Strictly limited to chapters you have already read.
+  zh-CN: 仅基于当前已读章节生成，绝不剧透后续情节。
+  zh-Hant: 僅基於目前已讀章節產生，絕不劇透後續情節。
+ai.settings_title:
+  en: Local AI Models
+  zh-CN: 本地 AI 模型配置
+  zh-Hant: 本機 AI 模型設定
+ai.settings_subtitle:
+  en: "Connect Ollama, LM Studio, llama.cpp, or any OpenAI-compatible API."
+  zh-CN: "连接本机 Ollama、LM Studio、llama.cpp 或任意 OpenAI 兼容接口。"
+  zh-Hant: "連線本機 Ollama、LM Studio、llama.cpp 或任意 OpenAI 相容介面。"
+ai.provider:
+  en: Provider Preset
+  zh-CN: 服务预设
+  zh-Hant: 服務預設
+ai.base_url:
+  en: Endpoint Base URL
+  zh-CN: 接口地址
+  zh-Hant: 介面位址
+ai.probe_models:
+  en: Detect Models
+  zh-CN: 检测本地模型
+  zh-Hant: 偵測本機模型
+ai.probing_models:
+  en: "Detecting…"
+  zh-CN: "检测中…"
+  zh-Hant: "偵測中…"
+ai.discovered_models:
+  en: Discovered Models (click to select)
+  zh-CN: 已发现的模型（点击选用）
+  zh-Hant: 已發現的模型（點擊選用）
+ai.text_model:
+  en: Text Model (Novels & Recap)
+  zh-CN: 文本模型（小说翻译 / 回顾）
+  zh-Hant: 文字模型（小說翻譯 / 回顧）
+ai.vision_model:
+  en: Vision Model (Comic Bubbles)
+  zh-CN: 视觉模型（漫画气泡翻译）
+  zh-Hant: 視覺模型（漫畫氣泡翻譯）
+ai.api_key:
+  en: API Key (Optional)
+  zh-CN: API Key（本地模型可留空）
+  zh-Hant: API Key（本機模型可留空）
+ai.api_key_placeholder:
+  en: Leave empty for local Ollama / LM Studio
+  zh-CN: 本机 Ollama / LM Studio 无需填写
+  zh-Hant: 本機 Ollama / LM Studio 無需填寫
+ai.target_lang:
+  en: Target Language
+  zh-CN: 目标语言
+  zh-Hant: 目標語言
+ai.local_comic_only:
+  en: Comic bubble translation is currently available for local comic archives and PDFs.
+  zh-CN: 漫画气泡翻译目前支持本地导入的漫画包与 PDF。
+  zh-Hant: 漫畫氣泡翻譯目前支援本機匯入的漫畫包與 PDF。

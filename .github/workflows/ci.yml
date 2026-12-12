@@ -32,12 +32,12 @@ jobs:
       - name: Clippy
         run: >-
           cargo clippy
-          -p kanso-core -p kanso-formats -p kanso-sources -p kanso-store -p kanso-sync
+          -p kanso-core -p kanso-formats -p kanso-sources -p kanso-store -p kanso-sync -p kanso-ai
           --all-targets -- -D warnings
       - name: Test
         run: >-
           cargo test
-          -p kanso-core -p kanso-formats -p kanso-sources -p kanso-store -p kanso-sync
+          -p kanso-core -p kanso-formats -p kanso-sources -p kanso-store -p kanso-sync -p kanso-ai
 
   app:
     name: app (macos)

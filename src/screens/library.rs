@@ -151,6 +151,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
     let main = state.clone();
     let settings = state.clone();
     let sync = state.clone();
+    let ai_settings = state.clone();
     let sources = state.clone();
     let detail = state.clone();
     let toast = state;
@@ -174,6 +175,9 @@ fn library_body(state: AppState, layout: Layout) -> View {
         }))
         .child(dynamic(move || {
             crate::screens::sync::sync_sheet(sync.clone())
+        }))
+        .child(dynamic(move || {
+            crate::screens::ai_settings::ai_settings_overlay(ai_settings.clone())
         }))
         .child(dynamic(move || {
             crate::screens::sources::sources_sheet(sources.clone())

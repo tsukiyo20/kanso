@@ -13,6 +13,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use kanso_ai::{
+    AiConfig, AiProviderPreset, ComicBubble, GlossaryEntry, TranslationDisplayMode,
+    deserialize_comic_bubbles, serialize_comic_bubbles,
+};
 use kanso_core::{
     Annotation, Book, BookFormat, BookId, BookSource, Bookmark, HighlightTone, Library, Position,
     ReadingProgress, Sort, export_notes_markdown, now_ms,
@@ -23,8 +27,8 @@ use kanso_sources::{
     SourceConfig, builtin_presets, extension_for_media, user_source_id,
 };
 use kanso_store::{
-    CachedCatalog, CachedChapter, CachedImage, ChapterEntry, CoverCache, ImageCache, ImageFile,
-    Store,
+    AiTranslation, CachedCatalog, CachedChapter, CachedImage, ChapterEntry, CoverCache, ImageCache,
+    ImageFile, Store,
 };
 use kanso_sync::{
     DiscoveredPeer, LanSyncNode, PairedPeer, PairingTtl, default_icloud_dir, deserialize_peers,
@@ -593,6 +597,42 @@ pub struct AppState {
     covers: Option<CoverCache>,
     /// Where illustration files are kept, beside the library.
     images: Option<ImageCache>,
+    /// Local / OpenAI-compatible AI configuration.
+    ai_config: Signal<AiConfig>,
+    /// Whether the reader's floating AI assistant popover is open.
+    ai_panel_open: Signal<bool>,
+    /// Whether the AI model settings modal is open.
+    ai_settings_open: Signal<bool>,
+    /// Close button ref of the AI settings modal.
+    ai_settings_close: ElementRef,
+    /// Whether probing `/models` on the configured AI endpoint is running.
+    ai_probing: Signal<bool>,
+    /// Model IDs discovered from the configured AI endpoint.
+    ai_models: Signal<Vec<String>>,
+    /// Whether an AI translation or recap request is currently in flight.
+    ai_busy: Signal<bool>,
+    /// Error message from the last AI request, if any.
+    ai_error: Signal<Option<SharedString>>,
+    /// How novel translation is displayed (`Off`, `Bilingual`, `Replace`).
+    translation_mode: Signal<TranslationDisplayMode>,
+    /// Cached or freshly translated text for the currently open novel chapter.
+    translated_chapter: Signal<Option<String>>,
+    /// Cached or freshly translated speech bubbles by comic page index.
+    comic_bubbles: Signal<HashMap<usize, Vec<ComicBubble>>>,
+    /// When true, temporarily hides comic bubble overlays to peek at the original art.
+    comic_peek_original: Signal<bool>,
+    /// Per-book mandatory glossary terms for consistent character/term translation.
+    book_glossary: Signal<Vec<GlossaryEntry>>,
+    /// Draft source term input in the glossary editor.
+    glossary_src_input: Signal<String>,
+    /// Draft target term input in the glossary editor.
+    glossary_dst_input: Signal<String>,
+    /// Whether the spoiler-free story recap sheet is open.
+    ai_recap_open: Signal<bool>,
+    /// Generated spoiler-free story recap text.
+    ai_recap_text: Signal<Option<String>>,
+    /// Monotonic token so late AI replies for an earlier chapter/book are dropped.
+    ai_token: Rc<Cell<u64>>,
 }
 
 impl AppState {
@@ -714,6 +754,11 @@ impl AppState {
             .as_ref()
             .and_then(|s| s.setting("sync_lan_peers").ok().flatten())
             .map(|raw| deserialize_peers(&raw))
+            .unwrap_or_default();
+        let ai_config: AiConfig = store
+            .as_ref()
+            .and_then(|s| s.setting("ai_config_v1").ok().flatten())
+            .map(|raw| AiConfig::from_json(&raw))
             .unwrap_or_default();
         language.apply();
         appearance.apply();
@@ -846,6 +891,24 @@ impl AppState {
             lan_node: Rc::new(RefCell::new(None)),
             covers,
             images,
+            ai_config: signal(ai_config),
+            ai_panel_open: signal(false),
+            ai_settings_open: signal(false),
+            ai_settings_close: element_ref(),
+            ai_probing: signal(false),
+            ai_models: signal(Vec::new()),
+            ai_busy: signal(false),
+            ai_error: signal(None),
+            translation_mode: signal(TranslationDisplayMode::Off),
+            translated_chapter: signal(None),
+            comic_bubbles: signal(HashMap::new()),
+            comic_peek_original: signal(false),
+            book_glossary: signal(Vec::new()),
+            glossary_src_input: signal(String::new()),
+            glossary_dst_input: signal(String::new()),
+            ai_recap_open: signal(false),
+            ai_recap_text: signal(None),
+            ai_token: Rc::new(Cell::new(0)),
         };
         // Open on the book the reader was last in, not merely the one whose
         // file was touched most recently.
@@ -2398,6 +2461,19 @@ impl AppState {
         self.lightbox.set(None);
         self.typography_open.set(false);
         self.reader_immersive.set(false);
+        self.ai_panel_open.set(false);
+        self.ai_recap_open.set(false);
+        self.ai_recap_text.set(None);
+        self.ai_error.set(None);
+        self.ai_busy.set(false);
+        self.translation_mode.set(TranslationDisplayMode::Off);
+        self.translated_chapter.set(None);
+        self.comic_bubbles.set(HashMap::new());
+        self.comic_peek_original.set(false);
+        self.book_glossary.set(Vec::new());
+        self.glossary_src_input.set(String::new());
+        self.glossary_dst_input.set(String::new());
+        self.ai_token.set(self.ai_token.get().wrapping_add(1));
         self.screen.set(Screen::Library);
     }
 
@@ -2444,6 +2520,7 @@ impl AppState {
         self.clear_comic();
         self.opened.set(None);
         self.load_book_notes(&id);
+        self.load_book_ai_state(&id);
         self.notice.set(None);
         self.screen.set(Screen::Reader);
 
@@ -2487,6 +2564,7 @@ impl AppState {
                             }
                         }
                         state.opened.set(Some(Opened::new(imported, chapter)));
+                        state.refresh_chapter_ai_cache();
                         if state.current_is_comic() {
                             state.show_comic();
                         }
@@ -4914,6 +4992,7 @@ impl AppState {
         }
         self.pagination
             .update(|pagination| pagination.open_at(offset));
+        self.refresh_chapter_ai_cache();
         self.remember_here();
         self.ensure_chapter();
     }
@@ -4940,6 +5019,7 @@ impl AppState {
                 .update(|comic| comic.open_at(page.min(total.saturating_sub(1)), total));
         }
         self.show_comic();
+        self.refresh_chapter_ai_cache();
         self.remember_here();
     }
 
@@ -5154,10 +5234,12 @@ impl AppState {
                 self.comic.update(|comic| comic.open_at(0, total));
             }
             self.show_comic();
+            self.refresh_chapter_ai_cache();
             self.remember_here();
             return;
         }
         self.pagination.update(|pagination| pagination.restart());
+        self.refresh_chapter_ai_cache();
         self.remember_here();
         self.ensure_chapter();
     }
@@ -5167,6 +5249,9 @@ impl AppState {
         self.note_composer_open.get_untracked()
             || self.reader_search_open.get_untracked()
             || self.lightbox.get_untracked().is_some()
+            || self.ai_panel_open.get_untracked()
+            || self.ai_settings_open.get_untracked()
+            || self.ai_recap_open.get_untracked()
     }
 
     /// Whether a text field or an overlay owns the keyboard, so the shelf's
@@ -5176,6 +5261,7 @@ impl AppState {
             || self.detail_open.get_untracked()
             || self.settings_open.get_untracked()
             || self.sync_open.get_untracked()
+            || self.ai_settings_open.get_untracked()
             || self.gallery_open.get_untracked()
             || self.sort_open.get_untracked()
             || self.sources_open.get_untracked()
@@ -5299,6 +5385,18 @@ impl AppState {
                 list.close_typography();
                 return;
             }
+            if list.ai_settings_open.get_untracked() {
+                list.close_ai_settings();
+                return;
+            }
+            if list.ai_recap_open.get_untracked() {
+                list.close_ai_recap();
+                return;
+            }
+            if list.ai_panel_open.get_untracked() {
+                list.close_ai_panel();
+                return;
+            }
             if list.reader_immersive.get_untracked() {
                 list.show_reader_chrome();
                 return;
@@ -5316,6 +5414,15 @@ impl AppState {
         on_key_with("f", keys(), move |_| {
             if focus.screen.get_untracked() == Screen::Reader && !focus.reader_has_keyboard() {
                 focus.toggle_reader_immersive();
+            }
+        });
+        let peek = self.clone();
+        on_key_with("o", keys(), move |_| {
+            if peek.screen.get_untracked() == Screen::Reader
+                && !peek.reader_has_keyboard()
+                && peek.current_is_comic()
+            {
+                peek.toggle_comic_peek_original();
             }
         });
         let bookmark = self.clone();
@@ -5499,6 +5606,7 @@ impl AppState {
                 } else {
                     self.show_comic();
                 }
+                self.load_cached_comic_bubbles(page);
                 self.remember_here();
             }
             None => self.turn(delta.signum()),
@@ -5575,6 +5683,7 @@ impl AppState {
         });
         self.clear_comic();
         self.show_comic();
+        self.refresh_chapter_ai_cache();
         self.remember_here();
     }
 
@@ -5917,6 +6026,619 @@ impl AppState {
         if let Err(error) = store.set_progress(id, progress) {
             log::warn!("library: {error}");
         }
+    }
+
+    // ── Local AI Translation & Reading Assistant (kanso-ai) ──────────────
+
+    /// Current local/OpenAI-compatible AI provider configuration.
+    pub fn ai_config(&self) -> AiConfig {
+        self.ai_config.get()
+    }
+
+    /// Whether the reader's floating AI assistant popover is open.
+    pub fn ai_panel_open(&self) -> bool {
+        self.ai_panel_open.get()
+    }
+
+    /// Toggles the reader's floating AI assistant popover.
+    pub fn toggle_ai_panel(&self) {
+        let next = !self.ai_panel_open.get_untracked();
+        if next {
+            self.typography_open.set(false);
+            self.contents.set(false);
+            self.ai_error.set(None);
+        }
+        self.ai_panel_open.set(next);
+    }
+
+    /// Closes the reader's floating AI assistant popover.
+    pub fn close_ai_panel(&self) {
+        self.ai_panel_open.set(false);
+    }
+
+    /// Whether the AI model configuration modal is open.
+    pub fn ai_settings_open(&self) -> bool {
+        self.ai_settings_open.get()
+    }
+
+    /// Close button ref of the AI model configuration modal.
+    pub fn ai_settings_close(&self) -> ElementRef {
+        self.ai_settings_close
+    }
+
+    /// Opens the AI model configuration modal.
+    pub fn open_ai_settings(&self) {
+        self.ai_panel_open.set(false);
+        self.settings_open.set(false);
+        self.sync_open.set(false);
+        self.sources_open.set(false);
+        self.ai_error.set(None);
+        self.ai_settings_open.set(true);
+        let state = self.clone();
+        set_timeout(Duration::from_millis(16), move || {
+            state.ai_settings_close.focus()
+        });
+    }
+
+    /// Closes the AI model configuration modal.
+    pub fn close_ai_settings(&self) {
+        self.ai_settings_open.set(false);
+    }
+
+    /// Whether probing `/models` on the configured AI endpoint is running.
+    pub fn ai_probing(&self) -> bool {
+        self.ai_probing.get()
+    }
+
+    /// Model IDs discovered from the configured AI endpoint.
+    pub fn ai_models(&self) -> Vec<String> {
+        self.ai_models.get()
+    }
+
+    /// Whether an AI translation or recap request is in flight.
+    pub fn ai_busy(&self) -> bool {
+        self.ai_busy.get()
+    }
+
+    /// Error message from the last AI request, if any.
+    pub fn ai_error(&self) -> Option<SharedString> {
+        self.ai_error.get()
+    }
+
+    /// How novel translation is displayed (`Off`, `Bilingual`, `Replace`).
+    pub fn translation_mode(&self) -> TranslationDisplayMode {
+        self.translation_mode.get()
+    }
+
+    /// Translated prose for the currently open novel chapter, when available.
+    pub fn translated_chapter(&self) -> Option<String> {
+        self.translated_chapter.get()
+    }
+
+    /// Translated speech bubbles for comic `page`, when available.
+    pub fn comic_bubbles_for(&self, page: usize) -> Vec<ComicBubble> {
+        self.comic_bubbles
+            .get()
+            .get(&page)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Whether comic `page` has translated speech bubbles loaded.
+    pub fn comic_has_bubbles(&self, page: usize) -> bool {
+        self.comic_bubbles
+            .get()
+            .get(&page)
+            .is_some_and(|bubbles| !bubbles.is_empty())
+    }
+
+    /// Whether comic bubble overlays are temporarily hidden to peek at original art.
+    pub fn comic_peek_original(&self) -> bool {
+        self.comic_peek_original.get()
+    }
+
+    /// Toggles temporarily hiding comic bubble overlays ("Peek Original").
+    pub fn toggle_comic_peek_original(&self) {
+        let next = !self.comic_peek_original.get_untracked();
+        self.comic_peek_original.set(next);
+    }
+
+    /// Per-book mandatory glossary terms.
+    pub fn book_glossary(&self) -> Vec<GlossaryEntry> {
+        self.book_glossary.get()
+    }
+
+    /// Draft source term input in the glossary editor.
+    pub fn glossary_src_input(&self) -> String {
+        self.glossary_src_input.get()
+    }
+
+    /// Updates the draft source term input.
+    pub fn set_glossary_src_input(&self, value: String) {
+        self.glossary_src_input.set(value);
+    }
+
+    /// Draft target term input in the glossary editor.
+    pub fn glossary_dst_input(&self) -> String {
+        self.glossary_dst_input.get()
+    }
+
+    /// Updates the draft target term input.
+    pub fn set_glossary_dst_input(&self, value: String) {
+        self.glossary_dst_input.set(value);
+    }
+
+    /// Whether the spoiler-free story recap modal is open.
+    pub fn ai_recap_open(&self) -> bool {
+        self.ai_recap_open.get()
+    }
+
+    /// Generated spoiler-free story recap text, if ready.
+    pub fn ai_recap_text(&self) -> Option<String> {
+        self.ai_recap_text.get()
+    }
+
+    /// Closes the spoiler-free story recap modal.
+    pub fn close_ai_recap(&self) {
+        self.ai_recap_open.set(false);
+    }
+
+    fn persist_ai_config(&self, config: &AiConfig) {
+        if let Some(json) = config.to_json() {
+            self.remember("ai_config_v1", &json);
+        }
+    }
+
+    /// Switches the AI provider preset and updates its default base URL.
+    pub fn set_ai_preset(&self, preset: AiProviderPreset) {
+        let mut config = self.ai_config.get_untracked();
+        config.preset = preset;
+        let default_url = preset.default_url();
+        if !default_url.is_empty() {
+            config.base_url = default_url.to_owned();
+        }
+        self.persist_ai_config(&config);
+        self.ai_config.set(config);
+        self.ai_error.set(None);
+    }
+
+    /// Updates the AI endpoint base URL.
+    pub fn set_ai_base_url(&self, value: String) {
+        let mut config = self.ai_config.get_untracked();
+        config.base_url = value;
+        self.persist_ai_config(&config);
+        self.ai_config.set(config);
+    }
+
+    /// Updates the optional AI API key.
+    pub fn set_ai_api_key(&self, value: String) {
+        let mut config = self.ai_config.get_untracked();
+        config.api_key = value;
+        self.persist_ai_config(&config);
+        self.ai_config.set(config);
+    }
+
+    /// Updates the text model ID used for novel translation and recaps.
+    pub fn set_ai_text_model(&self, value: String) {
+        let mut config = self.ai_config.get_untracked();
+        config.text_model = value;
+        self.persist_ai_config(&config);
+        self.ai_config.set(config);
+    }
+
+    /// Updates the vision model ID used for comic speech-bubble translation.
+    pub fn set_ai_vision_model(&self, value: String) {
+        let mut config = self.ai_config.get_untracked();
+        config.vision_model = value;
+        self.persist_ai_config(&config);
+        self.ai_config.set(config);
+    }
+
+    /// Updates the translation target language and reloads cached translations.
+    pub fn set_ai_target_lang(&self, value: String) {
+        let mut config = self.ai_config.get_untracked();
+        config.target_lang = value;
+        self.persist_ai_config(&config);
+        self.ai_config.set(config);
+        self.refresh_chapter_ai_cache();
+    }
+
+    /// Probes `GET /models` on the configured AI endpoint to discover local models.
+    pub fn probe_ai_models(&self) {
+        if self.ai_probing.get_untracked() {
+            return;
+        }
+        let config = self.ai_config.get_untracked();
+        self.ai_probing.set(true);
+        self.ai_error.set(None);
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                match crate::ai::probe_models(&config).await {
+                    Ok(models) => {
+                        state.ai_models.set(models);
+                    }
+                    Err(error) => {
+                        state.ai_error.set(Some(error.into()));
+                    }
+                }
+                state.ai_probing.set(false);
+            });
+        });
+    }
+
+    /// Sets the novel translation display mode (`Off`, `Bilingual`, `Replace`).
+    pub fn set_translation_mode(&self, mode: TranslationDisplayMode) {
+        self.translation_mode.set(mode);
+        if mode != TranslationDisplayMode::Off && self.translated_chapter.get_untracked().is_none()
+        {
+            self.translate_current_chapter(false);
+        } else {
+            self.text_layout_epoch
+                .update(|epoch| *epoch = epoch.wrapping_add(1));
+        }
+    }
+
+    /// Loads per-book glossary terms and clears stale AI caches when opening a book.
+    fn load_book_ai_state(&self, book_id: &BookId) {
+        self.ai_token.set(self.ai_token.get().wrapping_add(1));
+        self.ai_busy.set(false);
+        self.ai_error.set(None);
+        self.ai_recap_open.set(false);
+        self.ai_recap_text.set(None);
+        self.translated_chapter.set(None);
+        self.comic_bubbles.set(HashMap::new());
+        self.comic_peek_original.set(false);
+        let glossary = self
+            .store
+            .as_ref()
+            .and_then(|store| store.book_glossary(book_id).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(source_term, target_term)| GlossaryEntry {
+                source_term,
+                target_term,
+            })
+            .collect();
+        self.book_glossary.set(glossary);
+    }
+
+    /// Loads cached AI novel translation or comic bubbles for the current chapter/page.
+    fn refresh_chapter_ai_cache(&self) {
+        self.ai_token.set(self.ai_token.get().wrapping_add(1));
+        self.ai_busy.set(false);
+        self.ai_error.set(None);
+        let Some(opened) = self.opened.get_untracked() else {
+            self.translated_chapter.set(None);
+            self.comic_bubbles.set(HashMap::new());
+            return;
+        };
+        let config = self.ai_config.get_untracked();
+        if self.current_is_comic() {
+            self.translated_chapter.set(None);
+            self.comic_bubbles.set(HashMap::new());
+            let page = self.comic.get_untracked().page;
+            self.load_cached_comic_bubbles(page);
+            return;
+        }
+        let cached = self.store.as_ref().and_then(|store| {
+            store
+                .ai_translation(
+                    &opened.book.id,
+                    opened.chapter,
+                    "novel",
+                    &config.target_lang,
+                )
+                .ok()
+                .flatten()
+        });
+        self.translated_chapter.set(cached);
+        self.text_layout_epoch
+            .update(|epoch| *epoch = epoch.wrapping_add(1));
+    }
+
+    fn load_cached_comic_bubbles(&self, page: usize) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let config = self.ai_config.get_untracked();
+        let kind = format!("comic:{page}");
+        let cached = self
+            .store
+            .as_ref()
+            .and_then(|store| {
+                store
+                    .ai_translation(&opened.book.id, opened.chapter, &kind, &config.target_lang)
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|raw| deserialize_comic_bubbles(&raw));
+        if let Some(bubbles) = cached {
+            self.comic_bubbles.update(|map| {
+                map.insert(page, bubbles);
+            });
+        }
+    }
+
+    /// Translates the currently open novel chapter (or reloads from SQLite cache
+    /// unless `force` is true).
+    pub fn translate_current_chapter(&self, force: bool) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(ChapterBody::Text(source_text)) = opened
+            .current()
+            .and_then(|chapter| chapter.body.as_ref())
+            .cloned()
+        else {
+            return;
+        };
+        if source_text.trim().is_empty() {
+            return;
+        }
+        let config = self.ai_config.get_untracked();
+        let book_id = opened.book.id.clone();
+        let chapter = opened.chapter;
+
+        if !force
+            && let Some(cached) = self.store.as_ref().and_then(|store| {
+                store
+                    .ai_translation(&book_id, chapter, "novel", &config.target_lang)
+                    .ok()
+                    .flatten()
+            })
+        {
+            self.translated_chapter.set(Some(cached));
+            if self.translation_mode.get_untracked() == TranslationDisplayMode::Off {
+                self.translation_mode.set(TranslationDisplayMode::Bilingual);
+            }
+            self.text_layout_epoch
+                .update(|epoch| *epoch = epoch.wrapping_add(1));
+            return;
+        }
+
+        let token = self.ai_token.get().wrapping_add(1);
+        self.ai_token.set(token);
+        self.ai_busy.set(true);
+        self.ai_error.set(None);
+        let glossary = self.book_glossary.get_untracked();
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::ai::translate_novel(&config, &source_text, &glossary).await;
+                if state.ai_token.get() != token {
+                    return;
+                }
+                state.ai_busy.set(false);
+                match result {
+                    Ok(translated) => {
+                        if let Some(store) = state.store.as_ref() {
+                            let _ = store.save_ai_translation(&AiTranslation {
+                                book_id: &book_id,
+                                chapter,
+                                kind: "novel",
+                                target_lang: &config.target_lang,
+                                model: &config.text_model,
+                                content: &translated,
+                                updated_at: now_ms(),
+                            });
+                        }
+                        state.translated_chapter.set(Some(translated));
+                        if state.translation_mode.get_untracked() == TranslationDisplayMode::Off {
+                            state
+                                .translation_mode
+                                .set(TranslationDisplayMode::Bilingual);
+                        }
+                        state
+                            .text_layout_epoch
+                            .update(|epoch| *epoch = epoch.wrapping_add(1));
+                    }
+                    Err(error) => {
+                        state.ai_error.set(Some(error.into()));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Translates speech bubbles on the currently visible comic/PDF page using
+    /// the configured Vision-Language Model.
+    pub fn translate_current_comic_page(&self, force: bool) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let BookSource::Local { path } = opened.book.source.clone() else {
+            self.ai_error
+                .set(Some(t!("ai.local_comic_only").to_string().into()));
+            return;
+        };
+        let Some(ChapterBody::Images(pages)) = opened
+            .current()
+            .and_then(|chapter| chapter.body.as_ref())
+            .cloned()
+        else {
+            return;
+        };
+        let page_index = self.comic.get_untracked().page;
+        let Some(page) = pages.get(page_index).cloned() else {
+            return;
+        };
+        let config = self.ai_config.get_untracked();
+        let book_id = opened.book.id.clone();
+        let chapter = opened.chapter;
+        let kind = format!("comic:{page_index}");
+
+        if !force
+            && let Some(raw) = self.store.as_ref().and_then(|store| {
+                store
+                    .ai_translation(&book_id, chapter, &kind, &config.target_lang)
+                    .ok()
+                    .flatten()
+            })
+            && let Some(bubbles) = deserialize_comic_bubbles(&raw)
+        {
+            self.comic_bubbles.update(|map| {
+                map.insert(page_index, bubbles);
+            });
+            self.comic_peek_original.set(false);
+            return;
+        }
+
+        let token = self.ai_token.get().wrapping_add(1);
+        self.ai_token.set(token);
+        self.ai_busy.set(true);
+        self.ai_error.set(None);
+        let glossary = self.book_glossary.get_untracked();
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let entry = page.entry;
+                let encoded = blocking(move || kanso_formats::page_encoded(&path, &entry)).await;
+                if state.ai_token.get() != token {
+                    return;
+                }
+                let (bytes, media_type) = match encoded {
+                    Ok(Ok(pair)) => pair,
+                    Ok(Err(error)) => {
+                        state.ai_busy.set(false);
+                        state.ai_error.set(Some(error.to_string().into()));
+                        return;
+                    }
+                    Err(error) => {
+                        state.ai_busy.set(false);
+                        state.ai_error.set(Some(error.to_string().into()));
+                        return;
+                    }
+                };
+                let result =
+                    crate::ai::translate_comic_page(&config, &bytes, media_type, &glossary).await;
+                if state.ai_token.get() != token {
+                    return;
+                }
+                state.ai_busy.set(false);
+                match result {
+                    Ok(bubbles) => {
+                        if let Some(store) = state.store.as_ref()
+                            && let Some(json) = serialize_comic_bubbles(&bubbles)
+                        {
+                            let _ = store.save_ai_translation(&AiTranslation {
+                                book_id: &book_id,
+                                chapter,
+                                kind: &kind,
+                                target_lang: &config.target_lang,
+                                model: &config.vision_model,
+                                content: &json,
+                                updated_at: now_ms(),
+                            });
+                        }
+                        state.comic_bubbles.update(|map| {
+                            map.insert(page_index, bubbles);
+                        });
+                        state.comic_peek_original.set(false);
+                    }
+                    Err(error) => {
+                        state.ai_error.set(Some(error.into()));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Saves a new source→target glossary term for the currently open book.
+    pub fn add_glossary_term(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let src = self.glossary_src_input.get_untracked().trim().to_owned();
+        let dst = self.glossary_dst_input.get_untracked().trim().to_owned();
+        if src.is_empty() || dst.is_empty() {
+            return;
+        }
+        if let Some(store) = self.store.as_ref() {
+            let _ = store.upsert_glossary_term(&opened.book.id, &src, &dst);
+        }
+        self.book_glossary.update(|list| {
+            if let Some(existing) = list.iter_mut().find(|e| e.source_term == src) {
+                existing.target_term = dst.clone();
+            } else {
+                list.push(GlossaryEntry {
+                    source_term: src.clone(),
+                    target_term: dst.clone(),
+                });
+                list.sort_by(|a, b| a.source_term.cmp(&b.source_term));
+            }
+        });
+        self.glossary_src_input.set(String::new());
+        self.glossary_dst_input.set(String::new());
+    }
+
+    /// Removes one glossary term from the currently open book.
+    pub fn remove_glossary_term(&self, source_term: String) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if let Some(store) = self.store.as_ref() {
+            let _ = store.remove_glossary_term(&opened.book.id, &source_term);
+        }
+        self.book_glossary
+            .update(|list| list.retain(|e| e.source_term != source_term));
+    }
+
+    /// Generates a spoiler-free story recap bounded strictly to chapters
+    /// already read up to the reader's current chapter.
+    pub fn generate_book_recap(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let mut chunks: Vec<String> = Vec::new();
+        let mut total_chars = 0usize;
+        const MAX_CHARS: usize = 6000;
+        // Walk backwards from current chapter so the recap prioritizes recent
+        // plot events while never touching any chapter after `opened.chapter`.
+        for idx in (0..=opened.chapter).rev() {
+            let Some(ch) = opened.chapters.get(idx) else {
+                continue;
+            };
+            let Some(ChapterBody::Text(body)) = ch.body.as_ref() else {
+                continue;
+            };
+            let remaining = MAX_CHARS.saturating_sub(total_chars);
+            if remaining == 0 {
+                break;
+            }
+            let slice: String = body.chars().take(remaining).collect();
+            total_chars += slice.chars().count();
+            chunks.push(format!("### {}\n{}", ch.title, slice));
+        }
+        if chunks.is_empty() {
+            return;
+        }
+        chunks.reverse();
+        let read_so_far = chunks.join("\n\n");
+        let title = opened.book.title.clone();
+        let config = self.ai_config.get_untracked();
+
+        let token = self.ai_token.get().wrapping_add(1);
+        self.ai_token.set(token);
+        self.ai_panel_open.set(false);
+        self.ai_recap_open.set(true);
+        self.ai_recap_text.set(None);
+        self.ai_busy.set(true);
+        self.ai_error.set(None);
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::ai::generate_recap(&config, &title, &read_so_far).await;
+                if state.ai_token.get() != token {
+                    return;
+                }
+                state.ai_busy.set(false);
+                match result {
+                    Ok(recap) => state.ai_recap_text.set(Some(recap)),
+                    Err(error) => state.ai_error.set(Some(error.into())),
+                }
+            });
+        });
     }
 }
 

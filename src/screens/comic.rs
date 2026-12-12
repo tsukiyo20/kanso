@@ -99,10 +99,13 @@ fn page_view(state: AppState) -> View {
         let idx = *page_index;
         let long_press = state.clone();
         let bm_state = state.clone();
+        let bubble_state = state.clone();
+        let page_w = size.0 * zoom;
+        let page_h = size.1 * zoom;
         row = row.child(
             view()
-                .w(px(size.0 * zoom))
-                .h(px(size.1 * zoom))
+                .w(px(page_w))
+                .h(px(page_h))
                 .relative()
                 .rounded(px(radius::SM))
                 .overflow_hidden()
@@ -114,6 +117,9 @@ fn page_view(state: AppState) -> View {
                         .h_full()
                         .object_fit(ResizeMode::Stretch),
                 )
+                .child(dynamic(move || {
+                    bubble_layer(&bubble_state, idx, page_w, page_h)
+                }))
                 .child(dynamic(move || {
                     if !bm_state.is_comic_page_bookmarked(idx) {
                         return view();
@@ -260,6 +266,7 @@ fn strip_view(state: AppState) -> View {
 fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
     let inner = state.clone();
     let long_press = state.clone();
+    let bubble_state = state.clone();
     let bm_state = state;
     view()
         .w(px(width))
@@ -292,6 +299,9 @@ fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
             cell
         }))
         .child(dynamic(move || {
+            bubble_layer(&bubble_state, index, width, height)
+        }))
+        .child(dynamic(move || {
             if !bm_state.is_comic_page_bookmarked(index) {
                 return view();
             }
@@ -308,6 +318,53 @@ fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
                 .pointer_events(PointerEvents::None)
                 .child(icon(Glyph::Bookmark, 13.0, palette().accent))
         }))
+}
+
+/// Renders non-destructive translated speech bubbles over a comic page.
+fn bubble_layer(state: &AppState, page_index: usize, width: f32, height: f32) -> View {
+    if state.comic_peek_original() {
+        return view();
+    }
+    let bubbles = state.comic_bubbles_for(page_index);
+    if bubbles.is_empty() {
+        return view();
+    }
+    let palette = palette();
+    let mut layer = view()
+        .absolute()
+        .inset_0()
+        .pointer_events(PointerEvents::None);
+    for bubble in bubbles {
+        let bx = (bubble.x * width).clamp(4.0, (width - 36.0).max(4.0));
+        let by = (bubble.y * height).clamp(4.0, (height - 24.0).max(4.0));
+        let bw = (bubble.w * width).clamp(56.0, (width - bx - 4.0).max(56.0));
+        let bh = (bubble.h * height).clamp(24.0, (height - by - 4.0).max(24.0));
+        let font_size = (bw * 0.11).clamp(10.5, 14.5);
+        layer = layer.child(
+            view()
+                .absolute()
+                .left(px(bx))
+                .top(px(by))
+                .w(px(bw))
+                .min_h(px(bh))
+                .px(px(6.0))
+                .py(px(4.0))
+                .rounded(px(radius::SM))
+                .bg(palette.card)
+                .border_1()
+                .border_color(palette.line)
+                .items_center()
+                .justify_center()
+                .shadow_sm()
+                .child(
+                    text(bubble.translated)
+                        .text_size(px(font_size))
+                        .line_height(px(font_size * 1.25))
+                        .text_color(palette.ink),
+                ),
+        );
+    }
+    layer
 }
 
 /// The strip before its page sizes are in.

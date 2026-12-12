@@ -1,3 +1,4 @@
+pub mod ai_settings;
 pub mod comic;
 pub mod library;
 pub mod reader;

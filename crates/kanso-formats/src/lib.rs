@@ -254,6 +254,37 @@ pub fn page_image(path: &Path, entry: &str) -> Result<DecodedPage> {
     })
 }
 
+/// Returns encoded image bytes and MIME type for a comic or PDF page, suitable
+/// for sending to a local/remote Vision-Language Model.
+pub fn page_encoded(path: &Path, entry: &str) -> Result<(Vec<u8>, &'static str)> {
+    if entry.starts_with("pdf:") {
+        let decoded = pdf::render_page(path, entry)?;
+        let mut png = Vec::new();
+        let encoder = image::codecs::png::PngEncoder::new(&mut png);
+        image::ImageEncoder::write_image(
+            encoder,
+            &decoded.pixels,
+            decoded.width,
+            decoded.height,
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|error| Error::Corrupt(format!("{entry}: {error}")))?;
+        return Ok((png, "image/png"));
+    }
+    let bytes = page_bytes(path, entry)?;
+    let lower = entry.to_ascii_lowercase();
+    let media_type = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else {
+        "image/jpeg"
+    };
+    Ok((bytes, media_type))
+}
+
 /// The size of the page [`ImagePage::entry`] names, in pixels, without
 /// decoding its pixels.
 pub fn page_size(path: &Path, entry: &str) -> Result<(u32, u32)> {
