@@ -1786,11 +1786,19 @@ impl AppState {
         filter: ShelfFilter,
         sort: Sort,
     ) -> Vec<Book> {
+        let exact_series = !query.trim().is_empty()
+            && library
+                .books()
+                .any(|b| b.series.as_deref() == Some(query.trim()));
         library
-            .sorted(sort)
+            .sorted(if exact_series { Sort::Title } else { sort })
             .into_iter()
             .filter(|book| {
-                matches(book, query) && visible_in(filter, book, library.progress(&book.id))
+                (if exact_series {
+                    book.series.as_deref() == Some(query.trim())
+                } else {
+                    matches(book, query)
+                }) && visible_in(filter, book, library.progress(&book.id))
             })
             .cloned()
             .collect()

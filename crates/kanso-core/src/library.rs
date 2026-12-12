@@ -149,7 +149,17 @@ impl Library {
                 .added_at
                 .cmp(&a.added_at)
                 .then_with(|| a.title.cmp(&b.title)),
-            Sort::Title => a.title.cmp(&b.title),
+            Sort::Title => a
+                .series
+                .as_ref()
+                .unwrap_or(&a.title)
+                .cmp(b.series.as_ref().unwrap_or(&b.title))
+                .then_with(|| {
+                    a.series_index
+                        .unwrap_or(u32::MAX)
+                        .cmp(&b.series_index.unwrap_or(u32::MAX))
+                })
+                .then_with(|| a.title.cmp(&b.title)),
         });
         books
     }
@@ -178,6 +188,20 @@ mod tests {
             },
             added_at,
         )
+    }
+
+    #[test]
+    fn volumes_sort_numerically_with_unindexed_extras_last() {
+        let mut library = Library::new();
+        for (title, n) in [("10", Some(10)), ("2", Some(2)), ("0", None)] {
+            library.upsert(book(title, title, 0).with_series("River", n));
+        }
+        let titles: Vec<_> = library
+            .sorted(Sort::Title)
+            .into_iter()
+            .map(|b| b.title.as_str())
+            .collect();
+        assert_eq!(titles, ["2", "10", "0"]);
     }
 
     #[test]
