@@ -106,6 +106,11 @@ impl Library {
         true
     }
 
+    /// Clears the saved reading place for `id`, marking it unread again.
+    pub fn clear_progress(&mut self, id: &BookId) -> bool {
+        self.progress.remove(id).is_some()
+    }
+
     /// Where the reader is in `id`, when they started it.
     pub fn progress(&self, id: &BookId) -> Option<&ReadingProgress> {
         self.progress.get(id)

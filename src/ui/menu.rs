@@ -7,8 +7,8 @@ use nsh_core::prelude::*;
 
 use crate::ui::icon::{Glyph, icon};
 use crate::ui::tokens::{
-    focus_ring, hover_fill, motion, overlay_surface, palette, popover_shadow, radius, size, space,
-    type_size,
+    destructive, destructive_tint, focus_ring, hover_fill, motion, overlay_surface, palette,
+    popover_shadow, radius, size, space, type_size,
 };
 
 /// The trigger of a menu: the current value and a chevron.
@@ -39,6 +39,27 @@ pub fn trigger(
                 .text_color(palette.ink),
         )
         .child(icon(Glyph::ChevronDown, 10.0, palette.faint))
+}
+
+/// A circular icon-only menu trigger (used for `···` sheet actions).
+pub fn icon_trigger(glyph: Glyph, accessibility: impl Into<SharedString>) -> impl IntoElement {
+    let palette = palette();
+    nsh_base::button()
+        .accessibility_label(accessibility.into())
+        .role(AccessibilityRole::Button)
+        .w(px(size::CONTROL))
+        .h(px(size::CONTROL))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::FULL))
+        .bg(palette.well)
+        .transition_colors()
+        .duration(motion::FAST)
+        .focus_visible(|style| style.shadow(focus_ring()))
+        .hover(|style| style.bg(palette.selection))
+        .active(|style| style.opacity(0.72))
+        .child(icon(glyph, size::ICON, palette.muted))
 }
 
 /// The vibrancy panel every menu uses: `12 px` corners, `vibrancy/regular`
@@ -93,6 +114,49 @@ pub fn item(
                 })
                 .text_size(px(type_size::BODY))
                 .text_color(if checked { palette.ink } else { palette.muted }),
+        )
+}
+
+/// A plain or destructive menu action row (no radio checkmark).
+pub fn action_item(
+    label: impl Into<SharedString>,
+    is_destructive: bool,
+    on_select: impl Fn() + 'static,
+) -> impl IntoElement {
+    let palette = palette();
+    let label = label.into();
+    let hover_bg = if is_destructive {
+        destructive_tint()
+    } else {
+        hover_fill()
+    };
+    let ink = if is_destructive {
+        destructive()
+    } else {
+        palette.ink
+    };
+    menu_item()
+        .role(AccessibilityRole::Menuitem)
+        .on_select(on_select)
+        .h(px(size::ROW))
+        .w_full()
+        .flex_row()
+        .items_center()
+        .px(px(space::MD))
+        .rounded(px(radius::SM + 2.0))
+        .transition_colors()
+        .duration(motion::FAST)
+        .focus(move |style| style.bg(hover_bg).shadow(focus_ring()))
+        .hover(move |style| style.bg(hover_bg))
+        .child(
+            text(label)
+                .font_weight(if is_destructive {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_size(px(type_size::BODY))
+                .text_color(ink),
         )
 }
 

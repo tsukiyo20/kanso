@@ -334,6 +334,15 @@ impl Store {
         Ok(())
     }
 
+    /// Clears the reader's saved place for `id`, leaving the book on the shelf.
+    pub fn clear_progress(&self, id: &BookId) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute("DELETE FROM progress WHERE book_id = ?1", [id.as_str()])
+            .map_err(database)?;
+        Ok(())
+    }
+
     /// Reads a remote book's cached catalog, when it has one.
     ///
     /// Chapter text is not loaded; [`Self::cached_chapter`] reads the one

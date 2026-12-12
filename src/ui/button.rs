@@ -7,8 +7,8 @@ use nsh_core::prelude::*;
 
 use crate::ui::icon::{Glyph, icon};
 use crate::ui::tokens::{
-    accent_tint, clear, focus_ring, hover_fill, mono_family, motion, palette, radius, size, space,
-    type_size,
+    accent_tint, clear, destructive, focus_ring, hover_fill, mono_family, motion, palette, radius,
+    size, space, type_size,
 };
 
 /// What a button means in the interface.
@@ -118,6 +118,36 @@ pub fn secondary(
 /// A quiet labelled action.
 pub fn ghost(label: impl Into<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
     action(label, None, Kind::Ghost, on_press)
+}
+
+/// A destructive `systemRed` capsule action (remove confirmation).
+pub fn destructive_action(
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let palette = palette();
+    let label = label.into();
+    button()
+        .accessibility_label(label.clone())
+        .on_press(on_press)
+        .min_h(px(size::ROW))
+        .px(px(14.0))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::FULL))
+        .bg(destructive())
+        .transition_colors()
+        .duration(motion::FAST)
+        .focus_visible(|style| style.shadow(focus_ring()))
+        .hover(|style| style.opacity(0.88))
+        .active(|style| style.opacity(0.72))
+        .child(
+            text(label)
+                .text_size(px(type_size::BODY))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette.on_accent),
+        )
 }
 
 /// A square icon-only button. Its label is what screen readers say.
@@ -273,6 +303,58 @@ pub fn content(
         .focus_visible(|style| style.shadow(focus_ring()))
         .active(|style| style.opacity(0.92))
         .child(content)
+}
+
+/// A selectable rounded card (catalogue book grid) with Apple pointer hover.
+pub fn card(
+    label: impl Into<SharedString>,
+    selected: bool,
+    on_press: impl Fn() + 'static,
+    content: impl IntoElement,
+) -> impl IntoElement {
+    let label: SharedString = label.into();
+    button()
+        .selected(selected)
+        .accessibility_label(label)
+        .on_press(on_press)
+        .flex_col()
+        .rounded(px(radius::CARD))
+        .transition_colors()
+        .duration(motion::FAST)
+        .focusable(true)
+        .focus_visible(|style| style.shadow(focus_ring()))
+        .hover(move |style| {
+            if selected {
+                style
+            } else {
+                style.bg(hover_fill())
+            }
+        })
+        .active(|style| style.opacity(0.90))
+        .child(content)
+}
+
+/// A tiny circular clear button embedded inside a pill search field.
+pub fn clear_icon(
+    label: impl Into<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let palette = palette();
+    button()
+        .accessibility_label(label.into())
+        .on_press(on_press)
+        .w(px(18.0))
+        .h(px(18.0))
+        .rounded(px(radius::FULL))
+        .items_center()
+        .justify_center()
+        .bg(palette.selection)
+        .transition_colors()
+        .duration(motion::FAST)
+        .focus_visible(|style| style.shadow(focus_ring()))
+        .hover(|style| style.opacity(0.82))
+        .active(|style| style.opacity(0.64))
+        .child(icon(Glyph::Xmark, 10.0, palette.muted))
 }
 
 /// A rich, positioned object used as a button (a shelf volume): the base

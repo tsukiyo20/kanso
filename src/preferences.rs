@@ -142,6 +142,106 @@ impl AppearanceMode {
     }
 }
 
+/// The novel reader's line-height rhythm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineSpacing {
+    /// Tighter column for dense reading (`1.65×`).
+    Compact,
+    /// Balanced Apple Books rhythm (`1.88×`).
+    #[default]
+    Standard,
+    /// Generous airy spacing (`2.15×`).
+    Relaxed,
+}
+
+impl LineSpacing {
+    /// Every choice, in the order the `Aa` popover offers them.
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Standard, Self::Relaxed];
+
+    /// Line height multiplier relative to the prose font size.
+    pub fn multiplier(self) -> f32 {
+        match self {
+            Self::Compact => 1.65,
+            Self::Standard => 1.88,
+            Self::Relaxed => 2.15,
+        }
+    }
+
+    /// The key the spacing is saved under.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Standard => "standard",
+            Self::Relaxed => "relaxed",
+        }
+    }
+
+    /// The spacing saved as `key`, if known.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "compact" => Some(Self::Compact),
+            "standard" => Some(Self::Standard),
+            "relaxed" => Some(Self::Relaxed),
+            _ => None,
+        }
+    }
+}
+
+/// The novel reader's page paper tint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReaderPaper {
+    /// Eye-friendly warm paper (`#FAF9F5` light / `#1C1C1E` dark).
+    #[default]
+    Warm,
+    /// Pure crisp white (`#FFFFFF` light / `#161618` dark).
+    White,
+    /// Classic warm parchment (`#F4ECD8` light / `#24201A` dark).
+    Sepia,
+    /// Always-dark night sheet (`#1C1C1E`), even in light mode.
+    Night,
+}
+
+impl ReaderPaper {
+    /// Every paper option offered in the `Aa` popover.
+    pub const ALL: [Self; 4] = [Self::Warm, Self::White, Self::Sepia, Self::Night];
+
+    /// The key the paper choice is saved under.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Warm => "warm",
+            Self::White => "white",
+            Self::Sepia => "sepia",
+            Self::Night => "night",
+        }
+    }
+
+    /// The paper saved as `key`, if known.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "warm" => Some(Self::Warm),
+            "white" => Some(Self::White),
+            "sepia" => Some(Self::Sepia),
+            "night" => Some(Self::Night),
+            _ => None,
+        }
+    }
+}
+
+/// Minimum, default and maximum prose font sizes in points.
+pub const FONT_SIZE_MIN: f32 = 14.0;
+pub const FONT_SIZE_DEFAULT: f32 = 18.0;
+pub const FONT_SIZE_MAX: f32 = 26.0;
+pub const FONT_SIZE_STEP: f32 = 2.0;
+
+/// Clamps and rounds a persisted prose font size.
+pub fn parse_font_size(raw: &str) -> Option<f32> {
+    let parsed: f32 = raw.trim().parse().ok()?;
+    if !parsed.is_finite() {
+        return None;
+    }
+    Some(parsed.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX).round())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +257,15 @@ mod tests {
         for view in ViewMode::ALL {
             assert_eq!(ViewMode::from_key(view.key()), Some(view));
         }
+        for spacing in LineSpacing::ALL {
+            assert_eq!(LineSpacing::from_key(spacing.key()), Some(spacing));
+        }
+        for paper in ReaderPaper::ALL {
+            assert_eq!(ReaderPaper::from_key(paper.key()), Some(paper));
+        }
+        assert_eq!(parse_font_size("20"), Some(20.0));
+        assert_eq!(parse_font_size("99"), Some(FONT_SIZE_MAX));
+        assert_eq!(parse_font_size("8"), Some(FONT_SIZE_MIN));
         assert_eq!(Language::from_key("zh-CN"), Some(Language::Chinese));
         assert_eq!(AppearanceMode::from_key("sepia"), None);
         assert_eq!(ViewMode::from_key("grid"), None);

@@ -103,10 +103,6 @@ impl Layout {
     fn show_note(&self) -> bool {
         !self.compact && self.width >= 1200.0
     }
-
-    fn collection_height(&self) -> f32 {
-        if self.compact { 30.0 } else { 38.0 }
-    }
 }
 
 /// The library screen. It measures its own size: the rail, the cover and the
@@ -333,7 +329,6 @@ fn settings_row(state: AppState, layout: Layout) -> impl IntoElement {
 
 fn main_area(state: AppState, layout: Layout) -> View {
     let head = state.clone();
-    let bar = state.clone();
     let body = state.clone();
     let overlay = state.clone();
     view()
@@ -344,8 +339,6 @@ fn main_area(state: AppState, layout: Layout) -> View {
         .flex_col()
         .bg(palette().paper)
         .child(header(head, layout))
-        .child(surface::hairline_h())
-        .child(collection_bar(bar, layout))
         .child(surface::hairline_h())
         .child(
             view()
@@ -370,16 +363,18 @@ fn main_area(state: AppState, layout: Layout) -> View {
 fn header(state: AppState, layout: Layout) -> View {
     let palette = palette();
     let compact = layout.compact;
-    let subtitle = state.clone();
+    let title_state = state.clone();
+    let count_state = state.clone();
+    let sorts = state.clone();
+    let switch = state.clone();
     let search = state.clone();
     let search_icon = state.clone();
     let wenku8 = state.clone();
-    let import = state.clone();
-    let more = state.clone();
+    let import = state;
 
     view()
         .w_full()
-        .pb(px(if compact { 8.0 } else { 14.0 }))
+        .pb(px(if compact { 10.0 } else { 14.0 }))
         .flex_none()
         .flex_row()
         .items_center()
@@ -390,16 +385,16 @@ fn header(state: AppState, layout: Layout) -> View {
             + if compact {
                 8.0
             } else if layout.wide() {
-                20.0
+                18.0
             } else {
-                16.0
+                14.0
             }))
         .child(
             view()
                 .flex_col()
                 .min_w(px(0.0))
                 .child(
-                    text(move || t!("library.title"))
+                    text(move || filter_name(title_state.filter()))
                         .role(AccessibilityRole::Header)
                         .accessibility_level(1)
                         .number_of_lines(1)
@@ -409,7 +404,7 @@ fn header(state: AppState, layout: Layout) -> View {
                         } else {
                             type_size::DISPLAY
                         }))
-                        .line_height(px(if compact { 23.0 } else { 36.0 }))
+                        .line_height(px(if compact { 24.0 } else { 34.0 }))
                         .font_weight(FontWeight::BOLD)
                         .letter_spacing(px(-0.8))
                         .text_color(palette.ink),
@@ -417,16 +412,11 @@ fn header(state: AppState, layout: Layout) -> View {
                 .child(if compact {
                     view().into_element()
                 } else {
-                    let books = subtitle.visible_books().len();
-                    text(format!(
-                        "{}  ·  {}",
-                        books_count(books),
-                        sort_subtitle(subtitle.sort())
-                    ))
-                    .text_size(px(type_size::LABEL))
-                    .text_color(palette.faint)
-                    .mt(px(2.0))
-                    .into_element()
+                    text(move || books_count(count_state.visible_books().len()))
+                        .text_size(px(type_size::LABEL))
+                        .text_color(palette.faint)
+                        .mt(px(2.0))
+                        .into_element()
                 }),
         )
         .child(
@@ -434,6 +424,8 @@ fn header(state: AppState, layout: Layout) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(if compact { 6.0 } else { 8.0 }))
+                .child(sort_control(sorts, layout))
+                .child(dynamic(move || view_switch(switch.clone(), layout)))
                 .child(if compact {
                     button::icon_button(
                         Glyph::Search,
@@ -469,14 +461,6 @@ fn header(state: AppState, layout: Layout) -> View {
                         move || import.import(),
                     )
                     .into_element()
-                })
-                .child(if compact {
-                    view().into_element()
-                } else {
-                    button::icon_button(Glyph::More, t!("nav.settings").to_string(), move || {
-                        more.open_settings()
-                    })
-                    .into_element()
                 }),
         )
 }
@@ -487,12 +471,13 @@ fn search_field(state: AppState, layout: Layout) -> View {
     let value = state.clone();
     let submit = state.clone();
     let change = state.clone();
+    let trailing = state.clone();
     view()
         .h(px(size::CONTROL))
-        .w(px(if layout.wide() { 220.0 } else { 196.0 }))
+        .w(px(if layout.wide() { 196.0 } else { 156.0 }))
         .flex_row()
         .items_center()
-        .gap(px(7.0))
+        .gap(px(6.0))
         .px(px(10.0))
         .rounded(px(radius::FULL))
         .bg(palette.well)
@@ -517,12 +502,21 @@ fn search_field(state: AppState, layout: Layout) -> View {
                 .on_submit(move |text: &str| submit.set_search(text.to_owned()))
                 .on_change(move |text: &str| change.set_search(text.to_owned())),
         )
-        .child(
-            text("⌘F")
-                .font_family(mono_family())
-                .text_size(px(type_size::MICRO))
-                .text_color(palette.quiet),
-        )
+        .child(dynamic(move || {
+            if trailing.search().is_empty() {
+                text("⌘F")
+                    .font_family(mono_family())
+                    .text_size(px(type_size::MICRO))
+                    .text_color(palette.quiet)
+                    .into_element()
+            } else {
+                let clear_state = trailing.clone();
+                button::clear_icon(t!("library.clear_search").to_string(), move || {
+                    clear_state.set_search(String::new());
+                })
+                .into_element()
+            }
+        }))
 }
 
 /// The compact window's search field, over the page while it is open.
@@ -586,42 +580,6 @@ fn search_overlay(state: AppState) -> View {
         .top(px(8.0))
         .z_index(80)
         .child(bar)
-}
-
-fn collection_bar(state: AppState, layout: Layout) -> View {
-    let palette = palette();
-    let name = state.clone();
-    let count = state.clone();
-    let sorts = state.clone();
-    let switch = state.clone();
-    let compact = layout.compact;
-    view()
-        .w_full()
-        .h(px(layout.collection_height()))
-        .flex_none()
-        .px(px(layout.margin))
-        .flex_row()
-        .items_center()
-        .gap(px(10.0))
-        .child(
-            text(move || filter_name(name.filter()))
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(if compact {
-                    type_size::LABEL
-                } else {
-                    type_size::BODY
-                }))
-                .text_color(palette.ink),
-        )
-        .child(
-            text(move || format!("{:02}", count.visible_books().len()))
-                .font_family(mono_family())
-                .text_size(px(type_size::CAPTION))
-                .text_color(palette.faint),
-        )
-        .child(view().flex_1())
-        .child(sort_control(sorts, layout))
-        .child(dynamic(move || view_switch(switch.clone(), layout)))
 }
 
 const SORT_ORDER: [Sort; 3] = [Sort::RecentlyOpened, Sort::Title, Sort::RecentlyAdded];
@@ -1181,32 +1139,27 @@ fn note_row(label: String, value: String, palette: crate::theme::Palette) -> Vie
 fn catalog_index(state: AppState, layout: Layout, books: &[Book], selected: usize) -> View {
     let palette = palette();
     let gap = if layout.compact {
-        16.0
+        14.0
     } else if layout.content >= 1000.0 {
-        24.0
+        20.0
     } else {
         16.0
     };
     let (columns, cover_ratio) = if layout.compact {
-        (3.0, 0.50)
+        (3.0, 0.56)
+    } else if layout.content >= 940.0 {
+        (5.0, if layout.height >= 900.0 { 0.68 } else { 0.60 })
     } else {
-        (5.0, if layout.height >= 900.0 { 0.68 } else { 0.59 })
+        (4.0, 0.62)
     };
-    let card_width = ((layout.content - gap * (columns - 1.0)) / columns).max(60.0);
+    let card_width = ((layout.content - 2.0 - gap * (columns - 1.0)) / columns)
+        .floor()
+        .max(60.0);
     let cover_width = (card_width * cover_ratio)
         .clamp(INDEX_COVER_MIN, INDEX_COVER_MAX)
         .min((card_width - space::SM * 2.0).max(52.0));
-    let mut row = view().w_full().flex_row();
-    if layout.compact {
-        row = row.flex_wrap().gap(px(gap));
-    } else {
-        row = row.gap(px(gap));
-    }
-    for (index, book) in books
-        .iter()
-        .take(if layout.compact { 6 } else { 5 })
-        .enumerate()
-    {
+    let mut row = view().w_full().flex_row().flex_wrap().gap(px(gap));
+    for (index, book) in books.iter().enumerate() {
         row = row.child(catalog_card(
             state.clone(),
             layout,
@@ -1216,9 +1169,6 @@ fn catalog_index(state: AppState, layout: Layout, books: &[Book], selected: usiz
             card_width,
             cover_width,
         ));
-    }
-    if !layout.compact && books.len() < 5 {
-        row = row.child(view().flex_1());
     }
     view()
         .w_full()
@@ -1365,7 +1315,7 @@ fn catalog_card(
                 .text_size(px(type_size::CAPTION))
                 .text_color(palette.faint),
         );
-    button::content(label, picked, move || pick.select(index), card)
+    button::card(label, picked, move || pick.select(index), card)
 }
 
 fn book_code(index: usize) -> String {
@@ -1452,6 +1402,9 @@ fn archive_stage(
         ARCHIVE_MAX_WIDTH
     });
     let stage_ref = element_ref();
+    let prev_state = state.clone();
+    let next_state = state.clone();
+    let scrubber_state = state.clone();
     view()
         .w(px(width))
         .h(px(height))
@@ -1500,16 +1453,10 @@ fn archive_stage(
                         ),
                 )
                 .child(
-                    text(move || {
-                        format!(
-                            "{}  ·  {:02} / {:02}",
-                            t!("library.recently_read"),
-                            active.get() + 1,
-                            count
-                        )
-                    })
-                    .text_size(px(type_size::CAPTION))
-                    .text_color(palette.faint),
+                    text(move || format!("{:02} / {:02}", active.get() + 1, count))
+                        .font_family(mono_family())
+                        .text_size(px(type_size::CAPTION))
+                        .text_color(palette.faint),
                 ),
         )
         .child(
@@ -1535,12 +1482,48 @@ fn archive_stage(
                         )),
                 ),
         )
+        .child(dynamic(move || {
+            if count <= 1 || active.get() == 0 {
+                return view();
+            }
+            let step = prev_state.clone();
+            view()
+                .absolute()
+                .left(px(4.0))
+                .top(px(height * 0.5 - 18.0))
+                .z_index(82)
+                .child(surface::glass_pill(view().p(px(2.0)).child(
+                    button::icon_button(
+                        Glyph::ChevronLeft,
+                        t!("library.previous").to_string(),
+                        move || step.select_relative(-1),
+                    ),
+                )))
+        }))
+        .child(dynamic(move || {
+            if count <= 1 || active.get() + 1 >= count {
+                return view();
+            }
+            let step = next_state.clone();
+            view()
+                .absolute()
+                .right(px(4.0))
+                .top(px(height * 0.5 - 18.0))
+                .z_index(82)
+                .child(surface::glass_pill(view().p(px(2.0)).child(
+                    button::icon_button(
+                        Glyph::ChevronRight,
+                        t!("library.next").to_string(),
+                        move || step.select_relative(1),
+                    ),
+                )))
+        }))
         .child(
             view()
                 .absolute()
                 .left(px(0.0))
                 .right(px(0.0))
-                .bottom(px(4.0))
+                .bottom(px(8.0))
                 .z_index(80)
                 .flex_row()
                 .items_end()
@@ -1562,6 +1545,9 @@ fn archive_stage(
                                 .text_color(palette.faint),
                         ),
                 )
+                .child(dynamic(move || {
+                    shelf_scrubber(scrubber_state.clone(), count, active.get())
+                }))
                 .child(
                     view()
                         .flex_col()
@@ -1583,6 +1569,63 @@ fn archive_stage(
                         ),
                 ),
         )
+}
+
+/// Interactive bottom indicator for the finite shelf: clickable capsule dots
+/// for small collections, or a proportional Apple progress pill for large ones.
+fn shelf_scrubber(state: AppState, count: usize, active: usize) -> View {
+    if count <= 1 {
+        return view();
+    }
+    let palette = palette();
+    if count <= 16 {
+        let mut dots = view().flex_row().items_center().gap(px(5.0)).pb(px(4.0));
+        for index in 0..count {
+            let pick = state.clone();
+            let current = index == active;
+            let dot = view().px(px(2.0)).py(px(4.0)).child(
+                view()
+                    .w(px(if current { 18.0 } else { 6.0 }))
+                    .h(px(6.0))
+                    .rounded_full()
+                    .bg(if current {
+                        palette.accent
+                    } else {
+                        palette.line_strong
+                    }),
+            );
+            dots = dots.child(button::content(
+                format!("{:02} / {:02}", index + 1, count),
+                current,
+                move || pick.select(index),
+                dot,
+            ));
+        }
+        return dots;
+    }
+    let track_w = 160.0_f32;
+    let thumb_w = (track_w / count as f32).clamp(18.0, 44.0);
+    let ratio = active as f32 / (count - 1).max(1) as f32;
+    let offset = ratio * (track_w - thumb_w);
+    view().pb(px(6.0)).child(
+        view()
+            .w(px(track_w))
+            .h(px(4.0))
+            .rounded_full()
+            .bg(palette.well)
+            .relative()
+            .overflow_hidden()
+            .child(
+                view()
+                    .absolute()
+                    .left(px(offset))
+                    .top(px(0.0))
+                    .w(px(thumb_w))
+                    .h_full()
+                    .rounded_full()
+                    .bg(palette.accent),
+            ),
+    )
 }
 
 fn archive_detail(
@@ -2120,7 +2163,7 @@ fn detail_sheet(state: AppState) -> AnyElement {
     let content = view()
         .h_full()
         .flex_col()
-        .child(sheet_head(state.clone(), book.clone()))
+        .child(sheet_head(state.clone(), book.clone(), progress.as_ref()))
         .child(surface::hairline_h())
         .child(sheet_body(
             state.clone(),
@@ -2157,9 +2200,10 @@ fn detail_position(state: &AppState) -> (usize, usize, String) {
     (index + 1, books.len(), source)
 }
 
-fn sheet_head(state: AppState, _book: Book) -> View {
+fn sheet_head(state: AppState, book: Book, progress: Option<&ReadingProgress>) -> View {
     let palette = palette();
     let close = state.clone();
+    let actions = detail_actions_menu(state.clone(), book, progress);
     view()
         .w_full()
         .h(px(48.0))
@@ -2177,14 +2221,86 @@ fn sheet_head(state: AppState, _book: Book) -> View {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(palette.ink),
         )
-        .child(button::icon_button_ref(
-            Glyph::Xmark,
-            t!("library.close").to_string(),
-            state.detail_close(),
-            move || {
-                close.close_detail();
-            },
-        ))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(space::SM))
+                .child(actions)
+                .child(button::icon_button_ref(
+                    Glyph::Xmark,
+                    t!("library.close").to_string(),
+                    state.detail_close(),
+                    move || {
+                        close.close_detail();
+                    },
+                )),
+        )
+}
+
+fn detail_actions_menu(
+    state: AppState,
+    book: Book,
+    progress: Option<&ReadingProgress>,
+) -> impl IntoElement {
+    let started = progress.is_some();
+    let finished = progress
+        .is_some_and(|place| book.chapter_count > 0 && place.chapter + 1 >= book.chapter_count);
+    let trigger = ui_menu::icon_trigger(Glyph::More, t!("library.more_actions").to_string());
+    let open = {
+        let state = state.clone();
+        move || state.detail_menu_open()
+    };
+    let on_change = state.clone();
+    let items = {
+        let state = state.clone();
+        let id = book.id.clone();
+        move || {
+            let mut entries = Vec::new();
+            if !finished {
+                let mark = state.clone();
+                let mark_id = id.clone();
+                entries.push(
+                    ui_menu::action_item(
+                        t!("library.mark_finished").to_string(),
+                        false,
+                        move || {
+                            mark.mark_book_finished(&mark_id);
+                        },
+                    )
+                    .into_element(),
+                );
+            }
+            if started {
+                let reset = state.clone();
+                let reset_id = id.clone();
+                entries.push(
+                    ui_menu::action_item(
+                        t!("library.reset_progress").to_string(),
+                        false,
+                        move || {
+                            reset.reset_book_progress(&reset_id);
+                        },
+                    )
+                    .into_element(),
+                );
+            }
+            let arm = state;
+            entries.push(
+                ui_menu::action_item(t!("library.remove_book").to_string(), true, move || {
+                    arm.arm_remove_book();
+                })
+                .into_element(),
+            );
+            entries
+        }
+    };
+    ui_menu::menu(
+        trigger,
+        open,
+        move |next| on_change.set_detail_menu_open(next),
+        items,
+    )
 }
 
 fn sheet_body(
@@ -2341,6 +2457,43 @@ fn sheet_body(
 
 fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -> View {
     let palette = palette();
+    if state.detail_confirm_remove() {
+        let cancel = state.clone();
+        let confirm = state;
+        let remove_id = book.id;
+        return view()
+            .w_full()
+            .h(px(66.0))
+            .flex_none()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .px(px(22.0))
+            .child(
+                text(t!("library.remove_confirm", title = book.title))
+                    .number_of_lines(1)
+                    .text_size(px(type_size::BODY))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.ink)
+                    .flex_1(),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(space::SM))
+                    .child(button::secondary(
+                        t!("library.cancel").to_string(),
+                        None,
+                        move || cancel.cancel_remove_book(),
+                    ))
+                    .child(button::destructive_action(
+                        t!("library.remove_action").to_string(),
+                        move || confirm.remove_book(&remove_id),
+                    )),
+            );
+    }
     let shelf = state.clone();
     let continue_reading = state.clone();
     let id = book.id.clone();

@@ -679,3 +679,98 @@ library.note_unread:
   en: "The cover, excerpt and reading place stay on this Mac."
   zh-CN: "封面、引文和阅读位置会留在本机。"
   zh-Hant: "封面、引文和閱讀位置會留在本機。"
+
+library.more_actions:
+  en: More Actions
+  zh-CN: 更多操作
+  zh-Hant: 更多操作
+library.mark_finished:
+  en: Mark as Finished
+  zh-CN: 标记为已读完
+  zh-Hant: 標記為已讀完
+library.reset_progress:
+  en: Reset Reading Progress
+  zh-CN: 重置阅读进度
+  zh-Hant: 重設閱讀進度
+library.remove_book:
+  en: Remove from Library…
+  zh-CN: 从书库移除…
+  zh-Hant: 從書庫移除…
+library.remove_confirm:
+  en: "Remove “%{title}” from your library?"
+  zh-CN: "确定从书库移除《%{title}》？"
+  zh-Hant: "確定從書庫移除《%{title}》？"
+library.remove_action:
+  en: Remove
+  zh-CN: 移除
+  zh-Hant: 移除
+library.cancel:
+  en: Cancel
+  zh-CN: 取消
+  zh-Hant: 取消
+
+notice.marked_finished:
+  en: "Marked “%{title}” as finished."
+  zh-CN: "已将《%{title}》标记为已读完。"
+  zh-Hant: "已將《%{title}》標記為已讀完。"
+notice.progress_reset:
+  en: "Reset progress for “%{title}”."
+  zh-CN: "已重置《%{title}》的阅读进度。"
+  zh-Hant: "已重設《%{title}》的閱讀進度。"
+notice.removed:
+  en: "Removed “%{title}” from library."
+  zh-CN: "已从书库移除《%{title}》。"
+  zh-Hant: "已從書庫移除《%{title}》。"
+
+reader.typography:
+  en: Typography & Paper
+  zh-CN: 排版与纸张
+  zh-Hant: 排版與紙張
+reader.font_size:
+  en: Font Size
+  zh-CN: 字号
+  zh-Hant: 字級
+reader.line_spacing:
+  en: Line Spacing
+  zh-CN: 行距
+  zh-Hant: 行距
+reader.spacing_tight:
+  en: Compact
+  zh-CN: 紧凑
+  zh-Hant: 緊湊
+reader.spacing_normal:
+  en: Standard
+  zh-CN: 适中
+  zh-Hant: 適中
+reader.spacing_relaxed:
+  en: Relaxed
+  zh-CN: 宽松
+  zh-Hant: 寬鬆
+reader.paper:
+  en: Paper
+  zh-CN: 纸张
+  zh-Hant: 紙張
+reader.paper_warm:
+  en: Warm
+  zh-CN: 暖白
+  zh-Hant: 暖白
+reader.paper_white:
+  en: White
+  zh-CN: 纯白
+  zh-Hant: 純白
+reader.paper_sepia:
+  en: Sepia
+  zh-CN: 羊皮纸
+  zh-Hant: 羊皮紙
+reader.paper_night:
+  en: Night
+  zh-CN: 夜间
+  zh-Hant: 夜間
+reader.focus_mode:
+  en: Hide Controls
+  zh-CN: 沉浸模式
+  zh-Hant: 沉浸模式
+reader.show_controls:
+  en: Show Controls
+  zh-CN: 显示工具栏
+  zh-Hant: 顯示工具列

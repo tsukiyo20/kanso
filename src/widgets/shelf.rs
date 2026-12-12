@@ -19,7 +19,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kanso_core::{Book, BookFormat, BookSource};
 use nsh_core::canvas::CanvasGradient;
@@ -628,29 +628,53 @@ fn bank_book(
     let press_shift = scroll;
     let press_offset = offset;
     let press_active = active_lane;
+    let book_id = book.id.clone();
+    let last_click: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
+    let click_gen: Rc<Cell<u64>> = Rc::new(Cell::new(0));
     let on_press = move || {
         let now = press_offset.get_untracked();
         let centred = metrics.focus_lane(now, count) == lane;
         if selected.get() && centred {
-            haptic(Haptic::Impact(HapticImpact::Soft));
-            press.select(index);
+            let generation = click_gen.get().wrapping_add(1);
+            click_gen.set(generation);
+            let now_time = Instant::now();
+            let double = last_click
+                .get()
+                .is_some_and(|prev| now_time.duration_since(prev) <= Duration::from_millis(240));
+            if double {
+                last_click.set(None);
+                haptic(Haptic::Impact(HapticImpact::Medium));
+                press.select(index);
+                press.open(book_id.clone());
+                return;
+            }
+            last_click.set(Some(now_time));
             let state = press.clone();
             let stage = stage_ref;
             let source = selected_cover_source(metrics, viewport);
-            spawn(async move {
-                match stage.measure().await {
-                    Some(measured) => {
-                        state.open_detail_hero((
-                            source.0 + measured.page.x.0,
-                            source.1 + measured.page.y.0,
-                            source.2,
-                            source.3,
-                        ));
-                    }
-                    None => state.open_detail(),
+            let gen_check = click_gen.clone();
+            set_timeout(Duration::from_millis(200), move || {
+                if gen_check.get() != generation {
+                    return;
                 }
+                haptic(Haptic::Impact(HapticImpact::Soft));
+                state.select(index);
+                spawn(async move {
+                    match stage.measure().await {
+                        Some(measured) => {
+                            state.open_detail_hero((
+                                source.0 + measured.page.x.0,
+                                source.1 + measured.page.y.0,
+                                source.2,
+                                source.3,
+                            ));
+                        }
+                        None => state.open_detail(),
+                    }
+                });
             });
         } else {
+            last_click.set(None);
             let target = metrics.target_for(index, count);
             press.select(index);
             press_offset.set(target);

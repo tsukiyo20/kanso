@@ -6,6 +6,7 @@
 
 use nsh_core::prelude::*;
 
+use crate::preferences::ReaderPaper;
 pub use crate::theme::{clear, display_family, mono_family, palette};
 
 /// Spacing relationships: optical, parts, controls, groups, sections.
@@ -120,6 +121,77 @@ pub fn accent_tint() -> AdaptiveColor {
     AdaptiveColor {
         light: rgba(0x007aff1f).into(),
         dark: rgba(0x0a84ff26).into(),
+    }
+}
+
+/// Apple `systemRed` for destructive actions (remove book).
+pub fn destructive() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgb(0xff3b30).into(),
+        dark: rgb(0xff453a).into(),
+    }
+}
+
+/// 12% `systemRed` tint for destructive menu row hover states.
+pub fn destructive_tint() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xff3b301f).into(),
+        dark: rgba(0xff453a26).into(),
+    }
+}
+
+/// Paper surface `(background, prose_ink, muted_ink)` for the novel reader's
+/// `ReaderPaper` choice, adapting cleanly in light and dark mode.
+pub fn reader_paper_colors(paper: ReaderPaper) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor) {
+    let p = palette();
+    match paper {
+        ReaderPaper::Warm => (p.reading_paper, p.ink, p.muted),
+        ReaderPaper::White => (
+            AdaptiveColor {
+                light: rgb(0xffffff).into(),
+                dark: rgb(0x161618).into(),
+            },
+            p.ink,
+            p.muted,
+        ),
+        ReaderPaper::Sepia => (
+            AdaptiveColor {
+                light: rgb(0xf4ecd8).into(),
+                dark: rgb(0x24201a).into(),
+            },
+            AdaptiveColor {
+                light: rgb(0x2c2419).into(),
+                dark: rgb(0xe8dfd1).into(),
+            },
+            AdaptiveColor {
+                light: rgb(0x6e5f4b).into(),
+                dark: rgb(0x9e917d).into(),
+            },
+        ),
+        ReaderPaper::Night => (
+            AdaptiveColor {
+                light: rgb(0x1c1c1e).into(),
+                dark: rgb(0x1c1c1e).into(),
+            },
+            AdaptiveColor {
+                light: rgb(0xe5e5ea).into(),
+                dark: rgb(0xe5e5ea).into(),
+            },
+            AdaptiveColor {
+                light: rgb(0x8e8e93).into(),
+                dark: rgb(0x8e8e93).into(),
+            },
+        ),
+    }
+}
+
+/// Swatch dot fill for a `ReaderPaper` choice inside the `Aa` popover.
+pub fn reader_paper_swatch(paper: ReaderPaper) -> Hsla {
+    match paper {
+        ReaderPaper::Warm => rgb(0xfaf9f5).into(),
+        ReaderPaper::White => rgb(0xffffff).into(),
+        ReaderPaper::Sepia => rgb(0xf4ecd8).into(),
+        ReaderPaper::Night => rgb(0x1c1c1e).into(),
     }
 }
 

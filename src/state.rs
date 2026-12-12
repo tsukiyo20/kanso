@@ -29,7 +29,10 @@ use nsh_core::prelude::*;
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
-use crate::preferences::{AppearanceMode, Language, ViewMode};
+use crate::preferences::{
+    AppearanceMode, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, FONT_SIZE_STEP, Language,
+    LineSpacing, ReaderPaper, ViewMode, parse_font_size,
+};
 
 /// How old a cached Wenku8 catalog may be before opening checks it again.
 const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
@@ -229,6 +232,16 @@ pub struct AppState {
     pagination: Signal<Pagination>,
     /// Whether the chapter list is open.
     contents: Signal<bool>,
+    /// Whether the reader's `Aa` typography popover is open.
+    typography_open: Signal<bool>,
+    /// Whether the reader is hiding chrome bars for distraction-free focus.
+    reader_immersive: Signal<bool>,
+    /// The novel reader's prose font size, in points.
+    reader_font_size: Signal<f32>,
+    /// The novel reader's line-height rhythm.
+    reader_spacing: Signal<LineSpacing>,
+    /// The novel reader's page paper tint.
+    reader_paper: Signal<ReaderPaper>,
     /// The chapter list's scroll view, scrolled to the chapter in front.
     contents_scroll: ElementRef,
     /// How the open comic is shown and where the reader is in it.
@@ -253,6 +266,10 @@ pub struct AppState {
     selected: Signal<usize>,
     /// Whether the book-detail sheet is on screen.
     detail_open: Signal<bool>,
+    /// Whether the book-detail sheet's `···` action menu is open.
+    detail_menu_open: Signal<bool>,
+    /// Whether the book-detail sheet is asking to confirm removing the book.
+    detail_confirm_remove: Signal<bool>,
     /// How the book-detail sheet is on screen.
     detail_phase: Signal<DetailPhase>,
     /// The sheet's close button, focused when the sheet finishes opening.
@@ -380,6 +397,21 @@ impl AppState {
             .and_then(|store| store.setting("library_view").ok().flatten())
             .and_then(|key| ViewMode::from_key(&key))
             .unwrap_or_default();
+        let reader_font_size = store
+            .as_ref()
+            .and_then(|store| store.setting("reader_font_size").ok().flatten())
+            .and_then(|raw| parse_font_size(&raw))
+            .unwrap_or(FONT_SIZE_DEFAULT);
+        let reader_spacing = store
+            .as_ref()
+            .and_then(|store| store.setting("reader_spacing").ok().flatten())
+            .and_then(|key| LineSpacing::from_key(&key))
+            .unwrap_or_default();
+        let reader_paper = store
+            .as_ref()
+            .and_then(|store| store.setting("reader_paper").ok().flatten())
+            .and_then(|key| ReaderPaper::from_key(&key))
+            .unwrap_or_default();
         language.apply();
         appearance.apply();
         let state = Self {
@@ -388,6 +420,11 @@ impl AppState {
             opened: signal(None),
             pagination: signal(Pagination::new()),
             contents: signal(false),
+            typography_open: signal(false),
+            reader_immersive: signal(false),
+            reader_font_size: signal(reader_font_size),
+            reader_spacing: signal(reader_spacing),
+            reader_paper: signal(reader_paper),
             contents_scroll: element_ref(),
             search: signal(String::new()),
             search_open: signal(false),
@@ -395,6 +432,8 @@ impl AppState {
             search_field: element_ref(),
             selected: signal(0),
             detail_open: signal(false),
+            detail_menu_open: signal(false),
+            detail_confirm_remove: signal(false),
             detail_phase: signal(DetailPhase::Closed),
             detail_close: element_ref(),
             detail_cover: element_ref(),
@@ -822,6 +861,8 @@ impl AppState {
             return;
         }
         self.hero.set(None);
+        self.detail_menu_open.set(false);
+        self.detail_confirm_remove.set(false);
         self.detail_phase.set(DetailPhase::Opening);
         self.detail_open.set(true);
         // One frame at the sheet's starting scale and opacity, then the
@@ -911,6 +952,8 @@ impl AppState {
             return;
         }
         self.detail_phase.set(DetailPhase::Closing);
+        self.detail_menu_open.set(false);
+        self.detail_confirm_remove.set(false);
         self.hero.set(None);
         let state = self.clone();
         let delay = if reduce_motion() { 120 } else { 170 };
@@ -927,8 +970,192 @@ impl AppState {
     /// is about to take the screen.
     pub fn dismiss_detail(&self) {
         self.detail_open.set(false);
+        self.detail_menu_open.set(false);
+        self.detail_confirm_remove.set(false);
         self.detail_phase.set(DetailPhase::Closed);
         self.hero.set(None);
+    }
+
+    /// Whether the book-detail sheet's `···` menu is open.
+    pub fn detail_menu_open(&self) -> bool {
+        self.detail_menu_open.get()
+    }
+
+    /// Sets whether the book-detail sheet's `···` menu is open.
+    pub fn set_detail_menu_open(&self, open: bool) {
+        self.detail_menu_open.set(open);
+    }
+
+    /// Whether the book-detail sheet is confirming book removal.
+    pub fn detail_confirm_remove(&self) -> bool {
+        self.detail_confirm_remove.get()
+    }
+
+    /// Switches the detail sheet footer into remove-confirmation state.
+    pub fn arm_remove_book(&self) {
+        self.detail_menu_open.set(false);
+        self.detail_confirm_remove.set(true);
+    }
+
+    /// Cancels remove confirmation inside the detail sheet.
+    pub fn cancel_remove_book(&self) {
+        self.detail_confirm_remove.set(false);
+    }
+
+    /// Marks `id` as finished by setting its progress to its last chapter.
+    pub fn mark_book_finished(&self, id: &BookId) {
+        self.detail_menu_open.set(false);
+        let Some(book) = self.library.get_untracked().get(id).cloned() else {
+            return;
+        };
+        let last = book.chapter_count.saturating_sub(1);
+        let progress = ReadingProgress::text(last, 0, now_ms());
+        let mut library = self.library.get_untracked();
+        if library.set_progress(id, progress) {
+            self.library.set(library);
+            if let Some(store) = self.store.as_ref()
+                && let Err(error) = store.set_progress(id, progress)
+            {
+                log::warn!("progress: {error}");
+            }
+            self.notice.set(Some(
+                t!("notice.marked_finished", title = book.title)
+                    .to_string()
+                    .into(),
+            ));
+        }
+    }
+
+    /// Clears reading progress for `id`, returning it to unread.
+    pub fn reset_book_progress(&self, id: &BookId) {
+        self.detail_menu_open.set(false);
+        let Some(book) = self.library.get_untracked().get(id).cloned() else {
+            return;
+        };
+        let mut library = self.library.get_untracked();
+        if library.clear_progress(id) {
+            self.library.set(library);
+            if let Some(store) = self.store.as_ref()
+                && let Err(error) = store.clear_progress(id)
+            {
+                log::warn!("progress: {error}");
+            }
+            self.notice.set(Some(
+                t!("notice.progress_reset", title = book.title)
+                    .to_string()
+                    .into(),
+            ));
+        }
+    }
+
+    /// Removes `id` from the library, SQLite store and cached covers.
+    pub fn remove_book(&self, id: &BookId) {
+        let mut library = self.library.get_untracked();
+        let Some(book) = library.remove(id) else {
+            return;
+        };
+        self.dismiss_detail();
+        self.library.set(library);
+        self.excerpts.borrow_mut().remove(id);
+        self.catalogs.borrow_mut().remove(id);
+        if let Some(covers) = self.covers.as_ref() {
+            covers.remove(id);
+        }
+        if let Some(store) = self.store.as_ref()
+            && let Err(error) = store.remove_book(id)
+        {
+            log::warn!("remove book: {error}");
+        }
+        let remaining = self.visible_books().len();
+        if remaining == 0 {
+            self.selected.set(0);
+        } else {
+            let current = self.selected.get_untracked();
+            if current >= remaining {
+                self.selected.set(remaining - 1);
+            }
+        }
+        self.notice.set(Some(
+            t!("notice.removed", title = book.title).to_string().into(),
+        ));
+    }
+
+    /// Whether the reader's `Aa` typography popover is open.
+    pub fn typography_open(&self) -> bool {
+        self.typography_open.get()
+    }
+
+    /// Toggles the reader's `Aa` typography popover.
+    pub fn toggle_typography(&self) {
+        let next = !self.typography_open.get_untracked();
+        if next {
+            self.contents.set(false);
+            self.reader_immersive.set(false);
+        }
+        self.typography_open.set(next);
+    }
+
+    /// Closes the reader's `Aa` typography popover.
+    pub fn close_typography(&self) {
+        self.typography_open.set(false);
+    }
+
+    /// Whether the reader is currently hiding chrome bars for focus.
+    pub fn reader_immersive(&self) -> bool {
+        self.reader_immersive.get()
+    }
+
+    /// Toggles reader immersive focus mode (hides top bar & bottom pill).
+    pub fn toggle_reader_immersive(&self) {
+        let next = !self.reader_immersive.get_untracked();
+        if next {
+            self.contents.set(false);
+            self.typography_open.set(false);
+        }
+        self.reader_immersive.set(next);
+    }
+
+    /// Leaves reader immersive mode so chrome bars are shown.
+    pub fn show_reader_chrome(&self) {
+        self.reader_immersive.set(false);
+    }
+
+    /// The novel reader's prose font size, in points.
+    pub fn reader_font_size(&self) -> f32 {
+        self.reader_font_size.get()
+    }
+
+    /// Steps the novel reader's prose font size by `delta` steps (`-1` or `+1`).
+    pub fn step_reader_font_size(&self, delta: i32) {
+        let next = (self.reader_font_size.get_untracked() + delta as f32 * FONT_SIZE_STEP)
+            .clamp(FONT_SIZE_MIN, FONT_SIZE_MAX)
+            .round();
+        if (next - self.reader_font_size.get_untracked()).abs() > 0.1 {
+            self.reader_font_size.set(next);
+            self.remember("reader_font_size", &format!("{next:.0}"));
+        }
+    }
+
+    /// The novel reader's line-height rhythm.
+    pub fn reader_spacing(&self) -> LineSpacing {
+        self.reader_spacing.get()
+    }
+
+    /// Updates and remembers the novel reader's line-height rhythm.
+    pub fn set_reader_spacing(&self, spacing: LineSpacing) {
+        self.reader_spacing.set(spacing);
+        self.remember("reader_spacing", spacing.key());
+    }
+
+    /// The novel reader's page paper tint.
+    pub fn reader_paper(&self) -> ReaderPaper {
+        self.reader_paper.get()
+    }
+
+    /// Updates and remembers the novel reader's page paper tint.
+    pub fn set_reader_paper(&self, paper: ReaderPaper) {
+        self.reader_paper.set(paper);
+        self.remember("reader_paper", paper.key());
     }
 
     /// A sentence from the first cached chapter of `book`, for the shelf's
@@ -1081,6 +1308,8 @@ impl AppState {
         self.clear_comic();
         self.comic_cache.borrow_mut().clear();
         self.contents.set(false);
+        self.typography_open.set(false);
+        self.reader_immersive.set(false);
         self.screen.set(Screen::Library);
     }
 
@@ -2165,6 +2394,10 @@ impl AppState {
     /// Shows the chapter list, or hides it.
     pub fn toggle_contents(&self) {
         let open = !self.contents.get_untracked();
+        if open {
+            self.typography_open.set(false);
+            self.reader_immersive.set(false);
+        }
         self.contents.set(open);
     }
 
@@ -2278,6 +2511,14 @@ impl AppState {
         on_key_with("mod+left", keys(), move |_| previous.turn(-1));
         let list = self.clone();
         on_key_with("escape", keys(), move |_| {
+            if list.detail_confirm_remove.get_untracked() {
+                list.cancel_remove_book();
+                return;
+            }
+            if list.detail_menu_open.get_untracked() {
+                list.detail_menu_open.set(false);
+                return;
+            }
             if list.detail_open.get_untracked() {
                 list.close_detail();
                 return;
@@ -2290,12 +2531,26 @@ impl AppState {
                 list.sort_open.set(false);
                 return;
             }
+            if list.typography_open.get_untracked() {
+                list.close_typography();
+                return;
+            }
+            if list.reader_immersive.get_untracked() {
+                list.show_reader_chrome();
+                return;
+            }
             list.close_contents();
             list.close_wenku8();
             list.close_settings();
             list.close_search();
             if !list.search.get_untracked().is_empty() {
                 list.search.set(String::new());
+            }
+        });
+        let focus = self.clone();
+        on_key_with("f", keys(), move |_| {
+            if focus.screen.get_untracked() == Screen::Reader {
+                focus.toggle_reader_immersive();
             }
         });
         let search = self.clone();
