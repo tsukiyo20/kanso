@@ -5,8 +5,9 @@
 //! network stack so every parser is directly unit-testable:
 //!
 //! 1. **OPDS 1.2 (Atom/XML) & OPDS 2.0 (JSON)** — the standard catalog protocol
-//!    spoken by public-domain libraries (Standard Ebooks, Project Gutenberg,
-//!    Internet Archive) and self-hosted servers (Komga, Kavita, Calibre-Web).
+//!    spoken by public-domain libraries (Project Gutenberg, Ebooks libres et
+//!    gratuits, The Anarchist Library) and self-hosted servers (Komga, Kavita,
+//!    Calibre-Web, Standard Ebooks Patrons).
 //! 2. **Kanso Source Protocol v1 (`kanso-source-v1`)** — a minimal, neutral
 //!    4-endpoint JSON contract (`manifest`, `search`, `book`, `chapter`) that
 //!    any user-configured local or remote bridge service can implement.
@@ -46,7 +47,7 @@ pub enum SourceKind {
 /// A saved source configuration (either built-in public domain or user-added).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceConfig {
-    /// Stable identifier (e.g. `"preset:standard-ebooks"` or `"user:<hash>"`).
+    /// Stable identifier (e.g. `"preset:gutenberg"` or `"user:<hash>"`).
     pub id: String,
     /// Human-readable display name.
     pub name: String,
@@ -58,36 +59,71 @@ pub struct SourceConfig {
     /// Optional short description shown in the Sources sidebar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
+    /// Optional fallback search URL template containing `{searchTerms}` (used
+    /// when a catalog's OpenSearch link is absent or broken).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_template: Option<String>,
+    /// Optional HTTP Basic Auth username (for private OPDS / Patrons servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// Optional HTTP Basic Auth password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
     /// Whether this source is a built-in public-domain preset.
     #[serde(default)]
     pub builtin: bool,
 }
 
-/// Built-in, 100% legal public-domain OPDS catalogs shipped as defaults.
+impl SourceConfig {
+    /// Returns an `Authorization: Basic ...` header value when credentials are
+    /// configured on this source.
+    pub fn basic_auth_header(&self) -> Option<String> {
+        basic_auth_header(self.username.as_deref(), self.password.as_deref())
+    }
+}
+
+/// Built-in, 100% legal public-domain OPDS catalogs verified for anonymous
+/// access, working in-app search, and direct EPUB acquisition.
 pub fn builtin_presets() -> Vec<SourceConfig> {
     vec![
-        SourceConfig {
-            id: "preset:standard-ebooks".into(),
-            name: "Standard Ebooks".into(),
-            kind: SourceKind::Opds,
-            url: "https://standardebooks.org/feeds/opds".into(),
-            subtitle: Some("Public domain literature (OPDS)".into()),
-            builtin: true,
-        },
         SourceConfig {
             id: "preset:gutenberg".into(),
             name: "Project Gutenberg".into(),
             kind: SourceKind::Opds,
-            url: "https://m.gutenberg.org/ebooks.opds/".into(),
-            subtitle: Some("Free public domain ebooks (OPDS)".into()),
+            url: "https://www.gutenberg.org/ebooks.opds/".into(),
+            subtitle: Some("75,000+ public domain ebooks (OPDS)".into()),
+            search_template: Some(
+                "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}".into(),
+            ),
+            username: None,
+            password: None,
             builtin: true,
         },
         SourceConfig {
-            id: "preset:internet-archive".into(),
-            name: "Internet Archive".into(),
+            id: "preset:ebooksgratuits".into(),
+            name: "Ebooks libres et gratuits".into(),
             kind: SourceKind::Opds,
-            url: "https://bookserver.archive.org/catalog/".into(),
-            subtitle: Some("Open Library & Archive catalog (OPDS)".into()),
+            url: "https://www.ebooksgratuits.com/opds/index.php".into(),
+            subtitle: Some("Public domain classics (OPDS)".into()),
+            search_template: Some(
+                "https://www.ebooksgratuits.com/opds/feed.php?mode=search&query={searchTerms}"
+                    .into(),
+            ),
+            username: None,
+            password: None,
+            builtin: true,
+        },
+        SourceConfig {
+            id: "preset:anarchist-library".into(),
+            name: "The Anarchist Library".into(),
+            kind: SourceKind::Opds,
+            url: "https://theanarchistlibrary.org/opds".into(),
+            subtitle: Some("Open-access essays & books (OPDS)".into()),
+            search_template: Some(
+                "https://theanarchistlibrary.org/opds/search?query={searchTerms}".into(),
+            ),
+            username: None,
+            password: None,
             builtin: true,
         },
     ]
@@ -206,12 +242,88 @@ pub struct RemoteChapterContent {
     pub images: Vec<String>,
 }
 
-/// Substitutes `{searchTerms}` in an OpenSearch / OPDS search template.
+/// Substitutes `{searchTerms}` (or RFC 6570 `{?query...}`) in an OpenSearch /
+/// OPDS search template and removes any unexpanded optional placeholders.
 pub fn expand_search_template(template: &str, query: &str) -> String {
     let encoded = url::percent_encode(query.trim());
-    template
+    let mut expanded = template
         .replace("{searchTerms}", &encoded)
         .replace("{searchTerms?}", &encoded)
+        .replace("{query}", &encoded)
+        .replace("{query?}", &encoded);
+
+    // Handle RFC 6570 query expansions such as `{?query}` or `{?query,limit}`
+    // used by OPDS 2.0 catalogs (Open Library, Internet Archive, Komga).
+    if let Some(start) = expanded.find("{?")
+        && let Some(rel_end) = expanded[start..].find('}')
+    {
+        let end = start + rel_end;
+        let inner = &expanded[start + 2..end];
+        let param = inner
+            .split(',')
+            .map(str::trim)
+            .find(|name| matches!(*name, "query" | "q" | "searchTerms"))
+            .or_else(|| inner.split(',').next().map(str::trim))
+            .unwrap_or("query");
+        let sep = if expanded[..start].contains('?') {
+            "&"
+        } else {
+            "?"
+        };
+        expanded.replace_range(start..=end, &format!("{sep}{param}={encoded}"));
+    }
+
+    // Clear any remaining optional `{...}` placeholders (e.g. `{atom:author}`).
+    let mut cleaned = String::with_capacity(expanded.len());
+    let mut rest = expanded.as_str();
+    while let Some(open) = rest.find('{') {
+        cleaned.push_str(&rest[..open]);
+        if let Some(close) = rest[open..].find('}') {
+            rest = &rest[open + close + 1..];
+        } else {
+            cleaned.push_str(&rest[open..]);
+            rest = "";
+            break;
+        }
+    }
+    cleaned.push_str(rest);
+    cleaned
+}
+
+/// Builds an HTTP `Authorization: Basic ...` header value when `username` or
+/// `password` is non-empty.
+pub fn basic_auth_header(username: Option<&str>, password: Option<&str>) -> Option<String> {
+    let user = username.map(str::trim).unwrap_or("");
+    let pass = password.unwrap_or("");
+    if user.is_empty() && pass.is_empty() {
+        return None;
+    }
+    let raw = format!("{user}:{pass}");
+    Some(format!("Basic {}", encode_base64(raw.as_bytes())))
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }
 
 /// Parses an OPDS 1.2 Atom XML or OPDS 2.0 JSON feed automatically.
@@ -309,13 +421,43 @@ mod tests {
     }
 
     #[test]
+    fn search_template_handles_rfc6570_and_optional_placeholders() {
+        assert_eq!(
+            expand_search_template(
+                "https://openlibrary.org/opds/search{?query,language,limit}",
+                "alice"
+            ),
+            "https://openlibrary.org/opds/search?query=alice"
+        );
+        assert_eq!(
+            expand_search_template(
+                "https://wolnelektury.pl/opds/search/?q={searchTerms}&author={atom:author}",
+                "hamlet"
+            ),
+            "https://wolnelektury.pl/opds/search/?q=hamlet&author="
+        );
+    }
+
+    #[test]
+    fn basic_auth_encodes_standard_rfc7617_credentials() {
+        assert_eq!(basic_auth_header(None, None), None);
+        assert_eq!(basic_auth_header(Some("  "), Some("")), None);
+        assert_eq!(
+            basic_auth_header(Some("Aladdin"), Some("open sesame")).as_deref(),
+            Some("Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==")
+        );
+        assert_eq!(
+            basic_auth_header(Some("patron@example.org"), None).as_deref(),
+            Some("Basic cGF0cm9uQGV4YW1wbGUub3JnOg==")
+        );
+    }
+
+    #[test]
     fn builtin_presets_are_valid_opds_sources() {
         let presets = builtin_presets();
         assert!(presets.len() >= 3);
-        assert!(
-            presets
-                .iter()
-                .all(|preset| preset.builtin && preset.kind == SourceKind::Opds)
-        );
+        assert!(presets.iter().all(|preset| {
+            preset.builtin && preset.kind == SourceKind::Opds && preset.search_template.is_some()
+        }));
     }
 }

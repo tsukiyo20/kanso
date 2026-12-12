@@ -2159,24 +2159,29 @@ fn detail_sheet(state: AppState) -> AnyElement {
     if !state.detail_open() {
         return view().into_element();
     }
-    let Some((book, progress)) = state.selected_book() else {
-        return view().into_element();
-    };
     let close = state.clone();
-    let flight = state.clone();
+    let head = state.clone();
+    let body = state.clone();
+    let foot = state.clone();
+    let flight = state;
     let content = view()
         .h_full()
         .flex_col()
-        .child(sheet_head(state.clone(), book.clone(), progress.as_ref()))
+        .child(dynamic(move || {
+            let Some((book, progress)) = head.selected_book() else {
+                return view().into_element();
+            };
+            sheet_head(head.clone(), book, progress.as_ref()).into_element()
+        }))
         .child(surface::hairline_h())
-        .child(sheet_body(
-            state.clone(),
-            book.clone(),
-            detail_position(&state),
-            state.detail_cover(),
-        ))
+        .child(sheet_body_slot(body))
         .child(surface::hairline_h())
-        .child(sheet_foot(state, book, progress.as_ref()));
+        .child(dynamic(move || {
+            let Some((book, progress)) = foot.selected_book() else {
+                return view().into_element();
+            };
+            sheet_foot(foot.clone(), book, progress.as_ref()).into_element()
+        }));
     dialog::modal_with_overlay(
         t!("library.sheet_title").to_string(),
         660.0,
@@ -2186,6 +2191,59 @@ fn detail_sheet(state: AppState) -> AnyElement {
         crate::widgets::hero::flight(flight),
     )
     .into_element()
+}
+
+fn sheet_body_slot(state: AppState) -> View {
+    let cover_ref = state.detail_cover();
+    let cover_state = state.clone();
+    let copy_state = state;
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .flex_row()
+        .gap(px(22.0))
+        .px(px(22.0))
+        .pt(px(20.0))
+        .pb(px(10.0))
+        .child(
+            view()
+                .w(px(DETAIL_COVER))
+                .h(px(cover_height(DETAIL_COVER)))
+                .flex_none()
+                .element_ref(&cover_ref)
+                .child(dynamic(move || {
+                    let Some((book, _)) = cover_state.selected_book() else {
+                        return view().into_element();
+                    };
+                    let flying = cover_state.hero().is_some();
+                    view()
+                        .w(px(DETAIL_COVER))
+                        .h(px(cover_height(DETAIL_COVER)))
+                        .rounded(px(radius::CONTROL))
+                        .overflow_hidden()
+                        .shadow(cover_shadow())
+                        .opacity(if flying { 0.0 } else { 1.0 })
+                        .child(book_face(
+                            book.clone(),
+                            cover_tint(&book.title),
+                            DETAIL_COVER,
+                        ))
+                        .into_element()
+                })),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_col()
+                .child(dynamic(move || {
+                    let Some((book, _)) = copy_state.selected_book() else {
+                        return view().into_element();
+                    };
+                    sheet_body_copy(copy_state.clone(), book, detail_position(&copy_state))
+                        .into_element()
+                })),
+        )
 }
 
 fn detail_position(state: &AppState) -> (usize, usize, String) {
@@ -2307,14 +2365,12 @@ fn detail_actions_menu(
     )
 }
 
-fn sheet_body(
+fn sheet_body_copy(
     state: AppState,
     book: Book,
     (code, total, source): (usize, usize, String),
-    cover_ref: ElementRef,
 ) -> View {
     let palette = palette();
-    let flying = state.hero().is_some();
     let meta = meta_line(&book);
     let summary = summary_line(&book);
     let author = author_line(&book);
@@ -2432,31 +2488,7 @@ fn sheet_body(
         );
     }
 
-    view()
-        .flex_1()
-        .min_h(px(0.0))
-        .flex_row()
-        .gap(px(22.0))
-        .px(px(22.0))
-        .pt(px(20.0))
-        .pb(px(10.0))
-        .child(
-            view()
-                .w(px(DETAIL_COVER))
-                .h(px(cover_height(DETAIL_COVER)))
-                .flex_none()
-                .rounded(px(radius::CONTROL))
-                .overflow_hidden()
-                .shadow(cover_shadow())
-                .element_ref(&cover_ref)
-                .opacity(if flying { 0.0 } else { 1.0 })
-                .child(book_face(
-                    book.clone(),
-                    cover_tint(&book.title),
-                    DETAIL_COVER,
-                )),
-        )
-        .child(copy)
+    copy
 }
 
 fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -> View {

@@ -323,6 +323,8 @@ pub struct AppState {
     source_history: Signal<Vec<(String, String)>>,
     /// Search input inside the Sources sheet.
     source_search: Signal<String>,
+    /// Whether the active source currently exposes an in-app search bar.
+    source_searchable: Signal<bool>,
     /// Whether a feed/search fetch is currently running in the Sources sheet.
     source_loading: Signal<bool>,
     /// Error message from the last source fetch/search.
@@ -335,6 +337,10 @@ pub struct AppState {
     source_url_input: Signal<String>,
     /// Optional custom name field of the "Add Source" form.
     source_name_input: Signal<String>,
+    /// Optional HTTP Basic Auth username field of the "Add Source" form.
+    source_user_input: Signal<String>,
+    /// Optional HTTP Basic Auth password field of the "Add Source" form.
+    source_pass_input: Signal<String>,
     /// Error from probing/adding a custom source URL.
     source_add_error: Signal<Option<SharedString>>,
     /// Catalog entry id currently being downloaded or added.
@@ -456,6 +462,9 @@ impl AppState {
                 }
             }
         }
+        let default_searchable = sources.first().is_some_and(|source| {
+            source.search_template.is_some() || source.kind == kanso_sources::SourceKind::KansoV1
+        });
         let default_source = sources
             .first()
             .map(|source| source.id.clone())
@@ -507,12 +516,15 @@ impl AppState {
             source_feed: signal(None),
             source_history: signal(Vec::new()),
             source_search: signal(String::new()),
+            source_searchable: signal(default_searchable),
             source_loading: signal(false),
             source_error: signal(None),
             source_adding: signal(false),
             source_probing: signal(false),
             source_url_input: signal(String::new()),
             source_name_input: signal(String::new()),
+            source_user_input: signal(String::new()),
+            source_pass_input: signal(String::new()),
             source_add_error: signal(None),
             source_busy_id: signal(None),
             source_token: Rc::new(Cell::new(0)),
@@ -762,6 +774,11 @@ impl AppState {
         self.source_search.get()
     }
 
+    /// Whether the active source currently exposes an in-app search box.
+    pub fn source_searchable(&self) -> bool {
+        self.source_searchable.get()
+    }
+
     /// Whether a feed fetch is in flight inside the Sources sheet.
     pub fn source_loading(&self) -> bool {
         self.source_loading.get()
@@ -790,6 +807,16 @@ impl AppState {
     /// Current name input in the "Add Source" form.
     pub fn source_name_input(&self) -> String {
         self.source_name_input.get()
+    }
+
+    /// Current optional username input in the "Add Source" form.
+    pub fn source_user_input(&self) -> String {
+        self.source_user_input.get()
+    }
+
+    /// Current optional password input in the "Add Source" form.
+    pub fn source_pass_input(&self) -> String {
+        self.source_pass_input.get()
     }
 
     /// Error message from the "Add Source" form.
@@ -858,6 +885,16 @@ impl AppState {
     /// Updates the optional custom name field of the "Add Source" form.
     pub fn set_source_name_input(&self, name: &str) {
         self.source_name_input.set(name.to_owned());
+    }
+
+    /// Updates the optional HTTP Basic Auth username field.
+    pub fn set_source_user_input(&self, username: &str) {
+        self.source_user_input.set(username.to_owned());
+    }
+
+    /// Updates the optional HTTP Basic Auth password field.
+    pub fn set_source_pass_input(&self, password: &str) {
+        self.source_pass_input.set(password.to_owned());
     }
 
     /// Dismisses the reader's current notice.
@@ -1624,6 +1661,13 @@ impl AppState {
         self.source_adding.set(false);
         self.source_search.set(String::new());
         self.source_history.set(Vec::new());
+        self.source_feed.set(None);
+        let can_search = self.source_by_id(&id).is_some_and(|source| {
+            source.search_template.is_some() || source.kind == kanso_sources::SourceKind::KansoV1
+        });
+        if self.source_searchable.get_untracked() != can_search {
+            self.source_searchable.set(can_search);
+        }
         self.load_source_root(&id);
     }
 
@@ -1635,6 +1679,8 @@ impl AppState {
         if next {
             self.source_url_input.set(String::new());
             self.source_name_input.set(String::new());
+            self.source_user_input.set(String::new());
+            self.source_pass_input.set(String::new());
         }
     }
 
@@ -1649,12 +1695,26 @@ impl AppState {
             return;
         }
         let custom_name = self.source_name_input.get_untracked().trim().to_owned();
+        let username = {
+            let trimmed = self.source_user_input.get_untracked().trim().to_owned();
+            (!trimmed.is_empty()).then_some(trimmed)
+        };
+        let password = {
+            let raw = self.source_pass_input.get_untracked();
+            (!raw.is_empty()).then_some(raw)
+        };
         self.source_probing.set(true);
         self.source_add_error.set(None);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                match crate::source::probe_source(&raw_url).await {
+                match crate::source::probe_source(
+                    &raw_url,
+                    username.as_deref(),
+                    password.as_deref(),
+                )
+                .await
+                {
                     Ok((kind, detected_name, subtitle)) => {
                         let name = if custom_name.is_empty() {
                             detected_name
@@ -1668,6 +1728,9 @@ impl AppState {
                             kind,
                             url: raw_url,
                             subtitle,
+                            search_template: None,
+                            username,
+                            password,
                             builtin: false,
                         };
                         let mut list = state.sources.get_untracked();
@@ -1802,6 +1865,7 @@ impl AppState {
             .source_feed
             .get_untracked()
             .and_then(|feed| feed.search_template)
+            .or_else(|| source.search_template.clone())
             .or_else(|| {
                 (source.kind == kanso_sources::SourceKind::KansoV1)
                     .then(|| kanso_sources::kanso_v1::default_search_template(&source.url))
@@ -1811,6 +1875,13 @@ impl AppState {
                 .set(Some(t!("sources.no_search").to_string().into()));
             return;
         };
+        let search_url = kanso_sources::expand_search_template(&template, &query);
+        let mut history = self.source_history.get_untracked();
+        if history.is_empty() {
+            history.push((source.name.clone(), source.url.clone()));
+        }
+        history.push((query.clone(), search_url));
+        self.source_history.set(history);
         let token = self.next_source_token();
         self.source_loading.set(true);
         self.source_error.set(None);
@@ -1856,7 +1927,12 @@ impl AppState {
                 match result {
                     Ok(mut feed) => {
                         if feed.search_template.is_none() {
-                            feed.search_template = previous_template;
+                            feed.search_template = previous_template.or(source.search_template);
+                        }
+                        let can_search = feed.search_template.is_some()
+                            || source.kind == kanso_sources::SourceKind::KansoV1;
+                        if state.source_searchable.get_untracked() != can_search {
+                            state.source_searchable.set(can_search);
                         }
                         state.source_feed.set(Some(feed));
                     }
@@ -1883,6 +1959,9 @@ impl AppState {
             return;
         };
         let ext = extension_for_media(&link.media_type).unwrap_or("epub");
+        let auth = self
+            .source_by_id(&self.active_source.get_untracked())
+            .and_then(|source| source.basic_auth_header());
         let entry_id = entry.id.clone();
         let title = entry.title.clone();
         let author = entry.author.clone();
@@ -1894,7 +1973,7 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let bytes = match crate::source::download_file(&link.href).await {
+                let bytes = match crate::source::download_file(&link.href, auth.as_deref()).await {
                     Ok(bytes) => bytes,
                     Err(error) => {
                         state.source_busy_id.set(None);
@@ -1935,7 +2014,7 @@ impl AppState {
                         if let Some(cover) = imported.cover.as_ref() {
                             imported.book.cover = state.store_cover(&imported.book.id, cover);
                         } else if let Some(url) = cover_url.as_deref()
-                            && let Ok(cover) = crate::source::cover(url).await
+                            && let Ok(cover) = crate::source::cover(url, auth.as_deref()).await
                         {
                             imported.book.cover = state.store_cover(&imported.book.id, &cover);
                         }
@@ -2024,7 +2103,7 @@ impl AppState {
                     book.cover = existing.cover.clone();
                 }
                 if let Some(url) = remote.cover_url.as_deref()
-                    && let Ok(cover) = crate::source::cover(url).await
+                    && let Ok(cover) = crate::source::cover(url, None).await
                 {
                     book.cover = state.store_cover(&book.id, &cover);
                 }

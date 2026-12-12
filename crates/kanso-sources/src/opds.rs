@@ -18,6 +18,8 @@ pub fn parse_opds1_xml(body: &[u8], base_url: &str) -> Result<FeedPage, SourceEr
     let mut page = FeedPage::default();
     let mut in_entry = false;
     let mut in_author = false;
+    let mut summary_depth: usize = 0;
+    let mut summary_locked = false;
     let mut current_tag = String::new();
     let mut entry_builder = EntryBuilder::default();
 
@@ -27,9 +29,20 @@ pub fn parse_opds1_xml(body: &[u8], base_url: &str) -> Result<FeedPage, SourceEr
                 let name = event.name().local_name().as_ref().to_owned();
                 if name == "entry" {
                     in_entry = true;
+                    in_author = false;
+                    summary_depth = 0;
+                    summary_locked = false;
                     entry_builder = EntryBuilder::default();
                 } else if in_entry && name == "author" {
                     in_author = true;
+                } else if in_entry && matches!(name.as_str(), "summary" | "content") {
+                    if summary_depth > 0 {
+                        summary_depth += 1;
+                    } else if !summary_locked && entry_builder.summary.is_empty() {
+                        summary_depth = 1;
+                    }
+                } else if summary_depth > 0 {
+                    summary_depth += 1;
                 } else if name == "link" {
                     let link = LinkAttrs::from_event(&event);
                     if in_entry {
@@ -42,7 +55,7 @@ pub fn parse_opds1_xml(body: &[u8], base_url: &str) -> Result<FeedPage, SourceEr
             }
             Ok(Event::Empty(event)) => {
                 let name = event.name().local_name().as_ref().to_owned();
-                if name == "link" {
+                if name == "link" && summary_depth == 0 {
                     let link = LinkAttrs::from_event(&event);
                     if in_entry {
                         entry_builder.push_link(link, base_url);
@@ -57,19 +70,26 @@ pub fn parse_opds1_xml(body: &[u8], base_url: &str) -> Result<FeedPage, SourceEr
                     continue;
                 }
                 if in_entry {
-                    match current_tag.as_str() {
-                        "id" if !in_author => entry_builder.id.push_str(&text),
-                        "title" if !in_author => entry_builder.title.push_str(&text),
-                        "name" if in_author => {
-                            if !entry_builder.authors.is_empty() {
-                                entry_builder.authors.push_str(", ");
+                    if summary_depth > 0 {
+                        let cleaned = strip_tags(&text);
+                        if !cleaned.is_empty() {
+                            if !entry_builder.summary.is_empty() {
+                                entry_builder.summary.push(' ');
                             }
-                            entry_builder.authors.push_str(&text);
+                            entry_builder.summary.push_str(&cleaned);
                         }
-                        "summary" | "content" if entry_builder.summary.is_empty() => {
-                            entry_builder.summary.push_str(&strip_tags(&text));
+                    } else {
+                        match current_tag.as_str() {
+                            "id" if !in_author => entry_builder.id.push_str(&text),
+                            "title" if !in_author => entry_builder.title.push_str(&text),
+                            "name" if in_author => {
+                                if !entry_builder.authors.is_empty() {
+                                    entry_builder.authors.push_str(", ");
+                                }
+                                entry_builder.authors.push_str(&text);
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
                 } else if current_tag == "title" {
                     page.title.push_str(&text);
@@ -77,11 +97,14 @@ pub fn parse_opds1_xml(body: &[u8], base_url: &str) -> Result<FeedPage, SourceEr
             }
             Ok(Event::CData(event)) => {
                 let text = event.as_ref();
-                if in_entry
-                    && matches!(current_tag.as_str(), "summary" | "content")
-                    && entry_builder.summary.is_empty()
-                {
-                    entry_builder.summary.push_str(&strip_tags(text));
+                if in_entry && summary_depth > 0 {
+                    let cleaned = strip_tags(text);
+                    if !cleaned.is_empty() {
+                        if !entry_builder.summary.is_empty() {
+                            entry_builder.summary.push(' ');
+                        }
+                        entry_builder.summary.push_str(&cleaned);
+                    }
                 }
             }
             Ok(Event::End(event)) => {
@@ -93,6 +116,13 @@ pub fn parse_opds1_xml(body: &[u8], base_url: &str) -> Result<FeedPage, SourceEr
                     }
                     in_entry = false;
                     in_author = false;
+                    summary_depth = 0;
+                    summary_locked = false;
+                } else if summary_depth > 0 {
+                    summary_depth -= 1;
+                    if summary_depth == 0 && !entry_builder.summary.is_empty() {
+                        summary_locked = true;
+                    }
                 } else if name.as_ref() == "author" {
                     in_author = false;
                 }
@@ -204,7 +234,7 @@ pub fn parse_opds2_json(body: &[u8], base_url: &str) -> Result<FeedPage, SourceE
     for link in &feed.links {
         let href = resolve(base_url, &link.href);
         if link_has_rel(link.rel.as_ref(), "search") {
-            if link.templated || href.contains("{searchTerms}") || href.contains("{query}") {
+            if link.templated || href.contains('{') {
                 page.search_template = Some(href.replace("{query}", "{searchTerms}"));
             } else {
                 page.opensearch_url = Some(href);
@@ -358,7 +388,10 @@ impl EntryBuilder {
         }
         let href = resolve(base_url, &link.href);
         if link.rel.contains("image") || link.rel.contains("thumbnail") {
-            if self.cover_url.is_none() || link.rel.contains("thumbnail") {
+            let trimmed = link.href.trim();
+            if !trimmed.starts_with("data:")
+                && (self.cover_url.is_none() || link.rel.contains("thumbnail"))
+            {
                 self.cover_url = Some(href);
             }
             return;
@@ -488,6 +521,33 @@ mod tests {
             feed.entries[1].cover_url.as_deref(),
             Some("https://standardebooks.org/covers/pnp.jpg")
         );
+    }
+
+    #[test]
+    fn parses_xhtml_content_and_ignores_data_uri_thumbnails() {
+        let xml = br#"<?xml version="1.0" encoding="utf-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Project Gutenberg</title>
+          <entry>
+            <id>urn:gutenberg:1342:2</id>
+            <title>Pride and Prejudice</title>
+            <author><name>Austen, Jane</name></author>
+            <content type="xhtml">
+              <div xmlns="http://www.w3.org/1999/xhtml">
+                <p>This edition had all images removed.</p>
+              </div>
+            </content>
+            <link rel="http://opds-spec.org/image/thumbnail" type="image/png" href="data:image/png;base64,AAAA"/>
+            <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/ebooks/1342.epub.noimages"/>
+          </entry>
+        </feed>"#;
+        let feed = parse_opds1_xml(xml, "https://www.gutenberg.org/ebooks/1342.opds").unwrap();
+        assert_eq!(feed.entries.len(), 1);
+        assert_eq!(
+            feed.entries[0].summary.as_deref(),
+            Some("This edition had all images removed.")
+        );
+        assert_eq!(feed.entries[0].cover_url, None);
     }
 
     #[test]

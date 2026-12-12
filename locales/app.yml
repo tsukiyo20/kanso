@@ -235,6 +235,22 @@ sources.name_placeholder:
   en: Auto-detected from server
   zh-CN: 留空则自动识别
   zh-Hant: 留空則自動識別
+sources.username_label:
+  en: Username / Email (optional)
+  zh-CN: 用户名 / 邮箱（可选）
+  zh-Hant: 使用者名稱 / 信箱（選填）
+sources.username_placeholder:
+  en: Komga, Kavita, Patrons…
+  zh-CN: 如 Komga、Kavita、会员邮箱
+  zh-Hant: 如 Komga、Kavita、會員信箱
+sources.password_label:
+  en: Password (optional)
+  zh-CN: 密码（可选）
+  zh-Hant: 密碼（選填）
+sources.password_placeholder:
+  en: Leave blank if not required
+  zh-CN: 无需密码时留空
+  zh-Hant: 無需密碼時留空
 sources.add_confirm:
   en: Connect Source
   zh-CN: 探测并添加
@@ -520,6 +536,10 @@ source.http:
   en: "%{url}: HTTP %{status}%{hint}"
   zh-CN: "%{url}：HTTP %{status}%{hint}"
   zh-Hant: "%{url}：HTTP %{status}%{hint}"
+source.hint_auth:
+  en: " (authentication required; add this source with credentials)"
+  zh-CN: "（需要账号认证，请添加书源时填写用户名/密码）"
+  zh-Hant: "（需要帳號驗證，請新增書源時填寫使用者名稱/密碼）"
 source.hint_challenge:
   en: " (the site may be challenging this network)"
   zh-CN: "（站点可能正在验证此网络）"

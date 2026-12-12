@@ -1,6 +1,11 @@
 //! Discover & Online Sources sheet: browse and search OPDS 1.2/2.0 catalogs
 //! (public-domain libraries or self-hosted Komga / Kavita / Calibre-Web) and
 //! user-configured external servers speaking Kanso Source Protocol v1.
+//!
+//! Only `sources_open` is read at the top level of [`sources_sheet`]; every
+//! inner region updates inside its own `dynamic` boundary so clicking sources,
+//! drilling into categories, searching, or toggling the Add Source form never
+//! unmounts the surrounding modal.
 
 use kanso_sources::{CatalogEntry, EntryKind, SourceConfig, SourceKind};
 use nsh_core::element::input;
@@ -23,6 +28,7 @@ pub fn sources_sheet(state: AppState) -> AnyElement {
     let close = state.clone();
     let width = (window().width.0 - 80.0).clamp(640.0, 860.0);
     let height = (window().height.0 - 96.0).clamp(440.0, 620.0);
+    let right_state = state.clone();
     let content = view()
         .h_full()
         .flex_col()
@@ -34,9 +40,16 @@ pub fn sources_sheet(state: AppState) -> AnyElement {
                 .min_h(px(0.0))
                 .w_full()
                 .flex_row()
-                .child(source_sidebar(state.clone()))
+                .child(source_sidebar(state))
                 .child(surface::hairline_v())
-                .child(browser_pane(state)),
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .h_full()
+                        .flex_col()
+                        .child(dynamic(move || right_pane(right_state.clone()))),
+                ),
         );
     dialog::modal(
         t!("sources.title").to_string(),
@@ -50,9 +63,8 @@ pub fn sources_sheet(state: AppState) -> AnyElement {
 
 fn header(state: AppState) -> View {
     let palette = palette();
-    let toggle_add = state.clone();
-    let close = state.clone();
-    let adding = state.source_adding();
+    let toggle_state = state.clone();
+    let close = state;
     view()
         .w_full()
         .h(px(52.0))
@@ -86,15 +98,19 @@ fn header(state: AppState) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(space::SM))
-                .child(button::secondary(
-                    if adding {
-                        t!("sources.back_to_browse").to_string()
-                    } else {
-                        t!("sources.add_source").to_string()
-                    },
-                    if adding { None } else { Some(Glyph::Plus) },
-                    move || toggle_add.toggle_source_adding(),
-                ))
+                .child(dynamic(move || {
+                    let adding = toggle_state.source_adding();
+                    let action = toggle_state.clone();
+                    button::secondary(
+                        if adding {
+                            t!("sources.back_to_browse").to_string()
+                        } else {
+                            t!("sources.add_source").to_string()
+                        },
+                        if adding { None } else { Some(Glyph::Plus) },
+                        move || action.toggle_source_adding(),
+                    )
+                }))
                 .child(button::icon_button(
                     Glyph::Xmark,
                     t!("library.close").to_string(),
@@ -105,20 +121,19 @@ fn header(state: AppState) -> View {
 
 fn source_sidebar(state: AppState) -> View {
     let palette = palette();
-    let sources = state.sources();
-    let active_id = state.active_source_id();
-    let mut list = view().flex_col().gap(px(3.0)).w_full();
-    for source in sources {
-        let selected = source.id == active_id && !state.source_adding();
-        list = list.child(source_row(state.clone(), source, selected));
-    }
+    let list_state = state;
     view()
         .w(px(222.0))
         .h_full()
         .flex_none()
         .flex_col()
         .p(px(space::MD))
-        .child(scroll().flex_1().w_full().child(list))
+        .child(
+            scroll()
+                .flex_1()
+                .w_full()
+                .child(dynamic(move || source_list(list_state.clone()))),
+        )
         .child(view().my(px(space::SM)).child(surface::hairline_h()))
         .child(
             text(move || t!("sources.disclaimer"))
@@ -126,6 +141,18 @@ fn source_sidebar(state: AppState) -> View {
                 .line_height(px(16.0))
                 .text_color(palette.faint),
         )
+}
+
+fn source_list(state: AppState) -> View {
+    let sources = state.sources();
+    let active_id = state.active_source_id();
+    let adding = state.source_adding();
+    let mut list = view().flex_col().gap(px(3.0)).w_full();
+    for source in sources {
+        let selected = source.id == active_id && !adding;
+        list = list.child(source_row(state.clone(), source, selected));
+    }
+    list
 }
 
 fn source_row(state: AppState, source: SourceConfig, selected: bool) -> View {
@@ -205,83 +232,36 @@ fn source_row(state: AppState, source: SourceConfig, selected: bool) -> View {
     row
 }
 
-fn browser_pane(state: AppState) -> View {
+fn right_pane(state: AppState) -> View {
     if state.source_adding() {
-        return add_source_form(state);
+        add_source_form(state)
+    } else {
+        browser_pane(state)
     }
-    let palette = palette();
-    let back_state = state.clone();
-    let search_val = state.clone();
-    let search_change = state.clone();
-    let search_submit = state.clone();
-    let search_btn = state.clone();
-    let feed = state.source_feed();
-    let active_source = state.active_source();
-    let heading = feed
-        .as_ref()
-        .map(|f| f.title.clone())
-        .filter(|t| !t.trim().is_empty())
-        .or_else(|| active_source.as_ref().map(|s| s.name.clone()))
-        .unwrap_or_default();
-    let can_search = feed.as_ref().is_some_and(|f| f.search_template.is_some())
-        || active_source
-            .as_ref()
-            .is_some_and(|s| s.kind == SourceKind::KansoV1);
+}
 
-    let mut toolbar = view()
+fn browser_pane(state: AppState) -> View {
+    let back_slot = state.clone();
+    let heading_slot = state.clone();
+    let search_slot = state.clone();
+    let feed_slot = state;
+
+    let toolbar = view()
         .w_full()
         .flex_none()
         .flex_row()
         .items_center()
         .gap(px(space::SM))
         .px(px(space::LG))
-        .py(px(space::MD));
-
-    if state.source_can_go_back() {
-        toolbar = toolbar.child(button::icon_button(
-            Glyph::ChevronLeft,
-            t!("sources.back").to_string(),
-            move || back_state.source_go_back(),
-        ));
-    }
-    toolbar = toolbar.child(
-        text(heading)
-            .number_of_lines(1)
-            .text_size(px(type_size::SUBHEAD))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(palette.ink)
-            .flex_1(),
-    );
-
-    if can_search {
-        toolbar = toolbar.child(
+        .py(px(space::MD))
+        .child(dynamic(move || back_button(back_slot.clone())))
+        .child(
             view()
-                .h(px(size::CONTROL))
-                .w(px(230.0))
-                .flex_row()
-                .items_center()
-                .gap(px(6.0))
-                .px(px(10.0))
-                .rounded(px(radius::FULL))
-                .bg(palette.well)
-                .child(icon(Glyph::Search, 13.0, palette.faint))
-                .child(
-                    input()
-                        .value(move || search_val.source_search())
-                        .placeholder(t!("sources.search_placeholder"))
-                        .text_size(px(type_size::LABEL))
-                        .text_color(palette.ink)
-                        .flex_1()
-                        .return_key_type(ReturnKeyType::Search)
-                        .on_change(move |q: &str| search_change.set_source_search(q))
-                        .on_submit(move |_: &str| search_submit.submit_source_search()),
-                )
-                .child(button::ghost(
-                    t!("library.search_short").to_string(),
-                    move || search_btn.submit_source_search(),
-                )),
-        );
-    }
+                .flex_1()
+                .min_w(px(0.0))
+                .child(dynamic(move || toolbar_heading(heading_slot.clone()))),
+        )
+        .child(dynamic(move || search_bar(search_slot.clone())));
 
     view()
         .flex_1()
@@ -290,7 +270,83 @@ fn browser_pane(state: AppState) -> View {
         .flex_col()
         .child(toolbar)
         .child(surface::hairline_h())
-        .child(feed_body(state))
+        .child(
+            view()
+                .flex_1()
+                .w_full()
+                .min_h(px(0.0))
+                .flex_col()
+                .child(dynamic(move || feed_body(feed_slot.clone()))),
+        )
+}
+
+fn back_button(state: AppState) -> AnyElement {
+    if !state.source_can_go_back() {
+        return view().into_element();
+    }
+    button::icon_button(
+        Glyph::ChevronLeft,
+        t!("sources.back").to_string(),
+        move || state.source_go_back(),
+    )
+    .into_element()
+}
+
+fn toolbar_heading(state: AppState) -> View {
+    let palette = palette();
+    let feed = state.source_feed();
+    let active_source = state.active_source();
+    let heading = feed
+        .as_ref()
+        .map(|f| f.title.clone())
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| active_source.as_ref().map(|s| s.name.clone()))
+        .unwrap_or_default();
+    view().w_full().min_w(px(0.0)).child(
+        text(heading)
+            .number_of_lines(1)
+            .text_size(px(type_size::SUBHEAD))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(palette.ink),
+    )
+}
+
+fn search_bar(state: AppState) -> AnyElement {
+    if !state.source_searchable() {
+        return view().into_element();
+    }
+    let palette = palette();
+    let search_val = state.clone();
+    let search_change = state.clone();
+    let search_submit = state.clone();
+    let search_btn = state;
+    view()
+        .h(px(size::CONTROL))
+        .w(px(236.0))
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .px(px(10.0))
+        .rounded(px(radius::FULL))
+        .bg(palette.well)
+        .child(icon(Glyph::Search, 13.0, palette.faint))
+        .child(
+            input()
+                .value(move || search_val.source_search())
+                .placeholder(t!("sources.search_placeholder"))
+                .text_size(px(type_size::LABEL))
+                .text_color(palette.ink)
+                .flex_1()
+                .return_key_type(ReturnKeyType::Search)
+                .on_change(move |q: &str| search_change.set_source_search(q))
+                .on_submit(move |_: &str| search_submit.submit_source_search()),
+        )
+        .child(button::ghost(
+            t!("library.search_short").to_string(),
+            move || search_btn.submit_source_search(),
+        ))
+        .into_element()
 }
 
 fn feed_body(state: AppState) -> View {
@@ -543,14 +599,17 @@ fn add_source_form(state: AppState) -> View {
     let url_submit = state.clone();
     let name_val = state.clone();
     let name_change = state.clone();
+    let user_val = state.clone();
+    let user_change = state.clone();
+    let pass_val = state.clone();
+    let pass_change = state.clone();
+    let pass_submit = state.clone();
+    let error_state = state.clone();
     let cancel = state.clone();
-    let submit = state.clone();
-    let error = state.source_add_error();
-    let probing = state.source_probing();
+    let submit_state = state;
 
-    view()
-        .flex_1()
-        .h_full()
+    let form = view()
+        .w_full()
         .flex_col()
         .p(px(space::XL))
         .gap(px(space::MD))
@@ -566,67 +625,90 @@ fn add_source_form(state: AppState) -> View {
                 .line_height(px(20.0))
                 .text_color(palette.muted),
         )
+        .child(labeled_field(
+            move || t!("sources.url_label"),
+            input()
+                .value(move || url_val.source_url_input())
+                .placeholder(
+                    "https://example.org/opds  /  http://127.0.0.1:25600/opds/v1.2/catalog",
+                )
+                .auto_focus(true)
+                .text_size(px(type_size::BODY))
+                .text_color(palette.ink)
+                .w_full()
+                .px(px(12.0))
+                .py(px(space::SM))
+                .rounded(px(radius::CONTROL))
+                .bg(palette.well)
+                .on_change(move |value: &str| url_change.set_source_url_input(value))
+                .on_submit(move |_: &str| url_submit.submit_add_source()),
+        ))
+        .child(labeled_field(
+            move || t!("sources.name_label"),
+            input()
+                .value(move || name_val.source_name_input())
+                .placeholder(t!("sources.name_placeholder"))
+                .text_size(px(type_size::BODY))
+                .text_color(palette.ink)
+                .w_full()
+                .px(px(12.0))
+                .py(px(space::SM))
+                .rounded(px(radius::CONTROL))
+                .bg(palette.well)
+                .on_change(move |value: &str| name_change.set_source_name_input(value)),
+        ))
         .child(
             view()
-                .flex_col()
-                .gap(px(space::XS))
+                .w_full()
+                .flex_row()
+                .gap(px(space::MD))
                 .child(
-                    text(move || t!("sources.url_label"))
-                        .text_size(px(type_size::CAPTION))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint),
+                    view().flex_1().min_w(px(0.0)).child(labeled_field(
+                        move || t!("sources.username_label"),
+                        input()
+                            .value(move || user_val.source_user_input())
+                            .placeholder(t!("sources.username_placeholder"))
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink)
+                            .w_full()
+                            .px(px(12.0))
+                            .py(px(space::SM))
+                            .rounded(px(radius::CONTROL))
+                            .bg(palette.well)
+                            .on_change(move |value: &str| user_change.set_source_user_input(value)),
+                    )),
                 )
                 .child(
-                    input()
-                        .value(move || url_val.source_url_input())
-                        .placeholder(
-                            "https://example.org/opds  /  http://127.0.0.1:25600/opds/v1.2/catalog",
-                        )
-                        .auto_focus(true)
-                        .text_size(px(type_size::BODY))
-                        .text_color(palette.ink)
-                        .w_full()
-                        .px(px(12.0))
-                        .py(px(space::SM))
-                        .rounded(px(radius::CONTROL))
-                        .bg(palette.well)
-                        .on_change(move |value: &str| url_change.set_source_url_input(value))
-                        .on_submit(move |_: &str| url_submit.submit_add_source()),
+                    view().flex_1().min_w(px(0.0)).child(labeled_field(
+                        move || t!("sources.password_label"),
+                        input()
+                            .value(move || pass_val.source_pass_input())
+                            .placeholder(t!("sources.password_placeholder"))
+                            .masked(true)
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink)
+                            .w_full()
+                            .px(px(12.0))
+                            .py(px(space::SM))
+                            .rounded(px(radius::CONTROL))
+                            .bg(palette.well)
+                            .on_change(move |value: &str| pass_change.set_source_pass_input(value))
+                            .on_submit(move |_: &str| pass_submit.submit_add_source()),
+                    )),
                 ),
         )
-        .child(
-            view()
-                .flex_col()
-                .gap(px(space::XS))
-                .child(
-                    text(move || t!("sources.name_label"))
-                        .text_size(px(type_size::CAPTION))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(palette.faint),
-                )
-                .child(
-                    input()
-                        .value(move || name_val.source_name_input())
-                        .placeholder(t!("sources.name_placeholder"))
-                        .text_size(px(type_size::BODY))
-                        .text_color(palette.ink)
-                        .w_full()
-                        .px(px(12.0))
-                        .py(px(space::SM))
-                        .rounded(px(radius::CONTROL))
-                        .bg(palette.well)
-                        .on_change(move |value: &str| name_change.set_source_name_input(value)),
-                ),
-        )
-        .child(if let Some(error) = error {
-            text(error)
-                .number_of_lines(3)
-                .text_size(px(type_size::LABEL))
-                .text_color(palette.accent)
-                .into_element()
-        } else {
-            view().into_element()
-        })
+        .child(dynamic(move || {
+            let error_palette = crate::ui::tokens::palette();
+            if let Some(error) = error_state.source_add_error() {
+                text(error)
+                    .number_of_lines(3)
+                    .text_size(px(type_size::LABEL))
+                    .text_color(error_palette.accent)
+                    .into_element()
+            } else {
+                view().into_element()
+            }
+        }))
         .child(
             view()
                 .flex_row()
@@ -638,18 +720,43 @@ fn add_source_form(state: AppState) -> View {
                     None,
                     move || cancel.toggle_source_adding(),
                 ))
-                .child(button::primary(
-                    if probing {
-                        t!("sources.probing").to_string()
-                    } else {
-                        t!("sources.add_confirm").to_string()
-                    },
-                    None,
-                    move || {
-                        if !probing {
-                            submit.submit_add_source();
-                        }
-                    },
-                )),
+                .child(dynamic(move || {
+                    let probing = submit_state.source_probing();
+                    let submit = submit_state.clone();
+                    button::primary(
+                        if probing {
+                            t!("sources.probing").to_string()
+                        } else {
+                            t!("sources.add_confirm").to_string()
+                        },
+                        None,
+                        move || {
+                            if !probing {
+                                submit.submit_add_source();
+                            }
+                        },
+                    )
+                })),
+        );
+
+    view()
+        .flex_1()
+        .w_full()
+        .min_h(px(0.0))
+        .child(scroll().flex_1().w_full().child(form))
+}
+
+fn labeled_field(label: impl Fn() -> String + 'static, field: impl IntoElement) -> View {
+    let palette = palette();
+    view()
+        .w_full()
+        .flex_col()
+        .gap(px(space::XS))
+        .child(
+            text(label)
+                .text_size(px(type_size::CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette.faint),
         )
+        .child(field)
 }
