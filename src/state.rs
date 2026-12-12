@@ -2126,6 +2126,15 @@ impl AppState {
         self.detail_editing.set(false);
     }
 
+    pub fn volumes(&self, series: &str) -> Vec<(Book, Option<(u32, u32)>)> {
+        self.library
+            .get()
+            .volumes(series)
+            .into_iter()
+            .map(|(book, gap)| (book.clone(), gap))
+            .collect()
+    }
+
     /// Filters the library to show all volumes in `series` and closes the detail sheet.
     pub fn filter_by_series(&self, series: &str) {
         self.search.set(series.to_owned());

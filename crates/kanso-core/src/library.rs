@@ -165,6 +165,32 @@ impl Library {
         books
     }
 
+    /// Return volumes in numerical order. A gap is attached to the first
+    /// volume after it so a large index never creates thousands of rows.
+    pub fn volumes(&self, series: &str) -> Vec<(&Book, Option<(u32, u32)>)> {
+        let mut books: Vec<_> = self
+            .books()
+            .filter(|b| b.series.as_deref() == Some(series))
+            .collect();
+        books.sort_by_key(|b| (b.series_index.unwrap_or(u32::MAX), &b.title));
+        let mut previous = 0_u32;
+        books
+            .into_iter()
+            .map(|book| {
+                let missing = book.series_index.and_then(|n| {
+                    let start = previous.saturating_add(1);
+                    previous = n;
+                    if n > start {
+                        Some((start, n - 1))
+                    } else {
+                        None
+                    }
+                });
+                (book, missing)
+            })
+            .collect()
+    }
+
     /// The next unambiguous volume in the same medium. Never skip gaps.
     pub fn next_volume(&self, id: &BookId) -> Option<&Book> {
         let book = self.get(id)?;
@@ -204,6 +230,22 @@ mod tests {
             },
             added_at,
         )
+    }
+
+    #[test]
+    fn gaps_stay_compact_with_duplicate_editions_and_large_indices() {
+        let mut library = Library::new();
+        for (title, n) in [("b", 2), ("a", 2), ("z", u32::MAX)] {
+            library.upsert(book(title, title, 0).with_series("Map", Some(n)));
+        }
+        assert_eq!(
+            library
+                .volumes("Map")
+                .into_iter()
+                .map(|(_, gap)| gap)
+                .collect::<Vec<_>>(),
+            [Some((1, 1)), None, Some((3, u32::MAX - 1))]
+        );
     }
 
     #[test]

@@ -2293,7 +2293,14 @@ fn sheet_body_slot(state: AppState) -> View {
                     let Some((book, _)) = copy_state.selected_book() else {
                         return view().into_element();
                     };
-                    sheet_body_copy(copy_state.clone(), book, detail_position(&copy_state))
+                    scroll()
+                        .w_full()
+                        .h_full()
+                        .child(sheet_body_copy(
+                            copy_state.clone(),
+                            book,
+                            detail_position(&copy_state),
+                        ))
                         .into_element()
                 })),
         )
@@ -2653,6 +2660,76 @@ fn sheet_body_copy(
                         .text_color(palette.faint),
                 ),
         );
+    }
+    if let Some(series) = book.series.as_deref() {
+        let volumes = state.volumes(series);
+        let mut list = view()
+            .w_full()
+            .mt(px(space::SM))
+            .flex_col()
+            .gap(px(4.))
+            .child(surface::hairline_h())
+            .child(
+                text(t!("library.volume_count", count = volumes.len()).to_string())
+                    .text_color(palette.muted)
+                    .text_size(px(type_size::CAPTION)),
+            );
+        for (volume, gap) in volumes {
+            if let Some((a, b)) = gap {
+                let range = if a == b {
+                    a.to_string()
+                } else {
+                    format!("{a}–{b}")
+                };
+                list = list.child(
+                    text(t!("library.gap", range = range).to_string())
+                        .text_color(palette.quiet)
+                        .text_size(px(type_size::CAPTION)),
+                );
+            }
+            let selected = volume.id == book.id;
+            let jump = state.clone();
+            let progress = state.progress(&volume.id);
+            let status = match progress {
+                Some(p) if p.finished => "✓",
+                Some(_) => "●",
+                None => "○",
+            };
+            let index = volume
+                .series_index
+                .map_or_else(|| "—".to_string(), |n| format!("{n:02}"));
+            let label = format!(
+                "{status}  {index}   {}   ·  {}",
+                volume.title,
+                volume.format.label()
+            );
+            let row = view()
+                .w_full()
+                .px(px(space::SM))
+                .py(px(5.))
+                .rounded(px(radius::CONTROL))
+                .bg(if selected { palette.well } else { palette.card })
+                .child(
+                    text(label.clone())
+                        .number_of_lines(1)
+                        .text_size(px(type_size::LABEL))
+                        .text_color(if selected {
+                            palette.accent
+                        } else {
+                            palette.ink
+                        }),
+                );
+            list = list.child(button::content(
+                label,
+                selected,
+                move || {
+                    jump.dismiss_detail();
+                    jump.open(volume.id.clone());
+                },
+                row,
+            ));
+        }
+        copy = copy.child(list);
     }
     if !toc.is_empty() {
         let mut rows = view().flex_col().gap(px(1.0)).mt(px(3.0));

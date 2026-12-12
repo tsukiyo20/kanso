@@ -1417,3 +1417,12 @@ reader.closing_counts:
   en: "%{marks} bookmarks · %{notes} notes and highlights"
   zh-CN: "%{marks} 枚书签 · %{notes} 条摘录与笔记"
   zh-Hant: "%{marks} 枚書籤 · %{notes} 則摘錄與筆記"
+
+library.volume_count:
+  en: "Series · %{count} books"
+  zh-CN: "系列卷册 · 已收录 %{count} 本"
+  zh-Hant: "系列卷冊 · 已收錄 %{count} 本"
+library.gap:
+  en: "Missing · %{range}"
+  zh-CN: "缺第 %{range} 卷"
+  zh-Hant: "缺第 %{range} 卷"
