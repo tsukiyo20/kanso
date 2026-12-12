@@ -10,7 +10,7 @@ that can be tested without a window.
 │                 windows · text layout · input · files    │
 ├──────────────────────────────────────────────────────────┤
 │ crates/kanso-formats    TXT · EPUB · CBZ → chapters     │
-│ crates/kanso-wenku8     Wenku8 pages → chapters         │
+│ crates/kanso-sources    OPDS 1.2/2.0 · Source v1 JSON   │
 │ crates/kanso-store      SQLite library and source cache  │
 ├──────────────────────────────────────────────────────────┤
 │ crates/kanso-core       Book · Library · ReadingProgress│
@@ -20,14 +20,15 @@ that can be tested without a window.
 ## The model
 
 `Book` is the shelf's metadata: id, title, author, language, format, where the
-content lives, and counts. `BookFormat::Web` marks a remote book and
-`BookSource::Wenku8` keeps its numeric id, so it sits on the same shelf as an
-imported one. Chapters are not part of it; they are read when a book is opened, so a
-library of thousands of books is still a small database.
+content lives, and counts. `BookFormat::Web` marks a chapter-streamed book and
+`BookSource::Remote` keeps its provider id and remote identifier, so it sits on
+the same shelf as an imported one. Chapters are not part of it; they are read when
+a book is opened, so a library of thousands of books is still a small database.
 
 `Library` holds books by id and the reader's `ReadingProgress` for each. An id is
-stable: a local book's id is derived from its canonical path, a Wenku8 book's from its
-numeric id. Importing the same file twice replaces the entry and keeps progress.
+stable: a local book's id is derived from its canonical path, a remote book's from
+its source and remote identifier. Importing the same file twice replaces the entry
+and keeps progress.
 
 A `Chapter` is either text or a list of comic pages. Comic pages stay in their ZIP and
 are read one at a time: a decoded volume would not fit in memory beside the library.
@@ -188,63 +189,29 @@ re-laid out when the list opens or closes, and the list is built when it shows. 
 view carries an `ElementRef`; when the panel first lays out, it scrolls to
 `chapter * rowHeight`, which is exact because rows have a fixed height.
 
-## Reading from Wenku8
+## Online sources (OPDS & Kanso Source Protocol v1)
 
-A Wenku8 book has no file of its own. `BookSource::Wenku8` keeps its numeric id and
-`BookFormat::Web` tells the shelf it is a web book. Adding one takes a page address or a
-number (`kanso_wenku8::parse_book_id`), fetches the book page, reads its title, author,
-cover and catalog address, then fetches the catalog. The cover is downloaded once and
-stored beside the other covers.
+Kanso ships **no** site-specific scrapers. Online catalogs live in `crates/kanso-sources`,
+which implements two neutral protocols documented in [docs/source-protocol.md](source-protocol.md):
 
-The catalog and chapter text are cached in SQLite, beside the library. A catalog row
-keeps its URL and check time; a chapter row keeps its heading, order, URL, optional body
-and fetch time, keyed by URL. A refresh updates headings and order in place, so chapter
-text for a URL the site still lists survives; URLs the site dropped are deleted with
-their text. The store never loads every body into memory: `cached_catalog` reports which
-chapters have text, and `cached_chapter` reads the one the reader asks for. A remote book
-therefore opens from the cache immediately and works offline, chapter by chapter.
+1. **OPDS 1.2 (Atom/XML) & OPDS 2.0 (JSON)** with OpenSearch templates for in-app search.
+   Built-in presets point to legal public-domain libraries (Standard Ebooks, Project
+   Gutenberg, Internet Archive), and users can add any custom OPDS server (such as Komga,
+   Kavita, or Calibre-Web). Downloaded `.epub`, `.cbz`, and `.txt` files are saved into
+   `${dataDir}/downloads/` and imported as standard `BookSource::Local` library entries.
+2. **Kanso Source Protocol v1 (`kanso-source-v1`)** — a minimal four-endpoint JSON contract
+   for user-configured external servers that stream chapters lazily. `BookSource::Remote`
+   records the provider id and remote book id (and still deserializes legacy offline-cached
+   entries seamlessly).
 
-Illustration chapters have images instead of text. Their URLs, positions, files and pixel
-sizes live in `remote_images`; the encoded JPEGs live in `illustrations/` beside the
-covers. The database never holds the bytes. A fetched chapter page fills the image rows,
-and the reader then fetches the missing files one at a time, updating the gallery as each
-arrives; a complete chapter gets an empty body row so a whole-book download sees it as
-done. `kanso_formats::image_dimensions` reads each image's size before it is displayed,
-so the gallery can reserve the right height without decoding every picture into memory.
+For streamed books, the catalog, chapter text, and illustrations are cached in SQLite and
+`${dataDir}/illustrations/` so previously read chapters remain available offline.
+`src/source.rs` is the network transport over NSH's `fetch`, while `crates/kanso-sources`
+contains pure, network-free parsers tested with synthetic fixtures.
 
-Chapters are fetched lazily. `OpenedChapter` has a heading, an optional body and its
-illustrations: a local book fills every body when it is imported, while a remote book
-starts with none and names the URL each body comes from. Opening a book, turning a chapter
-or picking one from the contents calls `AppState::ensure_chapter`: it reads the body and
-image rows from SQLite when they are there, else fetches the chapter and writes them back.
-A request in flight is not repeated; a late answer for a chapter the reader has left is
-kept in the list, so going back does not fetch it again. A text chapter that could not be
-fetched shows why and offers a retry; an illustration chapter shows its placeholders and
-the same kind of notice if an image fails.
-
-**Download all** in the contents panel loops over the catalog's chapters whose body is
-missing. A text chapter is fetched and committed; an illustration chapter fetches its page
-and then each missing image, and is marked done only when every image is stored. The delay
-between requests is deliberate, and the transport retries a 429, a 5xx or a dropped
-connection with a growing pause; Wenku8 rate-limits a burst. A download that is interrupted
-keeps what it already wrote, and the next one resumes from the first missing chapter or
-image.
-
-A cached catalog older than six hours is checked again when its book is opened; the
-contents panel's **Check** asks for it explicitly. The fetched catalog is merged by URL
-and the reader stays on the chapter URL they were on. A catalog that cannot be fetched,
-because the app is offline, leaves the cached one in place.
-
-`src/source.rs` is the transport. It calls NSH's `fetch` with Kanso's own user agent and
-decodes the response with `kanso_wenku8::decode_page`, which follows the page's `charset`
-(GBK, GB2312, Big5, UTF-8; GB18030 when it says nothing). The parsers themselves never
-touch the network, so they are tested against synthetic markup without a connection.
-
-`nsh.json` declares only what the app uses: `network` for `www.wenku8.net`,
-`img.wenku8.com` and `pic.777743.xyz` (the illustration host), `fs.read` for `${dataDir}`
-(covers and illustrations are local images), `picker` for imports, plus `windows` and
-`application` for the window itself. Declaring capabilities turns everything else off,
-which is why imports and the window are listed too.
+`nsh.json` declares `capabilities.network.hosts: ["*"]` so users can reach any public OPDS
+catalog or self-hosted LAN server, `fs.read` for `${dataDir}`, `picker` for local imports,
+plus `windows` and `application`.
 
 ## Reading a comic
 
@@ -297,7 +264,7 @@ kept, and the next view is decoded behind the current one.
 - `kanso-store`: books and progress round trips, schema versions, covers, the
   catalog/chapter cache and the illustration index (including refresh, deletion and an
   older-schema upgrade).
-- `kanso-wenku8`: GBK decoding, book ids, and page parsers, including illustration pages,
-  against synthetic markup shaped like captured pages.
+- `kanso-sources`: OPDS 1.2 (Atom/XML), OPDS 2.0 (JSON), OpenSearch template
+  expansion, URL resolution and Kanso Source Protocol v1 JSON parsing.
 - The app's pagination (`src/pagination.rs`): page counts, offsets, reflow and the
   chapter's ends, without a window.

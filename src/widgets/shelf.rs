@@ -990,8 +990,8 @@ fn top_cap(metrics: ShelfMetrics) -> impl IntoElement {
 }
 
 fn source_tag_label(book: &Book) -> String {
-    if matches!(book.source, BookSource::Wenku8 { .. }) {
-        "WK8".to_owned()
+    if book.source.is_remote() {
+        "WEB".to_owned()
     } else {
         match book.format {
             BookFormat::Text => "TXT".to_owned(),
@@ -1003,8 +1003,8 @@ fn source_tag_label(book: &Book) -> String {
 }
 
 fn file_code_label(book: &Book, index: usize) -> String {
-    match book.source {
-        BookSource::Wenku8 { id } => format!("WK-{id:05}"),
+    match &book.source {
+        BookSource::Remote { .. } => format!("ON-{:05}", index + 1),
         BookSource::Local { .. } => match book.format {
             BookFormat::Epub => format!("EP-{:05}", index + 1),
             BookFormat::Cbz => format!("CB-{:05}", index + 1),

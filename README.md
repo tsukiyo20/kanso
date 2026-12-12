@@ -8,11 +8,13 @@ book in front of you, without the clutter around it.
 
 ## Status
 
-Early. The library — a cover catalogue and a physical shelf, search, sort, and a detail
-sheet — the importers, a paginated reader with a chapter list, a comic reader, and the
-first pass of the Wenku8 source are in place. The component and token rules are in
-[the design system](docs/design-system.md); the store boundary, geometry rules and
-quality gates are in [engineering standards](docs/engineering-standards.md).
+Early. The library — a multi-row cover catalogue and a finite physical archive shelf,
+search, sort, book management actions, and a detail sheet — the importers, a paginated
+novel reader with `Aa` typography & focus mode, a comic reader, and neutral online
+catalog support (OPDS 1.2/2.0 & Kanso Source Protocol v1) are in place. The component
+and token rules are in [the design system](docs/design-system.md); the store boundary,
+geometry rules and quality gates are in [engineering standards](docs/engineering-standards.md);
+online catalog protocols are specified in [source protocols](docs/source-protocol.md).
 
 What works today:
 
@@ -37,7 +39,7 @@ What works today:
   drag or wheel; arrows and a press on any volume centre it too. Pressing the centre
   volume opens its details, with its cover flying from the shelf to the sheet. A wide
   window puts the note beside the bank, as the reference archive does.
-- A quiet left rail filters the library by all, reading, finished, local or Wenku8
+- A quiet left rail filters the library by all, reading, finished, local or online
   books; search by title or author (`⌘F`, then Return), and a small sort menu of
   three orders.
 - Below 900 points the window folds to an icon rail; the catalogue becomes a 3-column
@@ -56,15 +58,17 @@ What works today:
   pinch, pan by dragging or with two fingers.
 - Novels are set in a serif CJK face that ships with the app (a GB 2312 subset of Noto
   Serif SC; see `assets/fonts/README.md`), with every paragraph indented two characters.
-- **Wenku8**: add a book by its page address or number. The book page and catalog are
-  fetched over NSH's network stack, the cover is cached on the shelf, and the catalog and
-  every chapter read are kept in SQLite. **Download all** fills the missing chapters for
-  offline reading; **Check** refreshes a cached catalog, keeping chapter text for URLs the
-  site still lists. Illustration chapters are downloaded image by image into
-  `illustrations/` and shown as a vertical gallery. Parsing lives in `kanso-wenku8`; the
-  app's `src/source.rs` is the transport.
+- **Online Sources (Discover)**: neutral **OPDS 1.2 / 2.0** catalog browser with in-app
+  OpenSearch and one-click `.epub`/`.cbz`/`.txt` download into the local library. Ships
+  with legal public-domain presets (Standard Ebooks, Project Gutenberg, Internet Archive)
+  and supports any custom OPDS server (Komga, Kavita, Calibre-Web) or external service
+  implementing [Kanso Source Protocol v1](docs/source-protocol.md).
 
-Not there yet: Wenku8 login and the official TXT package, vertical text and ruby.
+> **Notice:** Kanso is a neutral local and open-protocol reading tool. It does not host,
+> index, or distribute copyrighted third-party content; users are solely responsible for
+> the compliance of any external catalogs or servers they connect.
+
+Not there yet: vertical text and ruby.
 
 ## Requirements
 
@@ -89,16 +93,16 @@ the platform crate directly.
 │   ├── lib.rs            `App`, mounted by nsh and by main.rs
 │   ├── state.rs          the store: private signals, reads and actions
 │   ├── preferences.rs    language and appearance, remembered in SQLite
-│   ├── source.rs         Wenku8 over NSH's network stack
+│   ├── source.rs         OPDS & Kanso Source v1 over NSH's network stack
 │   ├── theme.rs          the adaptive palette
-│   ├── screens/          library, reader, settings
-│   ├── ui/               styled controls, tokens, icons, title bar, preview
-│   └── widgets/          the shelf and cover illustrations
+│   ├── screens/          library, reader, comic, settings, sources
+│   ├── ui/               Apple HIG controls, surfaces, tokens, icons, title bar
+│   └── widgets/          the shelf, cover illustrations and hero flight
 ├── crates/
-│   ├── kanso-core/      the domain: Book, Library, progress
-│   ├── kanso-formats/   TXT, EPUB and CBZ importers
-│   ├── kanso-store/     the SQLite library and source cache
-│   └── kanso-wenku8/    Wenku8 URLs, page decoding and parsers
+│   ├── kanso-core/       the domain: Book, Library, progress
+│   ├── kanso-formats/    TXT, EPUB and CBZ importers
+│   ├── kanso-sources/    OPDS 1.2/2.0 & Kanso Source Protocol v1 parsers
+│   └── kanso-store/      the SQLite library and source cache
 ├── locales/app.yml       every string, in English, 简体中文 and 繁體中文
 ├── docs/                 architecture, roadmap, what Kanso asks of NSH
 ├── nsh.json              the NSH app: name, id, window, file types

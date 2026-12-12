@@ -1,19 +1,15 @@
-//! Wenku8 over the network.
+//! Network transport for Kanso's neutral online source protocols.
 //!
-//! [`kanso_wenku8`] knows the site's addresses and its pages; this module
-//! is the transport, using NSH's `fetch` so requests pass through the
-//! engine's network stack. It also turns the pages' bytes into text, following
-//! the encoding each page declares.
-//!
-//! Requests name Kanso and its address, so the site can see who is reading;
-//! only the read-only pages a reader asks for are fetched.
+//! [`kanso_sources`] parses OPDS 1.2/2.0 catalogs and Kanso Source Protocol v1
+//! payloads without a network stack; this module connects those pure parsers to
+//! NSH's `fetch` runtime.
 
 use std::time::Duration;
 
 use kanso_formats::CoverImage;
-use kanso_wenku8::{
-    BookId as WenkuBookId, BookInfo, ChapterPage, ChapterRef, DEFAULT_BASE, Wenku8, decode_page,
-    has_chapter_content, parse_book, parse_catalog, parse_chapter_page,
+use kanso_sources::{
+    FeedPage, RemoteBookDetail, RemoteChapterContent, SourceConfig, SourceKind,
+    expand_search_template, kanso_v1, parse_opds, parse_opensearch_template,
 };
 use nsh_core::prelude::*;
 
@@ -24,61 +20,123 @@ pub const USER_AGENT: &str = concat!(
     " (+https://github.com/20Tsuki/kanso)"
 );
 
-/// A book's metadata and catalog, as two fetched pages give them.
-#[derive(Debug, Clone)]
-pub struct RemoteBook {
-    /// The book's title, author and cover.
-    pub info: BookInfo,
-    /// Its chapters, in reading order.
-    pub chapters: Vec<ChapterRef>,
-}
-
-/// An image as the site served it, still encoded.
+/// An image as a remote server served it, still encoded.
 #[derive(Debug, Clone)]
 pub struct FetchedImage {
-    /// The encoded image.
+    /// The encoded image bytes.
     pub bytes: Vec<u8>,
     /// Its media type, e.g. `image/jpeg`.
     pub media_type: String,
 }
 
-/// Fetches a book's page and then its catalog.
-pub async fn book(id: WenkuBookId) -> Result<RemoteBook, String> {
-    let site = Wenku8::new(DEFAULT_BASE);
-    let page_url = site.book_url(id);
-    let html = fetch_html(&page_url).await?;
-    let info = parse_book(&html, &page_url);
-    if info.title.trim().is_empty() {
-        return Err(t!("source.no_title", url = page_url).to_string());
-    }
-    let catalog_url = info
-        .catalog
-        .clone()
-        .ok_or_else(|| t!("source.no_catalog", url = page_url).to_string())?;
-    let catalog_html = fetch_html(&catalog_url).await?;
-    let chapters = parse_catalog(&catalog_html, &catalog_url);
-    if chapters.is_empty() {
-        return Err(t!("source.no_chapters", url = catalog_url).to_string());
-    }
-    Ok(RemoteBook { info, chapters })
-}
-
-/// Fetches one chapter's text and illustrations.
-pub async fn chapter_page(url: &str) -> Result<ChapterPage, String> {
-    let html = fetch_html(url).await?;
-    let page = parse_chapter_page(&html, url);
-    if page.text.is_none() && page.images.is_empty() {
-        if has_chapter_content(&html) {
-            // An empty chapter still has its content element; caching an
-            // empty page lets a whole-book download continue.
-            return Ok(ChapterPage::default());
+/// Fetches a catalog page (root or child navigation feed) from `source`.
+pub async fn fetch_feed(source: &SourceConfig, page_url: Option<&str>) -> Result<FeedPage, String> {
+    match source.kind {
+        SourceKind::Opds => {
+            let url = page_url.unwrap_or(&source.url);
+            let response = fetch_response(url).await?;
+            let mut feed = parse_opds(&response.body, url)
+                .map_err(|error| t!("source.parse_failed", url = url, error = error).to_string())?;
+            if feed.search_template.is_none()
+                && let Some(desc_url) = feed.opensearch_url.clone()
+                && let Ok(desc_resp) = fetch_response(&desc_url).await
+            {
+                feed.search_template = parse_opensearch_template(&desc_resp.body, &desc_url);
+            }
+            Ok(feed)
         }
-        return Err(t!("source.no_content", url = url).to_string());
+        SourceKind::KansoV1 => {
+            let default_url = kanso_v1::browse_url(&source.url);
+            let url = page_url.unwrap_or(&default_url);
+            let response = fetch_response(url).await?;
+            kanso_v1::parse_feed(&response.body, &source.url)
+                .map_err(|error| t!("source.parse_failed", url = url, error = error).to_string())
+        }
     }
-    Ok(page)
 }
 
-/// Fetches a cover image, still encoded as the site served it.
+/// Searches `source` using its advertised search template and `query`.
+pub async fn search_source(
+    source: &SourceConfig,
+    template: &str,
+    query: &str,
+) -> Result<FeedPage, String> {
+    let url = expand_search_template(template, query);
+    let response = fetch_response(&url).await?;
+    match source.kind {
+        SourceKind::Opds => parse_opds(&response.body, &url)
+            .map_err(|error| t!("source.parse_failed", url = url, error = error).to_string()),
+        SourceKind::KansoV1 => kanso_v1::parse_feed(&response.body, &source.url)
+            .map_err(|error| t!("source.parse_failed", url = url, error = error).to_string()),
+    }
+}
+
+/// Auto-detects whether `url` speaks Kanso Source Protocol v1 or OPDS 1.2/2.0,
+/// returning `(kind, suggested_name, optional_subtitle)`.
+pub async fn probe_source(url: &str) -> Result<(SourceKind, String, Option<String>), String> {
+    let trimmed = url.trim();
+    // 1. Try Kanso Source Protocol v1 manifest when URL does not end in `.xml`/`.opds`.
+    let looks_like_manifest_host = !trimmed.ends_with(".xml") && !trimmed.ends_with(".opds");
+    if looks_like_manifest_host {
+        let manifest_url = kanso_v1::manifest_url(trimmed);
+        if let Ok(resp) = fetch_once(&manifest_url).await
+            && resp.ok()
+            && let Ok(manifest) = kanso_v1::parse_manifest(&resp.body)
+            && manifest.version == 1
+        {
+            return Ok((SourceKind::KansoV1, manifest.name, manifest.description));
+        }
+    }
+    // 2. Otherwise probe as OPDS 1.2 (Atom/XML) or OPDS 2.0 (JSON).
+    let resp = fetch_response(trimmed).await?;
+    let feed = parse_opds(&resp.body, trimmed)
+        .map_err(|error| t!("source.parse_failed", url = trimmed, error = error).to_string())?;
+    let name = if feed.title.trim().is_empty() {
+        trimmed.to_owned()
+    } else {
+        feed.title
+    };
+    Ok((SourceKind::Opds, name, Some("OPDS".to_owned())))
+}
+
+/// Downloads a book archive (`.epub`, `.cbz`, `.txt`) from an OPDS acquisition link.
+pub async fn download_file(url: &str) -> Result<Vec<u8>, String> {
+    let response = fetch_response(url).await?;
+    if response.body.is_empty() {
+        return Err(t!("source.empty_page", url = url).to_string());
+    }
+    Ok(response.body)
+}
+
+/// Fetches book metadata and chapter list from a Kanso Source Protocol v1 server.
+pub async fn remote_book(
+    base_url: &str,
+    remote_id: &str,
+    book_url: Option<&str>,
+) -> Result<RemoteBookDetail, String> {
+    let default_url = kanso_v1::book_detail_url(base_url, remote_id);
+    let url = book_url.unwrap_or(&default_url);
+    let response = fetch_response(url).await?;
+    let detail = kanso_v1::parse_book_detail(&response.body, base_url)
+        .map_err(|error| t!("source.parse_failed", url = url, error = error).to_string())?;
+    if detail.chapters.is_empty() {
+        return Err(t!("source.no_chapters", url = url).to_string());
+    }
+    Ok(detail)
+}
+
+/// Fetches one chapter's text or images from a Kanso Source Protocol v1 server.
+pub async fn remote_chapter(
+    base_url: &str,
+    chapter_url: &str,
+) -> Result<RemoteChapterContent, String> {
+    let url = kanso_v1::chapter_fetch_url(base_url, chapter_url);
+    let response = fetch_response(&url).await?;
+    kanso_v1::parse_chapter_content(&response.body, base_url)
+        .map_err(|error| t!("source.parse_failed", url = url, error = error).to_string())
+}
+
+/// Fetches a cover image, still encoded as the server served it.
 pub async fn cover(url: &str) -> Result<CoverImage, String> {
     let image = image(url).await?;
     Ok(CoverImage {
@@ -87,7 +145,7 @@ pub async fn cover(url: &str) -> Result<CoverImage, String> {
     })
 }
 
-/// Fetches an illustration, still encoded as the site served it.
+/// Fetches an illustration or cover image, still encoded.
 pub async fn image(url: &str) -> Result<FetchedImage, String> {
     let response = fetch_response(url).await?;
     if response.body.is_empty() {
@@ -133,35 +191,22 @@ fn sniff_image(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Fetches `url` and decodes its page.
-async fn fetch_html(url: &str) -> Result<String, String> {
-    let response = fetch_response(url).await?;
-    let html = decode_page(&response.body);
-    if looks_like_a_challenge(&html) {
-        return Err(t!("source.challenge", url = url).to_string());
-    }
-    if html.trim().is_empty() {
-        return Err(t!("source.empty_page", url = url).to_string());
-    }
-    Ok(html)
+async fn fetch_once(url: &str) -> Result<HttpResponse, String> {
+    let request = HttpRequest::get(url)
+        .header("User-Agent", USER_AGENT)
+        .header(
+            "Accept",
+            "application/opds+json, application/atom+xml, application/json, application/xml, image/*, */*;q=0.8",
+        )
+        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7");
+    fetch(request).await
 }
 
-/// Fetches `url` as a person reading Wenku8 would.
-///
-/// Wenku8 rate-limits bursts, and a long download meets that limit. A 429,
-/// a 5xx or a dropped connection is retried after a pause; other refusals
-/// are final.
+/// Fetches `url` with exponential backoff on 429 / 5xx / transient failures.
 async fn fetch_response(url: &str) -> Result<HttpResponse, String> {
-    const RETRIES: u32 = 3;
+    const RETRIES: u32 = 2;
     for attempt in 0..=RETRIES {
-        let request = HttpRequest::get(url)
-            .header("User-Agent", USER_AGENT)
-            .header(
-                "Accept",
-                "text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8",
-            )
-            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6");
-        let response = fetch(request).await;
+        let response = fetch_once(url).await;
         let (retry, error) = match response {
             Ok(response) if response.ok() => return Ok(response),
             Ok(response) => {
@@ -179,8 +224,6 @@ async fn fetch_response(url: &str) -> Result<HttpResponse, String> {
                 )
             }
             Err(error) => {
-                // A capability refusal is not a network hiccup; retrying it
-                // cannot change the answer.
                 let refused = error.contains("is not granted") || error.contains("capabilities.");
                 (!refused, format!("{url}: {error}"))
             }
@@ -188,33 +231,16 @@ async fn fetch_response(url: &str) -> Result<HttpResponse, String> {
         if !retry || attempt == RETRIES {
             return Err(error);
         }
-        let wait = 1_500_u64 << attempt;
-        log::warn!("wenku8: {error}; retrying in {wait} ms");
+        let wait = 1_200_u64 << attempt;
+        log::warn!("source: {error}; retrying in {wait} ms");
         let _ = blocking(move || std::thread::sleep(Duration::from_millis(wait))).await;
     }
     unreachable!("the last attempt returns")
 }
 
-/// Whether a 200 response is Cloudflare's interstitial rather than the page.
-fn looks_like_a_challenge(html: &str) -> bool {
-    html.contains("Just a moment...")
-        || html.contains("cf-chl-")
-        || html.contains("Attention Required! | Cloudflare")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_challenge_is_recognised() {
-        assert!(looks_like_a_challenge(
-            "<title>Just a moment...</title><div id=\"cf-chl-widget\"></div>"
-        ));
-        assert!(!looks_like_a_challenge(
-            "<html><body><div id=\"content\">正文</div></body></html>"
-        ));
-    }
 
     #[test]
     fn an_image_is_recognised_without_its_content_type() {

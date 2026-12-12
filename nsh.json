@@ -46,9 +46,7 @@
   "capabilities": {
     "network": {
       "hosts": [
-        "www.wenku8.net",
-        "img.wenku8.com",
-        "pic.777743.xyz"
+        "*"
       ]
     },
     "application": true,

@@ -4,7 +4,7 @@
 //! flat cover index; the shelf is a second, packed bank of physical volumes
 //! that can be switched with the same selected book.
 
-use kanso_core::{Book, BookFormat, BookSource, ReadingProgress, Sort};
+use kanso_core::{Book, BookFormat, ReadingProgress, Sort};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 
@@ -150,7 +150,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
     let rail = state.clone();
     let main = state.clone();
     let settings = state.clone();
-    let wenku8 = state.clone();
+    let sources = state.clone();
     let detail = state.clone();
     let toast = state;
     view()
@@ -165,7 +165,9 @@ fn library_body(state: AppState, layout: Layout) -> View {
         .child(dynamic(move || {
             crate::screens::settings::settings_sheet(settings.clone())
         }))
-        .child(dynamic(move || wenku8_dialog(wenku8.clone())))
+        .child(dynamic(move || {
+            crate::screens::sources::sources_sheet(sources.clone())
+        }))
         .child(dynamic(move || detail_sheet(detail.clone())))
         .child(dynamic(move || notice_toast(toast.clone())))
 }
@@ -187,7 +189,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
         nav = nav.child(nav_item(state.clone(), filter, layout));
     }
     let mut sources = view().flex_col().gap(px(1.0));
-    for filter in [ShelfFilter::Local, ShelfFilter::Wenku8] {
+    for filter in [ShelfFilter::Local, ShelfFilter::Remote] {
         sources = sources.child(nav_item(state.clone(), filter, layout));
     }
 
@@ -299,7 +301,7 @@ fn nav_item(state: AppState, filter: ShelfFilter, layout: Layout) -> impl IntoEl
         ShelfFilter::Reading => Glyph::Bookmark,
         ShelfFilter::Finished => Glyph::Check,
         ShelfFilter::Local => Glyph::Laptop,
-        ShelfFilter::Wenku8 => Glyph::Globe,
+        ShelfFilter::Remote => Glyph::Globe,
     };
     button::rail_action(
         filter_name(filter),
@@ -369,7 +371,7 @@ fn header(state: AppState, layout: Layout) -> View {
     let switch = state.clone();
     let search = state.clone();
     let search_icon = state.clone();
-    let wenku8 = state.clone();
+    let discover = state.clone();
     let import = state;
 
     view()
@@ -437,15 +439,17 @@ fn header(state: AppState, layout: Layout) -> View {
                     search_field(search, layout).into_element()
                 })
                 .child(if compact {
-                    button::icon_button(Glyph::Globe, t!("library.wenku8").to_string(), move || {
-                        wenku8.add_wenku8()
-                    })
+                    button::icon_button(
+                        Glyph::Globe,
+                        t!("library.discover").to_string(),
+                        move || discover.open_sources(),
+                    )
                     .into_element()
                 } else {
                     button::secondary(
-                        t!("library.wenku8").to_string(),
+                        t!("library.discover").to_string(),
                         Some(Glyph::Globe),
-                        move || wenku8.add_wenku8(),
+                        move || discover.open_sources(),
                     )
                     .into_element()
                 })
@@ -1319,7 +1323,7 @@ fn catalog_card(
 }
 
 fn book_code(index: usize) -> String {
-    format!("WK-{:05}", index + 1)
+    format!("KS-{:05}", index + 1)
 }
 
 fn index_code(index: usize) -> String {
@@ -2072,9 +2076,9 @@ fn empty_state(state: AppState, layout: Layout, whole_library: bool) -> View {
                 t!("library.empty_local_title"),
                 t!("library.empty_local_body"),
             ),
-            ShelfFilter::Wenku8 => (
-                t!("library.empty_wenku8_title"),
-                t!("library.empty_wenku8_body"),
+            ShelfFilter::Remote => (
+                t!("library.empty_online_title"),
+                t!("library.empty_online_body"),
             ),
             ShelfFilter::All => (t!("library.empty_title"), t!("library.empty_body")),
         }
@@ -2086,14 +2090,14 @@ fn empty_state(state: AppState, layout: Layout, whole_library: bool) -> View {
     };
     let clear = state.clone();
     let import = state.clone();
-    let wenku8 = state.clone();
+    let discover = state.clone();
     let mut actions = view().flex_row().items_center().gap(px(space::SM));
     if whole_library {
         actions = actions
             .child(button::secondary(
-                t!("library.empty_wenku8").to_string(),
+                t!("library.empty_online").to_string(),
                 None,
-                move || wenku8.add_wenku8(),
+                move || discover.open_sources(),
             ))
             .child(button::primary(
                 t!("library.empty_import").to_string(),
@@ -2191,7 +2195,7 @@ fn detail_position(state: &AppState) -> (usize, usize, String) {
         .get(index)
         .map(|book| {
             if is_web(book) {
-                t!("library.wenku8")
+                t!("library.online")
             } else {
                 format_label(book).to_owned()
             }
@@ -2577,95 +2581,7 @@ fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -
 }
 
 // ---------------------------------------------------------------------------
-// dialogs and notices
-
-/// The form that asks for a Wenku8 book, over the shelf.
-fn wenku8_dialog(state: AppState) -> AnyElement {
-    if !state.wenku8_open() {
-        return view().into_element();
-    }
-    let palette = palette();
-
-    let value = state.clone();
-    let change = state.clone();
-    let escape = state.clone();
-    let enter = state.clone();
-    let cancel = state.clone();
-    let add = state.clone();
-    let error = state.wenku8_error();
-    let field = input()
-        .value(move || value.wenku8_input())
-        .placeholder("https://www.wenku8.net/book/1.htm")
-        .auto_focus(true)
-        .text_size(px(type_size::BODY))
-        .text_color(palette.ink)
-        .w_full()
-        .px(px(11.0))
-        .py(px(space::SM))
-        .rounded(px(radius::CONTROL))
-        .bg(palette.well)
-        .border_1()
-        .border_color(palette.line)
-        .on_change(move |text: &str| change.edit_wenku8_address(text))
-        .on_key_press(move |key: &str| match key {
-            "Escape" => escape.close_wenku8(),
-            "Enter" | "Return" => enter.submit_wenku8(),
-            _ => {}
-        });
-
-    let close = state.clone();
-    let card = view()
-        .p(px(space::XL))
-        .flex_col()
-        .gap(px(space::SM))
-        .child(
-            text(move || t!("wenku.title"))
-                .font_family(display_family())
-                .text_size(px(19.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.ink),
-        )
-        .child(
-            text(move || t!("wenku.body"))
-                .text_size(px(type_size::BODY))
-                .text_color(palette.muted),
-        )
-        .child(field)
-        .child(if let Some(error) = error {
-            text(error)
-                .text_size(px(type_size::LABEL))
-                .text_color(palette.accent)
-                .into_element()
-        } else {
-            view().into_element()
-        })
-        .child(
-            view()
-                .flex_row()
-                .justify_end()
-                .gap(px(space::SM))
-                .pt(px(6.0))
-                .child(button::secondary(
-                    t!("wenku.cancel").to_string(),
-                    None,
-                    move || cancel.close_wenku8(),
-                ))
-                .child(button::primary(
-                    t!("wenku.add").to_string(),
-                    None,
-                    move || add.submit_wenku8(),
-                )),
-        );
-
-    dialog::modal(
-        t!("wenku.title").to_string(),
-        430.0,
-        300.0,
-        move || close.close_wenku8(),
-        card,
-    )
-    .into_element()
-}
+// notices
 
 /// A message for the reader, in a small card at the foot of the page.
 fn notice_toast(state: AppState) -> View {
@@ -2716,7 +2632,7 @@ fn filter_name(filter: ShelfFilter) -> String {
         ShelfFilter::Reading => t!("nav.reading"),
         ShelfFilter::Finished => t!("nav.finished"),
         ShelfFilter::Local => t!("nav.local"),
-        ShelfFilter::Wenku8 => t!("nav.wenku8"),
+        ShelfFilter::Remote => t!("nav.online"),
     }
 }
 
@@ -2754,7 +2670,7 @@ fn format_label(book: &Book) -> &'static str {
 }
 
 fn is_web(book: &Book) -> bool {
-    matches!(book.source, BookSource::Wenku8 { .. })
+    book.source.is_remote()
 }
 
 fn author_line(book: &Book) -> Option<String> {
@@ -2766,7 +2682,7 @@ fn author_line(book: &Book) -> Option<String> {
 fn meta_line(book: &Book) -> String {
     if book.chapter_count == 0 {
         if is_web(book) {
-            t!("library.wenku8")
+            t!("library.online")
         } else {
             format_label(book).to_owned()
         }
@@ -2848,6 +2764,7 @@ fn progress_fraction(book: &Book, progress: Option<&ReadingProgress>) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kanso_core::BookSource;
 
     fn book(chapters: usize) -> Book {
         let mut book = Book::new(

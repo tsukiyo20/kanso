@@ -14,8 +14,8 @@ resolver = "3"
 members = [
   "crates/kanso-core",
   "crates/kanso-formats",
+  "crates/kanso-sources",
   "crates/kanso-store",
-  "crates/kanso-wenku8",
 ]
 
 [workspace.package]
@@ -30,8 +30,8 @@ repository = "https://github.com/20Tsuki/kanso"
 # Local crates.
 kanso-core = { path = "crates/kanso-core" }
 kanso-formats = { path = "crates/kanso-formats" }
+kanso-sources = { path = "crates/kanso-sources" }
 kanso-store = { path = "crates/kanso-store" }
-kanso-wenku8 = { path = "crates/kanso-wenku8" }
 # Third party.
 encoding_rs = "0.8.44"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
@@ -57,8 +57,8 @@ env_logger = "0.11"
 log = { workspace = true }
 kanso-core = { workspace = true }
 kanso-formats = { workspace = true }
+kanso-sources = { workspace = true }
 kanso-store = { workspace = true }
-kanso-wenku8 = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.8.0", default-features = false, features = ["net", "shader", "svg", "sound"] }

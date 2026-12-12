@@ -871,12 +871,29 @@ mod tests {
 
     fn remote_book() -> Book {
         Book::new(
-            "wenku8:1",
+            "remote:demo:1",
             "A Web Book",
             BookFormat::Web,
-            BookSource::Wenku8 { id: 1 },
+            BookSource::Remote {
+                provider: "demo".into(),
+                remote_id: "1".into(),
+                url: None,
+            },
             1,
         )
+    }
+
+    #[test]
+    fn legacy_remote_source_deserializes_without_breaking_existing_libraries() {
+        let parsed: BookSource = serde_json::from_str(r#"{"kind":"wenku8","id":42}"#).unwrap();
+        assert_eq!(
+            parsed,
+            BookSource::Remote {
+                provider: String::new(),
+                remote_id: "42".into(),
+                url: None,
+            }
+        );
     }
 
     fn entries() -> Vec<ChapterEntry> {
@@ -898,14 +915,17 @@ mod tests {
         store.upsert_book(&remote_book()).unwrap();
         store
             .save_catalog(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 "https://example.test/index.htm",
                 &entries(),
                 10,
             )
             .unwrap();
 
-        let catalog = store.cached_catalog(&"wenku8:1".into()).unwrap().unwrap();
+        let catalog = store
+            .cached_catalog(&"remote:demo:1".into())
+            .unwrap()
+            .unwrap();
         assert_eq!(catalog.catalog_url, "https://example.test/index.htm");
         assert_eq!(catalog.checked_at, 10);
         assert_eq!(catalog.chapters.len(), 2);
@@ -913,26 +933,29 @@ mod tests {
 
         store
             .save_chapter(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 &entries()[0],
                 0,
                 "The first chapter.",
                 20,
             )
             .unwrap();
-        let catalog = store.cached_catalog(&"wenku8:1".into()).unwrap().unwrap();
+        let catalog = store
+            .cached_catalog(&"remote:demo:1".into())
+            .unwrap()
+            .unwrap();
         assert_eq!(catalog.cached_count(), 1);
         assert_eq!(catalog.chapters[0].fetched_at, Some(20));
         assert_eq!(
             store
-                .cached_chapter(&"wenku8:1".into(), &entries()[0].url)
+                .cached_chapter(&"remote:demo:1".into(), &entries()[0].url)
                 .unwrap()
                 .as_deref(),
             Some("The first chapter.")
         );
         assert_eq!(
             store
-                .cached_chapter(&"wenku8:1".into(), &entries()[1].url)
+                .cached_chapter(&"remote:demo:1".into(), &entries()[1].url)
                 .unwrap(),
             None
         );
@@ -944,7 +967,7 @@ mod tests {
         store.upsert_book(&remote_book()).unwrap();
         store
             .save_catalog(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 "https://example.test/index.htm",
                 &entries(),
                 10,
@@ -952,7 +975,7 @@ mod tests {
             .unwrap();
         store
             .save_chapter(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 &entries()[0],
                 0,
                 "The first chapter.",
@@ -971,14 +994,17 @@ mod tests {
         );
         store
             .save_catalog(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 "https://example.test/index.htm",
                 &revised,
                 30,
             )
             .unwrap();
 
-        let catalog = store.cached_catalog(&"wenku8:1".into()).unwrap().unwrap();
+        let catalog = store
+            .cached_catalog(&"remote:demo:1".into())
+            .unwrap()
+            .unwrap();
         assert_eq!(catalog.cached_count(), 1, "the kept URL keeps its body");
         assert_eq!(catalog.chapters.len(), 2);
         assert_eq!(catalog.chapters[0].title, "A new first chapter");
@@ -994,7 +1020,7 @@ mod tests {
         store.upsert_book(&remote_book()).unwrap();
         store
             .save_catalog(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 "https://example.test/index.htm",
                 &entries(),
                 10,
@@ -1002,7 +1028,7 @@ mod tests {
             .unwrap();
         store
             .save_chapter(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 &entries()[0],
                 0,
                 "The first chapter.",
@@ -1010,11 +1036,16 @@ mod tests {
             )
             .unwrap();
 
-        store.remove_book(&"wenku8:1".into()).unwrap();
-        assert!(store.cached_catalog(&"wenku8:1".into()).unwrap().is_none());
+        store.remove_book(&"remote:demo:1".into()).unwrap();
         assert!(
             store
-                .cached_chapter(&"wenku8:1".into(), &entries()[0].url)
+                .cached_catalog(&"remote:demo:1".into())
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .cached_chapter(&"remote:demo:1".into(), &entries()[0].url)
                 .unwrap()
                 .is_none()
         );
@@ -1025,7 +1056,7 @@ mod tests {
         let (_directory, store) = store();
         store.upsert_book(&remote_book()).unwrap();
         assert!(matches!(
-            store.save_chapter(&"wenku8:1".into(), &entries()[0], 0, "No catalog.", 20),
+            store.save_chapter(&"remote:demo:1".into(), &entries()[0], 0, "No catalog.", 20),
             Err(Error::Corrupt(_))
         ));
     }
@@ -1065,7 +1096,7 @@ mod tests {
         store.upsert_book(&remote_book()).unwrap();
         store
             .save_catalog(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 "https://example.test/index.htm",
                 &entries(),
                 10,
@@ -1073,7 +1104,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             store
-                .cached_catalog(&"wenku8:1".into())
+                .cached_catalog(&"remote:demo:1".into())
                 .unwrap()
                 .unwrap()
                 .chapters
@@ -1088,7 +1119,7 @@ mod tests {
         store.upsert_book(&remote_book()).unwrap();
         store
             .save_catalog(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 "https://example.test/index.htm",
                 &entries(),
                 10,
@@ -1100,10 +1131,10 @@ mod tests {
             "https://pic.example/2.jpg".to_owned(),
         ];
         store
-            .save_chapter_images(&"wenku8:1".into(), &chapter.url, &urls)
+            .save_chapter_images(&"remote:demo:1".into(), &chapter.url, &urls)
             .unwrap();
         let images = store
-            .cached_chapter_images(&"wenku8:1".into(), &chapter.url)
+            .cached_chapter_images(&"remote:demo:1".into(), &chapter.url)
             .unwrap();
         assert_eq!(images.len(), 2);
         assert_eq!(images[0].file, None);
@@ -1112,7 +1143,7 @@ mod tests {
         std::fs::write(&file, b"jpeg").unwrap();
         store
             .save_chapter_image(
-                &"wenku8:1".into(),
+                &"remote:demo:1".into(),
                 &chapter.url,
                 ImageFile {
                     position: 0,
@@ -1124,18 +1155,18 @@ mod tests {
             )
             .unwrap();
         store
-            .save_chapter_images(&"wenku8:1".into(), &chapter.url, &urls)
+            .save_chapter_images(&"remote:demo:1".into(), &chapter.url, &urls)
             .unwrap();
         let images = store
-            .cached_chapter_images(&"wenku8:1".into(), &chapter.url)
+            .cached_chapter_images(&"remote:demo:1".into(), &chapter.url)
             .unwrap();
         assert_eq!(images[0].file.as_deref(), Some(file.as_path()));
         assert_eq!((images[0].width, images[0].height), (100, 200));
 
-        store.remove_book(&"wenku8:1".into()).unwrap();
+        store.remove_book(&"remote:demo:1".into()).unwrap();
         assert!(
             store
-                .cached_chapter_images(&"wenku8:1".into(), &chapter.url)
+                .cached_chapter_images(&"remote:demo:1".into(), &chapter.url)
                 .unwrap()
                 .is_empty()
         );
@@ -1150,14 +1181,14 @@ mod tests {
             store.upsert_book(&remote_book()).unwrap();
             store
                 .save_catalog(
-                    &"wenku8:1".into(),
+                    &"remote:demo:1".into(),
                     "https://example.test/index.htm",
                     &entries(),
                     10,
                 )
                 .unwrap();
             store
-                .save_chapter(&"wenku8:1".into(), &entries()[0], 0, "", 20)
+                .save_chapter(&"remote:demo:1".into(), &entries()[0], 0, "", 20)
                 .unwrap();
             // Pretend this is a version-two database: the image-cache
             // columns do not exist yet, and an empty body meant an image
@@ -1168,7 +1199,7 @@ mod tests {
         let store = Store::open(&path).unwrap();
         assert_eq!(
             store
-                .cached_chapter(&"wenku8:1".into(), &entries()[0].url)
+                .cached_chapter(&"remote:demo:1".into(), &entries()[0].url)
                 .unwrap(),
             None
         );

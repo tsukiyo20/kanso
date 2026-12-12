@@ -1674,8 +1674,8 @@ dependencies = [
  "env_logger",
  "kanso-core",
  "kanso-formats",
+ "kanso-sources",
  "kanso-store",
- "kanso-wenku8",
  "log",
  "nsh-base",
  "nsh-core",
@@ -1707,6 +1707,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kanso-sources"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "kanso-store"
 version = "0.1.0"
 dependencies = [
@@ -1716,14 +1726,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
-]
-
-[[package]]
-name = "kanso-wenku8"
-version = "0.1.0"
-dependencies = [
- "encoding_rs",
- "thiserror",
 ]
 
 [[package]]

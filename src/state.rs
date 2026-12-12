@@ -17,11 +17,14 @@ use kanso_core::{
     Book, BookFormat, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms,
 };
 use kanso_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook, image_dimensions};
+use kanso_sources::{
+    CatalogEntry, EntryKind, FeedPage, RemoteBookDetail, RemoteChapterRef, SourceConfig,
+    builtin_presets, extension_for_media, user_source_id,
+};
 use kanso_store::{
     CachedCatalog, CachedChapter, CachedImage, ChapterEntry, CoverCache, ImageCache, ImageFile,
     Store,
 };
-use kanso_wenku8::{BookId as WenkuBookId, ChapterRef};
 use nsh_core::WheelDelta;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
@@ -34,7 +37,7 @@ use crate::preferences::{
     LineSpacing, ReaderPaper, ViewMode, parse_font_size,
 };
 
-/// How old a cached Wenku8 catalog may be before opening checks it again.
+/// How old a cached remote catalog may be before opening checks it again.
 const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
 
 /// Catalog titles and their one-based chapter numbers, kept for previews.
@@ -61,8 +64,8 @@ pub enum ShelfFilter {
     Finished,
     /// Books imported from this machine.
     Local,
-    /// Books read from Wenku8.
-    Wenku8,
+    /// Books read from online sources (or cached from one).
+    Remote,
 }
 
 /// One illustration of a remote chapter.
@@ -159,7 +162,7 @@ impl Opened {
     }
 
     /// An opened remote book, whose chapters are fetched as they are read.
-    fn remote(book: Book, chapters: Vec<ChapterRef>, chapter: usize) -> Self {
+    fn remote(book: Book, chapters: Vec<RemoteChapterRef>, chapter: usize) -> Self {
         let chapter = chapter.min(chapters.len().saturating_sub(1));
         Self {
             book,
@@ -308,12 +311,38 @@ pub struct AppState {
     chapter_notice: Signal<Option<SharedString>>,
     /// The whole-book download in progress or just finished.
     download: Signal<Option<Download>>,
-    /// Whether the Wenku8 address form is open.
-    wenku8_open: Signal<bool>,
-    /// What the Wenku8 address form holds.
-    wenku8_input: Signal<String>,
-    /// Why the Wenku8 address form's text is not a book.
-    wenku8_error: Signal<Option<SharedString>>,
+    /// Configured online sources (built-in public-domain OPDS + user sources).
+    sources: Signal<Vec<SourceConfig>>,
+    /// Whether the Discover / Online Sources sheet is open.
+    sources_open: Signal<bool>,
+    /// Currently selected source id inside the Sources sheet.
+    active_source: Signal<String>,
+    /// Current browsed or searched catalog page in the Sources sheet.
+    source_feed: Signal<Option<FeedPage>>,
+    /// Navigation history stack `(title, url)` for drilling into sub-catalogs.
+    source_history: Signal<Vec<(String, String)>>,
+    /// Search input inside the Sources sheet.
+    source_search: Signal<String>,
+    /// Whether a feed/search fetch is currently running in the Sources sheet.
+    source_loading: Signal<bool>,
+    /// Error message from the last source fetch/search.
+    source_error: Signal<Option<SharedString>>,
+    /// Whether the inline "Add Source" form is expanded.
+    source_adding: Signal<bool>,
+    /// Whether probing a custom source URL is in flight.
+    source_probing: Signal<bool>,
+    /// URL field of the "Add Source" form.
+    source_url_input: Signal<String>,
+    /// Optional custom name field of the "Add Source" form.
+    source_name_input: Signal<String>,
+    /// Error from probing/adding a custom source URL.
+    source_add_error: Signal<Option<SharedString>>,
+    /// Catalog entry id currently being downloaded or added.
+    source_busy_id: Signal<Option<String>>,
+    /// Monotonic token so stale source fetches never overwrite a newer selection.
+    source_token: Rc<Cell<u64>>,
+    /// Directory where books downloaded from OPDS catalogs are saved.
+    downloads_dir: Option<PathBuf>,
     /// The remote chapters being fetched now, by URL.
     remote_inflight: Rc<RefCell<HashSet<String>>>,
     /// The remote chapters whose illustrations are being fetched now.
@@ -371,6 +400,9 @@ impl AppState {
         let covers = directory
             .as_ref()
             .map(|directory| CoverCache::new(directory.join("covers")));
+        let downloads_dir = directory
+            .as_ref()
+            .map(|directory| directory.join("downloads"));
         let images = directory.map(|directory| ImageCache::new(directory.join("illustrations")));
         let library = store
             .as_ref()
@@ -411,6 +443,22 @@ impl AppState {
             .as_ref()
             .and_then(|store| store.setting("reader_paper").ok().flatten())
             .and_then(|key| ReaderPaper::from_key(&key))
+            .unwrap_or_default();
+        let mut sources = builtin_presets();
+        if let Some(saved) = store
+            .as_ref()
+            .and_then(|store| store.setting("sources_v1").ok().flatten())
+            .and_then(|json| kanso_sources::deserialize_configs(&json))
+        {
+            for custom in saved {
+                if !sources.iter().any(|existing| existing.id == custom.id) {
+                    sources.push(custom);
+                }
+            }
+        }
+        let default_source = sources
+            .first()
+            .map(|source| source.id.clone())
             .unwrap_or_default();
         language.apply();
         appearance.apply();
@@ -453,9 +501,22 @@ impl AppState {
             notice: signal(None),
             chapter_notice: signal(None),
             download: signal(None),
-            wenku8_open: signal(false),
-            wenku8_input: signal(String::new()),
-            wenku8_error: signal(None),
+            sources: signal(sources),
+            sources_open: signal(false),
+            active_source: signal(default_source),
+            source_feed: signal(None),
+            source_history: signal(Vec::new()),
+            source_search: signal(String::new()),
+            source_loading: signal(false),
+            source_error: signal(None),
+            source_adding: signal(false),
+            source_probing: signal(false),
+            source_url_input: signal(String::new()),
+            source_name_input: signal(String::new()),
+            source_add_error: signal(None),
+            source_busy_id: signal(None),
+            source_token: Rc::new(Cell::new(0)),
+            downloads_dir,
             remote_inflight: Rc::new(RefCell::new(HashSet::new())),
             image_inflight: Rc::new(RefCell::new(HashSet::new())),
             open_token: Rc::new(Cell::new(0)),
@@ -665,19 +726,80 @@ impl AppState {
         self.download.get()
     }
 
-    /// Whether the Wenku8 address form is open.
-    pub fn wenku8_open(&self) -> bool {
-        self.wenku8_open.get()
+    /// Whether the Discover / Online Sources sheet is open.
+    pub fn sources_open(&self) -> bool {
+        self.sources_open.get()
     }
 
-    /// What the Wenku8 address form holds.
-    pub fn wenku8_input(&self) -> String {
-        self.wenku8_input.get()
+    /// Configured online sources (built-in OPDS presets + user-added sources).
+    pub fn sources(&self) -> Vec<SourceConfig> {
+        self.sources.get()
     }
 
-    /// Why the Wenku8 address form's text is not a book.
-    pub fn wenku8_error(&self) -> Option<SharedString> {
-        self.wenku8_error.get()
+    /// Currently active source id inside the Discover / Sources sheet.
+    pub fn active_source_id(&self) -> String {
+        self.active_source.get()
+    }
+
+    /// Currently selected source config, if any.
+    pub fn active_source(&self) -> Option<SourceConfig> {
+        let id = self.active_source.get();
+        self.sources.get().into_iter().find(|s| s.id == id)
+    }
+
+    /// Current browsed/searched feed page inside the Sources sheet.
+    pub fn source_feed(&self) -> Option<FeedPage> {
+        self.source_feed.get()
+    }
+
+    /// Whether the Sources sheet can navigate back up a catalog level.
+    pub fn source_can_go_back(&self) -> bool {
+        self.source_history.get().len() > 1
+    }
+
+    /// Current search query inside the Sources sheet.
+    pub fn source_search(&self) -> String {
+        self.source_search.get()
+    }
+
+    /// Whether a feed fetch is in flight inside the Sources sheet.
+    pub fn source_loading(&self) -> bool {
+        self.source_loading.get()
+    }
+
+    /// Error message from the last source request.
+    pub fn source_error(&self) -> Option<SharedString> {
+        self.source_error.get()
+    }
+
+    /// Whether the inline "Add Source" form is visible.
+    pub fn source_adding(&self) -> bool {
+        self.source_adding.get()
+    }
+
+    /// Whether probing a custom source URL is currently in flight.
+    pub fn source_probing(&self) -> bool {
+        self.source_probing.get()
+    }
+
+    /// Current URL input in the "Add Source" form.
+    pub fn source_url_input(&self) -> String {
+        self.source_url_input.get()
+    }
+
+    /// Current name input in the "Add Source" form.
+    pub fn source_name_input(&self) -> String {
+        self.source_name_input.get()
+    }
+
+    /// Error message from the "Add Source" form.
+    pub fn source_add_error(&self) -> Option<SharedString> {
+        self.source_add_error.get()
+    }
+
+    /// Entry id currently being downloaded or added to the shelf.
+    pub fn source_busy_id(&self) -> Option<String> {
+        self.source_busy_id.get()
     }
 
     // -----------------------------------------------------------------------
@@ -722,10 +844,20 @@ impl AppState {
         self.search_focused.set(focused);
     }
 
-    /// Edits the Wenku8 address, clearing the error its last submission left.
-    pub fn edit_wenku8_address(&self, address: &str) {
-        self.wenku8_input.set(address.to_owned());
-        self.wenku8_error.set(None);
+    /// Updates the search text inside the Sources sheet.
+    pub fn set_source_search(&self, query: &str) {
+        self.source_search.set(query.to_owned());
+    }
+
+    /// Updates the URL field of the "Add Source" form.
+    pub fn set_source_url_input(&self, url: &str) {
+        self.source_url_input.set(url.to_owned());
+        self.source_add_error.set(None);
+    }
+
+    /// Updates the optional custom name field of the "Add Source" form.
+    pub fn set_source_name_input(&self, name: &str) {
+        self.source_name_input.set(name.to_owned());
     }
 
     /// Dismisses the reader's current notice.
@@ -1359,8 +1491,13 @@ impl AppState {
         self.screen.set(Screen::Reader);
 
         let BookSource::Local { path } = book.source.clone() else {
-            if let BookSource::Wenku8 { id } = book.source.clone() {
-                self.open_remote(book, id, chapter, token);
+            if let BookSource::Remote {
+                provider,
+                remote_id,
+                url,
+            } = book.source.clone()
+            {
+                self.open_remote(book, provider, remote_id, url, chapter, token);
             }
             return;
         };
@@ -1464,128 +1601,494 @@ impl AppState {
         });
     }
 
-    /// Opens the form that asks for a Wenku8 book's address or id.
-    pub fn add_wenku8(&self) {
-        self.wenku8_input.set(String::new());
-        self.wenku8_error.set(None);
-        self.wenku8_open.set(true);
+    /// Opens the Discover / Online Sources sheet and loads the selected source.
+    pub fn open_sources(&self) {
+        self.sort_open.set(false);
+        self.sources_open.set(true);
+        if self.source_feed.get_untracked().is_none() && !self.source_loading.get_untracked() {
+            let id = self.active_source.get_untracked();
+            self.load_source_root(&id);
+        }
     }
 
-    /// Closes the Wenku8 address form without adding anything.
-    pub fn close_wenku8(&self) {
-        self.wenku8_open.set(false);
-        self.wenku8_error.set(None);
+    /// Closes the Discover / Online Sources sheet.
+    pub fn close_sources(&self) {
+        self.sources_open.set(false);
+        self.source_adding.set(false);
+        self.source_add_error.set(None);
     }
 
-    /// Reads the address form and fetches the book it names.
-    pub fn submit_wenku8(&self) {
-        let input = self.wenku8_input.get_untracked();
-        if input.trim().is_empty() {
-            self.wenku8_error
-                .set(Some(t!("wenku.body").to_string().into()));
+    /// Switches to source `id` inside the Sources sheet and loads its root feed.
+    pub fn select_source(&self, id: String) {
+        self.active_source.set(id.clone());
+        self.source_adding.set(false);
+        self.source_search.set(String::new());
+        self.source_history.set(Vec::new());
+        self.load_source_root(&id);
+    }
+
+    /// Toggles the inline "Add Source" form.
+    pub fn toggle_source_adding(&self) {
+        let next = !self.source_adding.get_untracked();
+        self.source_adding.set(next);
+        self.source_add_error.set(None);
+        if next {
+            self.source_url_input.set(String::new());
+            self.source_name_input.set(String::new());
+        }
+    }
+
+    /// Probes and saves a user-provided OPDS or Kanso v1 source URL.
+    pub fn submit_add_source(&self) {
+        let raw_url = self.source_url_input.get_untracked().trim().to_owned();
+        if raw_url.is_empty()
+            || (!raw_url.starts_with("http://") && !raw_url.starts_with("https://"))
+        {
+            self.source_add_error
+                .set(Some(t!("sources.invalid_url").to_string().into()));
             return;
         }
-        let Some(id) = kanso_wenku8::parse_book_id(&input) else {
-            self.wenku8_error
-                .set(Some(t!("wenku.invalid", input = input).to_string().into()));
-            return;
-        };
-        self.close_wenku8();
-        self.wenku8_input.set(String::new());
-        let token = self.next_open_token();
-
+        let custom_name = self.source_name_input.get_untracked().trim().to_owned();
+        self.source_probing.set(true);
+        self.source_add_error.set(None);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                state
-                    .notice
-                    .set(Some(t!("notice.searching", id = id).to_string().into()));
-                let remote = match crate::source::book(id).await {
-                    Ok(remote) => remote,
+                match crate::source::probe_source(&raw_url).await {
+                    Ok((kind, detected_name, subtitle)) => {
+                        let name = if custom_name.is_empty() {
+                            detected_name
+                        } else {
+                            custom_name
+                        };
+                        let id = user_source_id(&raw_url);
+                        let config = SourceConfig {
+                            id: id.clone(),
+                            name,
+                            kind,
+                            url: raw_url,
+                            subtitle,
+                            builtin: false,
+                        };
+                        let mut list = state.sources.get_untracked();
+                        list.retain(|existing| existing.id != id);
+                        list.push(config);
+                        state.sources.set(list.clone());
+                        state.persist_custom_sources(&list);
+                        state.source_adding.set(false);
+                        state.source_probing.set(false);
+                        state.select_source(id);
+                    }
                     Err(error) => {
-                        log::warn!("wenku8: {error}");
-                        if state.open_token.get() == token {
-                            state.notice.set(Some(error.into()));
+                        state.source_probing.set(false);
+                        state.source_add_error.set(Some(error.into()));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Removes a user-added source by `id`.
+    pub fn remove_source(&self, id: &str) {
+        let mut list = self.sources.get_untracked();
+        list.retain(|source| source.builtin || source.id != id);
+        self.sources.set(list.clone());
+        self.persist_custom_sources(&list);
+        if self.active_source.get_untracked() == id
+            && let Some(first) = list.first()
+        {
+            self.select_source(first.id.clone());
+        }
+    }
+
+    fn persist_custom_sources(&self, list: &[SourceConfig]) {
+        let custom: Vec<&SourceConfig> = list.iter().filter(|s| !s.builtin).collect();
+        if let Some(json) = kanso_sources::serialize_configs(&custom) {
+            self.remember("sources_v1", &json);
+        }
+    }
+
+    fn next_source_token(&self) -> u64 {
+        let next = self.source_token.get().wrapping_add(1);
+        self.source_token.set(next);
+        next
+    }
+
+    fn source_by_id(&self, id: &str) -> Option<SourceConfig> {
+        self.sources
+            .get_untracked()
+            .into_iter()
+            .find(|source| source.id == id)
+    }
+
+    fn load_source_root(&self, id: &str) {
+        let Some(source) = self.source_by_id(id) else {
+            return;
+        };
+        let url = source.url.clone();
+        let name = source.name.clone();
+        self.source_history.set(vec![(name, url)]);
+        self.fetch_source_page(source, None);
+    }
+
+    /// Drills into a navigation entry inside the active source.
+    pub fn source_open_nav(&self, title: String, href: String) {
+        let Some(source) = self.source_by_id(&self.active_source.get_untracked()) else {
+            return;
+        };
+        let mut history = self.source_history.get_untracked();
+        history.push((title, href.clone()));
+        self.source_history.set(history);
+        self.fetch_source_page(source, Some(href));
+    }
+
+    /// Goes back one level in the Sources sheet navigation history.
+    pub fn source_go_back(&self) {
+        let Some(source) = self.source_by_id(&self.active_source.get_untracked()) else {
+            return;
+        };
+        let mut history = self.source_history.get_untracked();
+        if history.len() <= 1 {
+            return;
+        }
+        history.pop();
+        let target = history.last().map(|(_, url)| url.clone());
+        self.source_history.set(history);
+        self.fetch_source_page(source, target);
+    }
+
+    /// Loads the next page of a paginated feed.
+    pub fn source_next_page(&self) {
+        let Some(source) = self.source_by_id(&self.active_source.get_untracked()) else {
+            return;
+        };
+        let Some(next_url) = self
+            .source_feed
+            .get_untracked()
+            .and_then(|feed| feed.next_url)
+        else {
+            return;
+        };
+        let mut history = self.source_history.get_untracked();
+        history.push((t!("sources.next_page").to_string(), next_url.clone()));
+        self.source_history.set(history);
+        self.fetch_source_page(source, Some(next_url));
+    }
+
+    /// Reloads the current feed inside the Sources sheet.
+    pub fn reload_source_feed(&self) {
+        let Some(source) = self.source_by_id(&self.active_source.get_untracked()) else {
+            return;
+        };
+        let target = self
+            .source_history
+            .get_untracked()
+            .last()
+            .map(|(_, url)| url.clone());
+        self.fetch_source_page(source, target);
+    }
+
+    /// Runs an in-app search against the active source's search template.
+    pub fn submit_source_search(&self) {
+        let query = self.source_search.get_untracked().trim().to_owned();
+        let Some(source) = self.source_by_id(&self.active_source.get_untracked()) else {
+            return;
+        };
+        if query.is_empty() {
+            self.load_source_root(&source.id);
+            return;
+        }
+        let template = self
+            .source_feed
+            .get_untracked()
+            .and_then(|feed| feed.search_template)
+            .or_else(|| {
+                (source.kind == kanso_sources::SourceKind::KansoV1)
+                    .then(|| kanso_sources::kanso_v1::default_search_template(&source.url))
+            });
+        let Some(template) = template else {
+            self.source_error
+                .set(Some(t!("sources.no_search").to_string().into()));
+            return;
+        };
+        let token = self.next_source_token();
+        self.source_loading.set(true);
+        self.source_error.set(None);
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::source::search_source(&source, &template, &query).await;
+                if state.source_token.get() != token {
+                    return;
+                }
+                state.source_loading.set(false);
+                match result {
+                    Ok(mut feed) => {
+                        if feed.search_template.is_none() {
+                            feed.search_template = Some(template);
                         }
+                        state.source_feed.set(Some(feed));
+                    }
+                    Err(error) => {
+                        state.source_error.set(Some(error.into()));
+                    }
+                }
+            });
+        });
+    }
+
+    fn fetch_source_page(&self, source: SourceConfig, page_url: Option<String>) {
+        let token = self.next_source_token();
+        let previous_template = self
+            .source_feed
+            .get_untracked()
+            .and_then(|feed| feed.search_template);
+        self.source_loading.set(true);
+        self.source_error.set(None);
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::source::fetch_feed(&source, page_url.as_deref()).await;
+                if state.source_token.get() != token {
+                    return;
+                }
+                state.source_loading.set(false);
+                match result {
+                    Ok(mut feed) => {
+                        if feed.search_template.is_none() {
+                            feed.search_template = previous_template;
+                        }
+                        state.source_feed.set(Some(feed));
+                    }
+                    Err(error) => {
+                        state.source_error.set(Some(error.into()));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Downloads an OPDS book entry into Kanso's local downloads folder and
+    /// imports it onto the shelf.
+    pub fn download_opds_entry(&self, entry: CatalogEntry) {
+        let EntryKind::Acquisition { links } = &entry.kind else {
+            return;
+        };
+        let Some(link) = links.first().cloned() else {
+            return;
+        };
+        let Some(dir) = self.downloads_dir.clone() else {
+            self.notice
+                .set(Some(t!("notice.no_database").to_string().into()));
+            return;
+        };
+        let ext = extension_for_media(&link.media_type).unwrap_or("epub");
+        let entry_id = entry.id.clone();
+        let title = entry.title.clone();
+        let author = entry.author.clone();
+        let cover_url = entry.cover_url.clone();
+        self.source_busy_id.set(Some(entry_id.clone()));
+        self.notice.set(Some(
+            t!("notice.downloading", title = title).to_string().into(),
+        ));
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let bytes = match crate::source::download_file(&link.href).await {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        state.source_busy_id.set(None);
+                        state.notice.set(Some(error.into()));
                         return;
                     }
                 };
+                let filename = format!("{}.{ext}", safe_filename(&title, &entry_id));
+                let target = dir.join(filename);
+                let write_path = target.clone();
+                let write_res = blocking(move || -> std::io::Result<PathBuf> {
+                    std::fs::create_dir_all(&dir)?;
+                    std::fs::write(&write_path, &bytes)?;
+                    Ok(write_path)
+                })
+                .await;
+                let saved_path = match write_res {
+                    Ok(Ok(path)) => path,
+                    Ok(Err(error)) => {
+                        state.source_busy_id.set(None);
+                        state.notice.set(Some(error.to_string().into()));
+                        return;
+                    }
+                    Err(error) => {
+                        state.source_busy_id.set(None);
+                        state.notice.set(Some(error.to_string().into()));
+                        return;
+                    }
+                };
+                let import_path = saved_path.clone();
+                match blocking(move || kanso_formats::import(&import_path)).await {
+                    Ok(Ok(mut imported)) => {
+                        if imported.book.author.is_none()
+                            && let Some(author) = author
+                        {
+                            imported.book = imported.book.with_author(author);
+                        }
+                        if let Some(cover) = imported.cover.as_ref() {
+                            imported.book.cover = state.store_cover(&imported.book.id, cover);
+                        } else if let Some(url) = cover_url.as_deref()
+                            && let Ok(cover) = crate::source::cover(url).await
+                        {
+                            imported.book.cover = state.store_cover(&imported.book.id, &cover);
+                        }
+                        let book = imported.book.clone();
+                        let mut library = state.library.get_untracked();
+                        library.upsert(book.clone());
+                        state.library.set(library);
+                        state.save_book(&book);
+                        state.select_book(&book.id);
+                        state.source_busy_id.set(None);
+                        state.notice.set(Some(
+                            t!("notice.downloaded", title = book.title)
+                                .to_string()
+                                .into(),
+                        ));
+                    }
+                    Ok(Err(error)) => {
+                        state.source_busy_id.set(None);
+                        state.notice.set(Some(
+                            t!("notice.import_one", name = title, error = error)
+                                .to_string()
+                                .into(),
+                        ));
+                    }
+                    Err(error) => {
+                        state.source_busy_id.set(None);
+                        state.notice.set(Some(error.to_string().into()));
+                    }
+                }
+            });
+        });
+    }
 
+    /// Adds a Kanso Source Protocol v1 streamable book entry to the shelf.
+    pub fn add_stream_entry(&self, entry: CatalogEntry) {
+        let EntryKind::StreamBook {
+            remote_id,
+            book_url,
+        } = &entry.kind
+        else {
+            return;
+        };
+        let Some(source) = self.source_by_id(&self.active_source.get_untracked()) else {
+            return;
+        };
+        let entry_id = entry.id.clone();
+        let remote_id = remote_id.clone();
+        let book_url = book_url.clone();
+        let title = entry.title.clone();
+        self.source_busy_id.set(Some(entry_id));
+        self.notice.set(Some(
+            t!("notice.downloading", title = title).to_string().into(),
+        ));
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let remote =
+                    match crate::source::remote_book(&source.url, &remote_id, book_url.as_deref())
+                        .await
+                    {
+                        Ok(remote) => remote,
+                        Err(error) => {
+                            state.source_busy_id.set(None);
+                            state.notice.set(Some(error.into()));
+                            return;
+                        }
+                    };
                 let mut book = Book::new(
-                    format!("wenku8:{id}"),
-                    remote.info.title.clone(),
+                    format!("{}:{remote_id}", source.id),
+                    remote.title.clone(),
                     BookFormat::Web,
-                    BookSource::Wenku8 { id: id.0 },
+                    BookSource::Remote {
+                        provider: source.id.clone(),
+                        remote_id: remote_id.clone(),
+                        url: book_url.clone(),
+                    },
                     now_ms(),
                 );
-                if let Some(author) = remote.info.author.clone() {
+                if let Some(author) = remote.author.clone() {
                     book = book.with_author(author);
                 }
-                book.language = Some("zh".to_owned());
                 book.chapter_count = remote.chapters.len();
-                let progress = state.library.get_untracked().progress(&book.id).copied();
                 if let Some(existing) = state.library.get_untracked().get(&book.id) {
                     book.added_at = existing.added_at;
                     book.last_opened_at = existing.last_opened_at;
                     book.cover = existing.cover.clone();
                 }
-                if let Some(url) = remote.info.cover.as_deref() {
-                    match crate::source::cover(url).await {
-                        Ok(cover) => {
-                            if let Some(path) = state.store_cover(&book.id, &cover) {
-                                book.cover = Some(path);
-                            }
-                        }
-                        Err(error) => log::warn!("wenku8 cover: {error}"),
-                    }
+                if let Some(url) = remote.cover_url.as_deref()
+                    && let Ok(cover) = crate::source::cover(url).await
+                {
+                    book.cover = state.store_cover(&book.id, &cover);
                 }
-
                 let mut library = state.library.get_untracked();
                 library.upsert(book.clone());
                 state.library.set(library);
                 state.save_book(&book);
                 state.cache_remote_catalog(&book.id, &remote);
-                if state.open_token.get() != token {
-                    // The reader moved on while the book was on its way; it
-                    // is on the shelf, but does not take the screen.
-                    return;
-                }
-                state.notice.set(None);
-
-                let chapter = progress.map_or(0, |progress| progress.chapter);
-                if let Some(progress) = progress {
-                    let offset = match progress.position {
-                        Position::Text { utf16_offset } => {
-                            u32::try_from(utf16_offset).unwrap_or(u32::MAX)
-                        }
-                        Position::Page { .. } => 0,
-                    };
-                    state
-                        .pagination
-                        .update(|pagination| pagination.open_at(offset));
-                } else {
-                    state.pagination.update(Pagination::restart);
-                }
-                state.show_remote(book, remote.chapters, chapter);
+                state.select_book(&book.id);
+                state.source_busy_id.set(None);
+                state.notice.set(Some(
+                    t!("notice.downloaded", title = book.title)
+                        .to_string()
+                        .into(),
+                ));
             });
         });
     }
 
-    /// Opens a Wenku8 book from its cached catalog, or fetches one.
-    fn open_remote(&self, book: Book, id: u32, chapter: usize, token: u64) {
+    /// Resolves the configured base URL for a `BookSource::Remote` provider.
+    fn provider_base_url(&self, provider: &str) -> Option<String> {
+        if provider.is_empty() {
+            return None;
+        }
+        self.source_by_id(provider).map(|source| source.url)
+    }
+
+    /// Opens a remote book from its cached catalog, or fetches one when its
+    /// configured external source is available.
+    fn open_remote(
+        &self,
+        book: Book,
+        provider: String,
+        remote_id: String,
+        book_url: Option<String>,
+        chapter: usize,
+        token: u64,
+    ) {
         if let Some(catalog) = self
             .cached_catalog(&book.id)
             .filter(|catalog| !catalog.chapters.is_empty())
         {
             self.show_remote(book.clone(), chapter_refs(&catalog), chapter);
-            self.check_updates_if_stale(book, id, token, catalog.checked_at);
+            self.check_updates_if_stale(
+                book,
+                provider,
+                remote_id,
+                book_url,
+                token,
+                catalog.checked_at,
+            );
             return;
         }
+        let Some(base_url) = self.provider_base_url(&provider) else {
+            self.notice
+                .set(Some(t!("source.provider_missing").to_string().into()));
+            return;
+        };
 
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result = crate::source::book(WenkuBookId(id)).await;
+                let result =
+                    crate::source::remote_book(&base_url, &remote_id, book_url.as_deref()).await;
                 match result {
                     Ok(remote) => {
                         state.cache_remote_catalog(&book.id, &remote);
@@ -1597,7 +2100,7 @@ impl AppState {
                         }
                     }
                     Err(error) => {
-                        log::warn!("wenku8: {error}");
+                        log::warn!("remote source: {error}");
                         if state.open_token.get() == token {
                             state.notice.set(Some(error.into()));
                         }
@@ -1608,7 +2111,7 @@ impl AppState {
     }
 
     /// Shows a fetched remote book at `chapter`, and starts fetching it.
-    fn show_remote(&self, book: Book, chapters: Vec<ChapterRef>, chapter: usize) {
+    fn show_remote(&self, book: Book, chapters: Vec<RemoteChapterRef>, chapter: usize) {
         self.chapter_notice.set(None);
         self.remote_inflight.borrow_mut().clear();
         self.opened
@@ -1630,13 +2133,11 @@ impl AppState {
     }
 
     /// Writes a fetched catalog to the database, keeping chapter text.
-    fn cache_remote_catalog(&self, id: &BookId, remote: &crate::source::RemoteBook) {
+    fn cache_remote_catalog(&self, id: &BookId, remote: &RemoteBookDetail) {
         let Some(store) = &self.store else {
             return;
         };
-        let Some(catalog_url) = remote.info.catalog.as_deref() else {
-            return;
-        };
+        let catalog_url = remote.catalog_url.as_deref().unwrap_or(&remote.id);
         let entries: Vec<ChapterEntry> = remote
             .chapters
             .iter()
@@ -1646,7 +2147,7 @@ impl AppState {
             })
             .collect();
         if let Err(error) = store.save_catalog(id, catalog_url, &entries, now_ms()) {
-            log::warn!("wenku8 cache: {error}");
+            log::warn!("remote cache: {error}");
         }
     }
 
@@ -1861,7 +2362,13 @@ impl AppState {
             .cached_chapter_images(&book.id, &chapter.url)
             .map_err(|error| error.to_string())?;
         if images.is_empty() {
-            let page = crate::source::chapter_page(&chapter.url).await?;
+            let BookSource::Remote { provider, .. } = &book.source else {
+                return Err(t!("source.provider_missing").to_string());
+            };
+            let base_url = self
+                .provider_base_url(provider)
+                .ok_or_else(|| t!("source.provider_missing").to_string())?;
+            let page = crate::source::remote_chapter(&base_url, &chapter.url).await?;
             let has_text = page
                 .text
                 .as_deref()
@@ -1954,21 +2461,41 @@ impl AppState {
     }
 
     /// Checks a cached catalog in the background when it is old enough.
-    fn check_updates_if_stale(&self, book: Book, id: u32, token: u64, checked_at: i64) {
+    fn check_updates_if_stale(
+        &self,
+        book: Book,
+        provider: String,
+        remote_id: String,
+        book_url: Option<String>,
+        token: u64,
+        checked_at: i64,
+    ) {
         if now_ms().saturating_sub(checked_at) >= CATALOG_CHECK_MS {
-            self.refresh_catalog(book, id, token, false);
+            self.refresh_catalog(book, provider, remote_id, book_url, token, false);
         }
     }
 
-    /// Asks the site for the open book's current catalog.
+    /// Asks the configured source for the open book's current catalog.
     pub fn check_updates(&self) {
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
-        let BookSource::Wenku8 { id } = &opened.book.source else {
+        let BookSource::Remote {
+            provider,
+            remote_id,
+            url,
+        } = &opened.book.source
+        else {
             return;
         };
-        self.refresh_catalog(opened.book.clone(), *id, self.open_token.get(), true);
+        self.refresh_catalog(
+            opened.book.clone(),
+            provider.clone(),
+            remote_id.clone(),
+            url.clone(),
+            self.open_token.get(),
+            true,
+        );
     }
 
     /// Fetches every chapter of the open remote book that is not cached.
@@ -2080,7 +2607,22 @@ impl AppState {
     }
 
     /// Fetches a book's catalog and merges it into the cache.
-    fn refresh_catalog(&self, book: Book, id: u32, token: u64, manual: bool) {
+    fn refresh_catalog(
+        &self,
+        book: Book,
+        provider: String,
+        remote_id: String,
+        book_url: Option<String>,
+        token: u64,
+        manual: bool,
+    ) {
+        let Some(base_url) = self.provider_base_url(&provider) else {
+            if manual {
+                self.notice
+                    .set(Some(t!("source.provider_missing").to_string().into()));
+            }
+            return;
+        };
         if self.refresh_inflight.replace(true) {
             if manual {
                 self.notice
@@ -2091,7 +2633,8 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result = crate::source::book(WenkuBookId(id)).await;
+                let result =
+                    crate::source::remote_book(&base_url, &remote_id, book_url.as_deref()).await;
                 state.refresh_inflight.set(false);
                 match result {
                     Ok(remote) => {
@@ -2106,7 +2649,7 @@ impl AppState {
                         }
                     }
                     Err(error) => {
-                        log::warn!("wenku8 update: {error}");
+                        log::warn!("remote update: {error}");
                         if manual && state.open_token.get() == token {
                             state.notice.set(Some(error.into()));
                         }
@@ -2117,12 +2660,12 @@ impl AppState {
     }
 
     /// Updates the shelf and the open book after a catalog fetch.
-    fn update_catalog(&self, id: &BookId, remote: &crate::source::RemoteBook, token: u64) {
+    fn update_catalog(&self, id: &BookId, remote: &RemoteBookDetail, token: u64) {
         let mut library = self.library.get_untracked();
         if let Some(existing) = library.get(id).cloned() {
             let mut book = existing;
-            book.title = remote.info.title.clone();
-            book.author = remote.info.author.clone();
+            book.title = remote.title.clone();
+            book.author = remote.author.clone();
             book.chapter_count = remote.chapters.len();
             library.upsert(book.clone());
             self.library.set(library);
@@ -2141,8 +2684,8 @@ impl AppState {
             return;
         }
         let (chapters, chapter) = merge_catalog(&opened, &remote.chapters);
-        opened.book.title = remote.info.title.clone();
-        opened.book.author = remote.info.author.clone();
+        opened.book.title = remote.title.clone();
+        opened.book.author = remote.author.clone();
         opened.book.chapter_count = remote.chapters.len();
         opened.chapters = Rc::new(chapters);
         opened.chapter = chapter;
@@ -2197,6 +2740,14 @@ impl AppState {
             });
             return;
         }
+        let BookSource::Remote { provider, .. } = &opened.book.source else {
+            return;
+        };
+        let Some(base_url) = self.provider_base_url(provider) else {
+            self.chapter_notice
+                .set(Some(t!("source.provider_missing").to_string().into()));
+            return;
+        };
         if !self.remote_inflight.borrow_mut().insert(url.clone()) {
             return;
         }
@@ -2204,7 +2755,7 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result = crate::source::chapter_page(&url).await;
+                let result = crate::source::remote_chapter(&base_url, &url).await;
                 state.remote_inflight.borrow_mut().remove(&url);
                 match result {
                     Ok(page) => {
@@ -2450,7 +3001,7 @@ impl AppState {
             || self.settings_open.get_untracked()
             || self.gallery_open.get_untracked()
             || self.sort_open.get_untracked()
-            || self.wenku8_open.get_untracked()
+            || self.sources_open.get_untracked()
     }
 
     /// Puts the cursor in the shelf's search field, opening the compact
@@ -2540,7 +3091,7 @@ impl AppState {
                 return;
             }
             list.close_contents();
-            list.close_wenku8();
+            list.close_sources();
             list.close_settings();
             list.close_search();
             if !list.search.get_untracked().is_empty() {
@@ -3168,7 +3719,7 @@ fn comic_pages(comic: &Comic, pages: &[ImagePage], total: usize) -> Vec<(usize, 
 /// Merges a fetched catalog into an open book: loaded bodies follow their
 /// URLs, and the reader stays at the chapter they were on when it is still
 /// there.
-fn merge_catalog(opened: &Opened, chapters: &[ChapterRef]) -> (Vec<OpenedChapter>, usize) {
+fn merge_catalog(opened: &Opened, chapters: &[RemoteChapterRef]) -> (Vec<OpenedChapter>, usize) {
     let bodies: std::collections::HashMap<String, ChapterBody> = opened
         .chapters
         .iter()
@@ -3201,15 +3752,35 @@ fn merge_catalog(opened: &Opened, chapters: &[ChapterRef]) -> (Vec<OpenedChapter
 
 /// A cached catalog as the reader opens it; the text is fetched one chapter
 /// at a time.
-fn chapter_refs(catalog: &CachedCatalog) -> Vec<ChapterRef> {
+fn chapter_refs(catalog: &CachedCatalog) -> Vec<RemoteChapterRef> {
     catalog
         .chapters
         .iter()
-        .map(|chapter| ChapterRef {
+        .map(|chapter| RemoteChapterRef {
             title: chapter.title.clone(),
             url: chapter.url.clone(),
         })
         .collect()
+}
+
+/// Turns a book title + entry id into a safe, deterministic local filename stem.
+fn safe_filename(title: &str, id: &str) -> String {
+    let mut slug: String = title
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | ' '))
+        .take(40)
+        .collect::<String>()
+        .trim()
+        .replace(' ', "-");
+    if slug.is_empty() {
+        slug = "book".to_owned();
+    }
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in id.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{slug}-{hash:08x}")
 }
 
 /// The first sentence of a chapter that reads like prose, skipping the
@@ -3270,7 +3841,7 @@ fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgres
         ShelfFilter::Reading => progress.is_some() && !finished,
         ShelfFilter::Finished => finished,
         ShelfFilter::Local => matches!(book.source, BookSource::Local { .. }),
-        ShelfFilter::Wenku8 => matches!(book.format, BookFormat::Web),
+        ShelfFilter::Remote => matches!(book.format, BookFormat::Web),
     }
 }
 
@@ -3313,20 +3884,24 @@ mod tests {
         assert!(visible_in(ShelfFilter::Reading, &local, Some(&reading)));
         assert!(!visible_in(ShelfFilter::Finished, &local, Some(&reading)));
         assert!(visible_in(ShelfFilter::Local, &local, None));
-        assert!(!visible_in(ShelfFilter::Wenku8, &local, None));
+        assert!(!visible_in(ShelfFilter::Remote, &local, None));
 
         let finished = ReadingProgress::text(3, 0, 0);
         assert!(!visible_in(ShelfFilter::Reading, &local, Some(&finished)));
         assert!(visible_in(ShelfFilter::Finished, &local, Some(&finished)));
 
         let remote = Book::new(
-            "wenku8:1",
+            "remote:demo:1",
             "A Web Book",
             BookFormat::Web,
-            BookSource::Wenku8 { id: 1 },
+            BookSource::Remote {
+                provider: "demo".into(),
+                remote_id: "1".into(),
+                url: None,
+            },
             0,
         );
-        assert!(visible_in(ShelfFilter::Wenku8, &remote, None));
+        assert!(visible_in(ShelfFilter::Remote, &remote, None));
         assert!(!visible_in(ShelfFilter::Local, &remote, None));
         assert!(!visible_in(ShelfFilter::Reading, &remote, None));
     }
@@ -3341,10 +3916,14 @@ mod tests {
     #[test]
     fn a_catalog_refresh_keeps_bodies_and_follows_the_chapter_by_url() {
         let book = Book::new(
-            "wenku8:1",
+            "remote:demo:1",
             "A Remote Book",
             BookFormat::Web,
-            BookSource::Wenku8 { id: 1 },
+            BookSource::Remote {
+                provider: "demo".into(),
+                remote_id: "1".into(),
+                url: None,
+            },
             0,
         );
         let old = Opened {
@@ -3372,11 +3951,11 @@ mod tests {
             chapter: 1,
         };
         let fetched = vec![
-            ChapterRef {
+            RemoteChapterRef {
                 title: "A new first".to_owned(),
                 url: "https://example.test/0.htm".to_owned(),
             },
-            ChapterRef {
+            RemoteChapterRef {
                 title: "Two".to_owned(),
                 url: "https://example.test/2.htm".to_owned(),
             },
@@ -3396,18 +3975,22 @@ mod tests {
     #[test]
     fn a_remote_book_opens_at_a_chapter_whose_body_is_still_coming() {
         let book = Book::new(
-            "wenku8:1",
+            "remote:demo:1",
             "A Remote Book",
             BookFormat::Web,
-            BookSource::Wenku8 { id: 1 },
+            BookSource::Remote {
+                provider: "demo".into(),
+                remote_id: "1".into(),
+                url: None,
+            },
             0,
         );
         let chapters = vec![
-            ChapterRef {
+            RemoteChapterRef {
                 title: "One".to_owned(),
                 url: "https://example.test/1.htm".to_owned(),
             },
-            ChapterRef {
+            RemoteChapterRef {
                 title: "Two".to_owned(),
                 url: "https://example.test/2.htm".to_owned(),
             },

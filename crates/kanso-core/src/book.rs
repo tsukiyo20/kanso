@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 
 /// A stable identifier for a book in the library.
 ///
-/// The importer chooses it: a local book is keyed by its absolute path, a
-/// Wenku8 book by its numeric id, so importing the same file twice updates
-/// one entry instead of adding a second.
+/// The importer chooses it: a local book is keyed by its absolute path and a
+/// remote book by its source + remote identifier, so importing the same entry
+/// twice updates one record instead of adding a duplicate.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct BookId(String);
@@ -119,16 +119,42 @@ pub enum MediaKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BookSource {
-    /// A file on disk.
+    /// A file on disk (imported directly or downloaded from an OPDS catalog).
     Local {
         /// The absolute path the book was imported from.
         path: PathBuf,
     },
-    /// A book on Wenku8, read through its numeric id.
-    Wenku8 {
-        /// The id in `https://www.wenku8.net/book/<id>.htm`.
-        id: u32,
+    /// A book streamed chapter-by-chapter from an external source (or cached
+    /// locally from an earlier source).
+    #[serde(alias = "wenku8")]
+    Remote {
+        /// Identifier of the configured external source (empty for legacy
+        /// offline-cached entries).
+        #[serde(default)]
+        provider: String,
+        /// Stable book identifier within that source.
+        #[serde(alias = "id", deserialize_with = "deserialize_remote_id")]
+        remote_id: String,
+        /// Optional canonical book detail URL for refreshing its catalog.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
     },
+}
+
+fn deserialize_remote_id<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum IdValue {
+        Text(String),
+        Number(u64),
+    }
+    match IdValue::deserialize(deserializer)? {
+        IdValue::Text(s) => Ok(s),
+        IdValue::Number(n) => Ok(n.to_string()),
+    }
 }
 
 impl BookSource {
@@ -136,8 +162,14 @@ impl BookSource {
     pub fn path(&self) -> Option<&PathBuf> {
         match self {
             Self::Local { path } => Some(path),
-            Self::Wenku8 { .. } => None,
+            Self::Remote { .. } => None,
         }
+    }
+
+    /// Whether this book comes from a remote streaming source rather than a
+    /// local file.
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Self::Remote { .. })
     }
 }
 

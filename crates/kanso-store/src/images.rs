@@ -77,7 +77,7 @@ mod tests {
     fn an_image_is_stored_by_its_url() {
         let directory = tempfile::tempdir().unwrap();
         let cache = ImageCache::new(directory.path().join("illustrations"));
-        let book = BookId::from("wenku8:1");
+        let book = BookId::from("remote:demo:1");
         let first = cache
             .store(
                 &book,

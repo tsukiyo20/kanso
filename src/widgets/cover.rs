@@ -211,7 +211,7 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                     )
                     .child(
                         text(match book.source {
-                            BookSource::Wenku8 { .. } => "WENKU 8",
+                            BookSource::Remote { .. } => "ONLINE",
                             BookSource::Local { .. } => "LOCAL",
                         })
                         .font_family(mono_family())

@@ -1,16 +1,17 @@
 [package]
-name = "kanso-wenku8"
+name = "kanso-sources"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "The Wenku8 source: URLs and the pages it serves"
-publish = false
+description = "Neutral online catalog protocols for Kanso: OPDS 1.2/2.0 and Kanso Source Protocol v1"
 
 [dependencies]
-encoding_rs = { workspace = true }
+quick-xml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]
