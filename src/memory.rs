@@ -21,10 +21,10 @@ pub(crate) fn toggle(note: &str, kind: usize) -> String {
     }
 }
 
-pub(crate) fn visible(a: &Annotation, chapter: usize, limit: u32) -> bool {
+pub(crate) fn visible(a: &Annotation, chapter: usize, limit: u32, comic: bool) -> bool {
     split(&a.note).0.is_some()
         && (a.chapter < chapter
-            || (a.chapter == chapter && a.offset < limit && a.end_offset <= limit))
+            || (a.chapter == chapter && a.offset < limit && (comic || a.end_offset <= limit)))
 }
 
 pub fn scene_key(note: &str) -> Option<String> {
@@ -71,9 +71,11 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         };
-        assert!(visible(&a, 1, 13));
-        assert!(!visible(&a, 1, 12));
-        assert!(!visible(&a, 0, u32::MAX));
-        assert!(visible(&a, 2, 0));
+        assert!(visible(&a, 1, 13, false));
+        assert!(visible(&a, 1, 9, true));
+        assert!(!visible(&a, 1, 8, true));
+        assert!(!visible(&a, 1, 12, false));
+        assert!(!visible(&a, 0, u32::MAX, false));
+        assert!(visible(&a, 2, 0, false));
     }
 }

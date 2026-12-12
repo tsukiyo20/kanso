@@ -4541,14 +4541,23 @@ impl AppState {
                 }
             }
         }
-        let limit = if self.current_is_comic() {
+        let is_comic = self.current_is_comic();
+        let limit = if is_comic {
             let comic = self.comic();
             let page = if comic.mode == ComicMode::Strip {
                 self.strip_page.get()
             } else {
                 comic.page
             };
-            page.saturating_add(1) as u32
+            let end = if comic.mode == ComicMode::Spread {
+                self.strip_sizes
+                    .get()
+                    .and_then(|sizes| sizes.spread(page, 0))
+                    .map(|range| range.end)
+            } else {
+                None
+            };
+            end.unwrap_or_else(|| page.saturating_add(1)) as u32
         } else if self.translation_mode() != TranslationDisplayMode::Off
             || self.pagination().is_pending()
             || self.pagination().lines().is_empty()
@@ -4562,7 +4571,7 @@ impl AppState {
         cards.extend(
             notes
                 .into_iter()
-                .filter(|a| crate::memory::visible(a, opened.chapter, limit))
+                .filter(|a| crate::memory::visible(a, opened.chapter, limit, is_comic))
                 .map(|a| (opened.book.title.clone(), a)),
         );
         cards
