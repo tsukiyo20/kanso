@@ -1435,3 +1435,16 @@ ai.next_ready:
   en: Next chapter translation is ready
   zh-CN: 下一章译文已缓存
   zh-Hant: 下一章譯文已快取
+
+nav.journal:
+  en: My excerpts
+  zh-CN: 我的摘录
+  zh-Hant: 我的摘錄
+journal.search:
+  en: Search books, excerpts and notes
+  zh-CN: 搜索书名、摘录与笔记
+  zh-Hant: 搜尋書名、摘錄與筆記
+journal.empty:
+  en: No matching excerpts or notes
+  zh-CN: 暂无匹配的摘录或笔记
+  zh-Hant: 暫無符合的摘錄或筆記

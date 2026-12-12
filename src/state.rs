@@ -631,6 +631,8 @@ pub struct AppState {
     /// Whether the spoiler-free story recap sheet is open.
     ai_recap_open: Signal<bool>,
     ending: Signal<bool>,
+    journal: Signal<bool>,
+    journal_rows: Signal<Rc<Vec<(String, Annotation)>>>,
     /// Generated spoiler-free story recap text.
     ai_recap_text: Signal<Option<String>>,
     /// Monotonic token so late AI replies for an earlier chapter/book are dropped.
@@ -911,6 +913,8 @@ impl AppState {
             glossary_dst_input: signal(String::new()),
             ai_recap_open: signal(false),
             ending: signal(false),
+            journal: signal(false),
+            journal_rows: signal(Rc::new(Vec::new())),
             ai_recap_text: signal(None),
             ai_token: Rc::new(Cell::new(0)),
         };
@@ -2592,11 +2596,78 @@ impl AppState {
 
     /// Opens `id`: shows the reader at once and reads the file behind it.
     pub fn open(&self, id: BookId) {
+        self.open_at_place(id, None);
+    }
+
+    pub fn journal_open(&self) -> bool {
+        self.journal.get()
+    }
+    pub fn dismiss_journal(&self) {
+        self.journal.set(false);
+        self.journal_rows.set(Rc::new(Vec::new()));
+    }
+
+    pub fn show_journal(&self) {
+        self.journal.set(true);
+        let Some(store) = self.store.clone() else {
+            return;
+        };
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let rows = blocking(move || -> kanso_core::Result<Vec<(String, Annotation)>> {
+                    let library = store.load()?;
+                    let mut entries = Vec::new();
+                    for book in library.books() {
+                        for a in store.annotations(&book.id)? {
+                            entries.push((book.title.clone(), a));
+                        }
+                    }
+                    entries.sort_by_key(|(_, a)| std::cmp::Reverse(a.updated_at));
+                    Ok(entries)
+                })
+                .await;
+                if !state.journal.get_untracked() {
+                    return;
+                }
+                match rows {
+                    Ok(Ok(rows)) => state.journal_rows.set(Rc::new(rows)),
+                    Ok(Err(e)) => {
+                        state.dismiss_journal();
+                        state.notice.set(Some(e.to_string().into()));
+                    }
+                    Err(e) => {
+                        state.dismiss_journal();
+                        state.notice.set(Some(e.to_string().into()));
+                    }
+                }
+            })
+        });
+    }
+
+    pub fn journal_entries(&self) -> Rc<Vec<(String, Annotation)>> {
+        self.journal_rows.get()
+    }
+
+    pub fn open_entry(&self, a: &Annotation) {
+        let Some(book) = self.library.get_untracked().get(&a.book_id).cloned() else {
+            return;
+        };
+        self.dismiss_journal();
+        let position = if book.format.media() == kanso_core::MediaKind::Comic {
+            ReadingProgress::page(a.chapter, a.offset as usize, now_ms())
+        } else {
+            ReadingProgress::text(a.chapter, a.offset as usize, now_ms())
+        };
+        self.open_at_place(a.book_id.clone(), Some(position));
+    }
+
+    fn open_at_place(&self, id: BookId, place: Option<ReadingProgress>) {
         self.search_focused.set(false);
         let Some(book) = self.library.get_untracked().get(&id).cloned() else {
             return;
         };
-        let progress = self.library.get_untracked().progress(&id).copied();
+        let progress = place.or_else(|| self.library.get_untracked().progress(&id).copied());
         let chapter = progress.map_or(0, |progress| progress.chapter);
         let token = self.next_open_token();
         let (offset, comic_page) = match progress.map(|progress| progress.position) {
@@ -5502,6 +5573,7 @@ impl AppState {
     /// arrow keys must leave it alone.
     fn shelf_has_keyboard(&self) -> bool {
         self.search_focused.get_untracked()
+            || self.journal.get_untracked()
             || self.detail_open.get_untracked()
             || self.settings_open.get_untracked()
             || self.sync_open.get_untracked()

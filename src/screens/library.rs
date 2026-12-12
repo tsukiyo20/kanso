@@ -154,6 +154,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
     let ai_settings = state.clone();
     let sources = state.clone();
     let detail = state.clone();
+    let journal = state.clone();
     let toast = state;
     view()
         .flex_1()
@@ -182,12 +183,119 @@ fn library_body(state: AppState, layout: Layout) -> View {
         .child(dynamic(move || {
             crate::screens::sources::sources_sheet(sources.clone())
         }))
+        .child(dynamic(move || journal_sheet(journal.clone())))
         .child(dynamic(move || detail_sheet(detail.clone())))
         .child(dynamic(move || notice_toast(toast.clone())))
 }
 
 // ---------------------------------------------------------------------------
 // rail
+
+fn matches_entry(title: &str, a: &kanso_core::Annotation, query: &str) -> bool {
+    let key = query.trim().to_lowercase();
+    key.is_empty()
+        || [title, &a.quote, &a.note]
+            .iter()
+            .any(|v| v.to_lowercase().contains(&key))
+}
+
+fn journal_sheet(state: AppState) -> AnyElement {
+    if !state.journal_open() {
+        return view().into_element();
+    }
+    let close = state.clone();
+    let cancel = state.clone();
+    let p = palette();
+    let query = signal(String::new());
+    let content = view()
+        .h_full()
+        .flex_col()
+        .p(px(space::LG))
+        .gap(px(space::MD))
+        .child(
+            view()
+                .flex_row()
+                .justify_between()
+                .items_center()
+                .child(
+                    text(t!("nav.journal").to_string())
+                        .text_size(px(type_size::TITLE))
+                        .text_color(p.ink),
+                )
+                .child(button::icon_button(
+                    Glyph::Xmark,
+                    t!("reader.cancel").to_string(),
+                    move || close.dismiss_journal(),
+                )),
+        )
+        .child(
+            input()
+                .w_full()
+                .value(move || query.get())
+                .on_change(move |q: &str| query.set(q.to_owned()))
+                .placeholder(t!("journal.search"))
+                .px(px(10.))
+                .py(px(8.))
+                .bg(p.well)
+                .rounded(px(radius::CONTROL))
+                .text_color(p.ink),
+        )
+        .child(dynamic(move || {
+            let q = query.get();
+            let rows = state.journal_entries();
+            let mut list = view().w_full().flex_col().gap(px(space::MD));
+            let mut count = 0;
+            for (title, a) in rows.iter().filter(|(title, a)| matches_entry(title, a, &q)) {
+                count += 1;
+                let jump = state.clone();
+                let entry = a.clone();
+                let label = format!("{}  ·  {}", title, a.chapter + 1);
+                let mut row = view()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(5.))
+                    .p(px(space::MD))
+                    .bg(p.well)
+                    .rounded(px(radius::CONTROL))
+                    .child(
+                        text(label.clone())
+                            .text_color(p.accent)
+                            .text_size(px(type_size::CAPTION)),
+                    )
+                    .child(
+                        text(a.quote.clone())
+                            .number_of_lines(4)
+                            .text_color(p.ink)
+                            .text_size(px(type_size::BODY)),
+                    );
+                if !a.note.is_empty() {
+                    row = row.child(
+                        text(a.note.clone())
+                            .text_color(p.muted)
+                            .text_size(px(type_size::LABEL)),
+                    );
+                }
+                list = list.child(button::content(
+                    label,
+                    false,
+                    move || jump.open_entry(&entry),
+                    row,
+                ));
+            }
+            if count == 0 {
+                list = list.child(text(t!("journal.empty").to_string()).text_color(p.muted));
+            }
+            scroll().flex_1().w_full().child(list)
+        }));
+    dialog::modal(
+        t!("nav.journal").to_string(),
+        610.,
+        500.,
+        move || cancel.dismiss_journal(),
+        content,
+    )
+    .into_element()
+}
 
 fn sidebar(state: AppState, layout: Layout) -> View {
     let compact = layout.compact;
@@ -207,6 +315,16 @@ fn sidebar(state: AppState, layout: Layout) -> View {
         sources = sources.child(nav_item(state.clone(), filter, layout));
     }
 
+    let open_journal = state.clone();
+    let active = state.clone();
+    nav = nav.child(button::rail_action(
+        t!("nav.journal").to_string(),
+        Glyph::Bookmark,
+        String::new(),
+        computed(move || active.journal_open()),
+        compact,
+        move || open_journal.show_journal(),
+    ));
     let mut rail = surface::chrome(
         view()
             .w(px(width))
