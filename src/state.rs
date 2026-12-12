@@ -635,6 +635,7 @@ pub struct AppState {
     ai_recap_open: Signal<bool>,
     studying: Signal<bool>,
     ending: Signal<bool>,
+    last_activity: Rc<Cell<Option<Instant>>>,
     journal: Signal<bool>,
     journal_rows: Signal<Rc<Vec<(String, Annotation)>>>,
     /// Generated spoiler-free story recap text.
@@ -920,6 +921,7 @@ impl AppState {
             ai_recap_open: signal(false),
             studying: signal(false),
             ending: signal(false),
+            last_activity: Rc::new(Cell::new(None)),
             journal: signal(false),
             journal_rows: signal(Rc::new(Vec::new())),
             ai_recap_text: signal(None),
@@ -2559,6 +2561,27 @@ impl AppState {
         Some((book.clone(), *progress))
     }
 
+    pub fn reading_stats(&self, book: Option<&BookId>) -> kanso_store::ReadingStats {
+        self.store
+            .as_ref()
+            .and_then(|s| s.reading_stats(book, now_ms()).ok())
+            .unwrap_or_default()
+    }
+
+    fn record_activity(&self, finished: bool) {
+        let (Some(store), Some(o)) = (&self.store, self.opened.get_untracked()) else {
+            return;
+        };
+        let now = Instant::now();
+        let previous = self.last_activity.replace(Some(now));
+        let elapsed = previous.map_or(0, |t| now.duration_since(t).as_millis() as i64);
+        if let Err(e) =
+            store.record_activity(&o.book.id, now_ms(), elapsed, previous.is_none(), finished)
+        {
+            log::warn!("reading activity: {e}");
+        }
+    }
+
     pub fn ending_open(&self) -> bool {
         self.ending.get()
     }
@@ -2586,6 +2609,10 @@ impl AppState {
 
     /// Shows the shelf.
     pub fn close(&self) {
+        if !self.ending.get_untracked() {
+            self.record_activity(false);
+        }
+        self.last_activity.set(None);
         self.ending.set(false);
         self.next_open_token();
         self.dismiss_detail();
@@ -2798,6 +2825,7 @@ impl AppState {
                             }
                         }
                         state.opened.set(Some(Opened::new(imported, chapter)));
+                        state.record_activity(false);
                         state.refresh_chapter_ai_cache();
                         if state.current_is_comic() {
                             state.show_comic();
@@ -4299,6 +4327,7 @@ impl AppState {
                     .current()
                     .is_some_and(|c| c.body.is_some() || !c.images.is_empty())
             {
+                self.record_activity(true);
                 self.mark_book_finished(&opened.book.id);
                 self.clear_notice();
                 self.ending.set(true);
@@ -6483,6 +6512,7 @@ impl AppState {
         {
             return;
         }
+        self.record_activity(false);
         let progress = ReadingProgress {
             finished: self
                 .library

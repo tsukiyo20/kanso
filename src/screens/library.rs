@@ -264,6 +264,7 @@ fn journal_sheet(state: AppState) -> AnyElement {
     let cancel = state.clone();
     let p = palette();
     let query = signal(String::new());
+    let stats = state.reading_stats(None);
     let content = view()
         .h_full()
         .flex_col()
@@ -284,6 +285,20 @@ fn journal_sheet(state: AppState) -> AnyElement {
                     t!("reader.cancel").to_string(),
                     move || close.dismiss_journal(),
                 )),
+        )
+        .child(
+            text(
+                t!(
+                    "journal.year",
+                    days = stats.days,
+                    books = stats.books,
+                    minutes = stats.minutes,
+                    finished = stats.finished
+                )
+                .to_string(),
+            )
+            .text_size(px(type_size::LABEL))
+            .text_color(p.muted),
         )
         .child(
             input()

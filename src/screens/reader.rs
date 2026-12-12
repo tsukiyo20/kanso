@@ -2915,6 +2915,7 @@ fn closing_page(state: AppState) -> View {
     let Some(opened) = state.opened() else {
         return view();
     };
+    let stats = state.reading_stats(Some(&opened.book.id));
     let p = palette();
     let dismiss = state.clone();
     let home = state.clone();
@@ -2990,6 +2991,19 @@ fn closing_page(state: AppState) -> View {
                             "reader.closing_counts",
                             marks = state.bookmarks().len(),
                             notes = state.annotations().len()
+                        )
+                        .to_string(),
+                    )
+                    .text_color(p.muted)
+                    .text_size(px(type_size::LABEL)),
+                )
+                .child(
+                    text(
+                        t!(
+                            "reader.history",
+                            days = stats.days,
+                            sessions = stats.sessions,
+                            minutes = stats.minutes
                         )
                         .to_string(),
                     )

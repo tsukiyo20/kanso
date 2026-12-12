@@ -12,6 +12,8 @@
 mod covers;
 mod images;
 
+mod activity;
+pub use activity::ReadingStats;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -119,6 +121,12 @@ CREATE TABLE IF NOT EXISTS books (
     last_opened_at INTEGER,
     series TEXT,
     series_index INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS reading_days (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,active_ms INTEGER NOT NULL,sessions INTEGER NOT NULL,finished INTEGER NOT NULL,
+    PRIMARY KEY (book_id,day)
 );
 
 CREATE TABLE IF NOT EXISTS progress (
@@ -1176,6 +1184,40 @@ mod tests {
     fn a_missing_database_is_an_empty_library() {
         let (_directory, store) = store();
         assert!(store.load().unwrap().is_empty());
+    }
+
+    #[test]
+    fn activity_counts_sessions_not_idle_time_and_resets_by_year() {
+        let (_dir, store) = store();
+        let id: BookId = "a".into();
+        store.upsert_book(library().get(&id).unwrap()).unwrap();
+        let now = 1_800_000_000_000;
+        store
+            .record_activity(&id, now, 900_000, true, false)
+            .unwrap();
+        store
+            .record_activity(&id, now, 120_000, false, true)
+            .unwrap();
+        store.record_activity(&id, now, 60_000, true, true).unwrap();
+        assert_eq!(
+            store.reading_stats(None, now).unwrap(),
+            ReadingStats {
+                books: 1,
+                days: 1,
+                sessions: 2,
+                minutes: 3,
+                finished: 1
+            }
+        );
+        assert_eq!(
+            store.reading_stats(None, now - 366 * 86400000).unwrap(),
+            ReadingStats::default()
+        );
+        store.remove_book(&id).unwrap();
+        assert_eq!(
+            store.reading_stats(Some(&id), now).unwrap(),
+            ReadingStats::default()
+        );
     }
 
     #[test]

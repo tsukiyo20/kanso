@@ -1500,3 +1500,12 @@ ai.study_hint:
   en: Translation, vocabulary and grammar
   zh-CN: 选段翻译、词义和语法
   zh-Hant: 選段翻譯、詞義與文法
+
+reader.history:
+  en: "%{days} days · %{sessions} sessions · ~%{minutes} min"
+  zh-CN: "%{days} 天 · %{sessions} 次阅读 · 约 %{minutes} 分钟"
+  zh-Hant: "%{days} 天 · %{sessions} 次閱讀 · 約 %{minutes} 分鐘"
+journal.year:
+  en: "This year on this device · %{days} days · %{books} opened · %{finished} finished · ~%{minutes} min"
+  zh-CN: "本机今年 · 阅读 %{days} 天 · 翻开 %{books} 本 · 读完 %{finished} 本 · 约 %{minutes} 分钟"
+  zh-Hant: "本機今年 · 閱讀 %{days} 天 · 翻開 %{books} 本 · 讀完 %{finished} 本 · 約 %{minutes} 分鐘"
