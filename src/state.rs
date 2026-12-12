@@ -790,14 +790,14 @@ impl AppState {
         }
     }
 
-    /// Moves the focus `delta` books along the shelf, wrapping at its ends.
+    /// Moves the focus `delta` books along the shelf, stopping cleanly at its ends.
     pub fn select_relative(&self, delta: isize) {
         let len = self.visible_books().len();
         if len == 0 {
             return;
         }
         let current = self.selected_index() as isize;
-        let next = (current + delta).rem_euclid(len as isize) as usize;
+        let next = (current + delta).clamp(0, (len - 1) as isize) as usize;
         self.select(next);
     }
 

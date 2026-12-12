@@ -43,7 +43,7 @@ const INDEX_COVER_MIN: f32 = 84.0;
 const INDEX_COVER_MAX: f32 = 136.0;
 
 /// The desktop archive stage stays bounded so wide monitors keep a balanced
-/// focal width while giving infinite libraries room for soft edge fades.
+/// focal width while giving large libraries room for soft edge fades.
 const ARCHIVE_MAX_WIDTH: f32 = 660.0;
 /// The compact stage is shorter, so its volumes are smaller. Cap the bank
 /// earlier there so the stage stays proportionate.

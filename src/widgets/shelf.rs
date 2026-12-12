@@ -14,7 +14,8 @@
 //! - Hovering any resting volume peeks it gently forward along the depth axis.
 //! - An extracted volume casts a live diagonal shadow onto its immediate right
 //!   neighbour's cover face.
-//! - Multi-book collections loop symmetrically with soft paper-veil edge fades.
+//! - Every book appears once on an honest finite bank; large libraries that
+//!   extend beyond the stage width gain soft paper-veil edge fades.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -77,15 +78,6 @@ const PULL: f32 = 0.80;
 const LIFT_RATIO: f32 = 0.34;
 /// The full extraction window, in pitches.
 const WEIGHT_RADIUS: f32 = 1.48;
-/// Extra buffer lanes on each side of an infinite pool so a wrap never exposes
-/// a blank edge.
-const EDGE_BUFFER: usize = 3;
-
-/// Whether a collection of `count` books uses the infinite looping pool so the
-/// pulled-out centre volume is always framed symmetrically on both sides.
-pub fn is_infinite(count: usize) -> bool {
-    count >= 2
-}
 
 /// Reading state visualised on the shelf via the silk ribbon and footer dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,66 +177,35 @@ impl ShelfMetrics {
         display.interpolate(&points, &values)
     }
 
-    /// The number of buffer lanes on each side and the total pool size.
-    /// Small libraries (`count < INFINITE_THRESHOLD`) stay honest and finite;
-    /// larger ones repeat around the centre slice so wrapping changes no pixels.
-    fn pool(self, count: usize, viewport: f32) -> (usize, usize) {
-        if !is_infinite(count) {
-            return (0, count);
-        }
-        let edge = (viewport / (2.0 * self.pitch)).ceil() as usize + EDGE_BUFFER;
-        (edge, count + edge * 2)
+    /// Clamps a scroll offset to the finite bank's first and last volume.
+    fn clamp(self, shift: f32, count: usize) -> f32 {
+        let max_lane = count.saturating_sub(1);
+        shift.clamp(self.rest(0), self.rest(max_lane))
     }
 
-    fn cycle(self, count: usize) -> f32 {
-        count.max(1) as f32 * self.pitch
-    }
-
-    /// The visible scroll offset: wrapped in infinite mode, direct in finite mode.
-    fn display(self, shift: AnimatedNode, edge: usize, count: usize) -> AnimatedNode {
-        if !is_infinite(count) {
-            return shift;
-        }
-        let origin = self.rest(edge);
-        shift.sub(origin).modulo(self.cycle(count)).add(origin)
-    }
-
-    fn wrap(self, shift: f32, edge: usize, count: usize) -> f32 {
-        if !is_infinite(count) {
-            let max_lane = count.saturating_sub(1);
-            return shift.clamp(self.rest(0), self.rest(max_lane));
-        }
-        let origin = self.rest(edge);
-        let cycle = self.cycle(count);
-        origin + (shift - origin).rem_euclid(cycle)
-    }
-
-    /// The physical lane at the centre for a logical offset.
-    fn focus_lane(self, shift: f32, edge: usize, count: usize) -> usize {
+    /// The physical book index closest to centre for a scroll offset.
+    fn focus_lane(self, shift: f32, count: usize) -> usize {
         if count <= 1 {
             return 0;
         }
-        let display = self.wrap(shift, edge, count);
-        let lane = ((display - self.pull_x) / self.pitch).round() as isize;
-        lane.clamp(edge as isize, (edge + count - 1) as isize) as usize
+        let clamped = self.clamp(shift, count);
+        let lane = ((clamped - self.pull_x) / self.pitch).round() as isize;
+        lane.clamp(0, (count - 1) as isize) as usize
     }
 
-    /// The logical offset that centres `lane`, taking the shortest equivalent
-    /// path across wraps in infinite mode and moving directly in finite mode.
-    fn target_for(self, shift: f32, lane: usize, edge: usize, count: usize) -> f32 {
-        if !is_infinite(count) {
-            return self.rest(lane.min(count.saturating_sub(1)));
-        }
-        let cycle = self.cycle(count);
-        let display = self.wrap(shift, edge, count);
-        let target = self.rest(lane);
-        let delta = (target - display + cycle * 0.5).rem_euclid(cycle) - cycle * 0.5;
-        shift + delta
+    /// The scroll offset that centres `index`.
+    fn target_for(self, index: usize, count: usize) -> f32 {
+        self.rest(index.min(count.saturating_sub(1)))
     }
 
-    fn content_width(self, viewport: f32, lanes: usize) -> f32 {
+    /// Total width spanned by all standing volumes in the finite bank.
+    fn bank_span(self, count: usize) -> f32 {
+        (count.saturating_sub(1)) as f32 * self.pitch + self.footprint
+    }
+
+    fn content_width(self, viewport: f32, count: usize) -> f32 {
         let pad = (viewport - self.footprint) / 2.0 + self.pull_x;
-        pad * 2.0 + (lanes.saturating_sub(1)) as f32 * self.pitch + self.footprint
+        pad * 2.0 + self.bank_span(count)
     }
 
     /// The scroll offset that centres `lane`.
@@ -276,16 +237,14 @@ pub fn archive_bank(
         return view().absolute().inset_0();
     }
     let metrics = ShelfMetrics::for_stage(stage_height);
-    let infinite = is_infinite(count);
-    let (edge, lanes) = metrics.pool(count, width);
-    let content_width = metrics.content_width(width, lanes);
-    let initial_lane = edge + selected.min(count - 1);
+    let content_width = metrics.content_width(width, count);
+    let initial_lane = selected.min(count - 1);
     let initial = metrics.rest(initial_lane);
     let shift = animated_value(initial);
     let offset = signal(initial);
     let active_lane = signal(initial_lane);
     let dragging = signal(false);
-    let display = metrics.display(*shift.node(), edge, count);
+    let display = *shift.node();
 
     // Subtle depth-axis assembly on mount, skipped under reduced motion.
     let entrance = animated_value(if reduce_motion() { 1.0 } else { 0.0 });
@@ -299,14 +258,13 @@ pub fn archive_bank(
     let follow_active = active_lane;
     let follow_index = shelf_index;
     effect(move || {
-        let index = follow.selected_index();
+        let index = follow.selected_index().min(count - 1);
         let now = follow_offset.get_untracked();
-        let lane = edge + index.min(count - 1);
-        let target = metrics.target_for(now, lane, edge, count);
+        let target = metrics.target_for(index, count);
         if (now - target).abs() > 0.5 {
             settle(&follow_shift, target);
             follow_offset.set(target);
-            follow_active.set(lane);
+            follow_active.set(index);
             follow_index.set(index);
         }
     });
@@ -321,7 +279,7 @@ pub fn archive_bank(
         .relative()
         .flex_none();
 
-    for lane in 0..lanes {
+    for lane in 0..count {
         row = row.child(volume_shadow(
             metrics,
             lane,
@@ -336,17 +294,13 @@ pub fn archive_bank(
         .iter()
         .map(|book| reading_status(&state, book))
         .collect();
-    for lane in 0..lanes {
-        let index = book_index(lane, edge, count);
-        let Some(book) = books.get(index).cloned() else {
-            continue;
-        };
+    for (index, book) in books.iter().cloned().enumerate() {
         let status = statuses
             .get(index)
             .copied()
             .unwrap_or(ReadingStatus::Unread);
-        let prev_weight = if lane > 0 {
-            Some(metrics.weight_for(&display, lane - 1))
+        let prev_weight = if index > 0 {
+            Some(metrics.weight_for(&display, index - 1))
         } else {
             None
         };
@@ -355,8 +309,6 @@ pub fn archive_bank(
             book,
             status,
             index,
-            lane,
-            edge,
             width,
             count,
             metrics,
@@ -408,10 +360,10 @@ pub fn archive_bank(
                     if !watch.get_untracked() {
                         break;
                     }
-                    let lane = metrics.focus_lane(at, edge, count);
+                    let lane = metrics.focus_lane(at, count);
                     if watch_active.get_untracked() != lane {
                         watch_active.set(lane);
-                        watch_index.set(lane - edge);
+                        watch_index.set(lane);
                         haptic(Haptic::Selection);
                     }
                     timer(Duration::from_millis(16)).await;
@@ -425,14 +377,13 @@ pub fn archive_bank(
                 .value_x
                 .unwrap_or_else(|| drag_end_offset.get_untracked());
             let projected = now - event.velocity_x * 0.18;
-            let lane = metrics.focus_lane(projected, edge, count);
-            let target = metrics.target_for(now, lane, edge, count);
+            let lane = metrics.focus_lane(projected, count);
+            let target = metrics.target_for(lane, count);
             settle(&drag_end_shift, target);
             drag_end_offset.set(target);
             drag_end_active.set(lane);
-            let index = lane - edge;
-            drag_index.set(index);
-            drag_state.select(index);
+            drag_index.set(lane);
+            drag_state.select(lane);
             haptic(Haptic::Selection);
         })
         .on_wheel(move |event: &WheelEvent| {
@@ -449,18 +400,13 @@ pub fn archive_bank(
             }
             // Continuous desktop trackpad/wheel glide with magnetic settle.
             let now = wheel_offset.get_untracked();
-            let raw_next = now + delta * 0.52;
-            let next = if infinite {
-                raw_next
-            } else {
-                raw_next.clamp(metrics.rest(0), metrics.rest(count - 1))
-            };
+            let next = metrics.clamp(now + delta * 0.52, count);
             wheel_shift.set(next);
             wheel_offset.set(next);
-            let lane = metrics.focus_lane(next, edge, count);
+            let lane = metrics.focus_lane(next, count);
             if wheel_active.get_untracked() != lane {
                 wheel_active.set(lane);
-                wheel_index.set(lane - edge);
+                wheel_index.set(lane);
                 haptic(Haptic::Selection);
             }
             let generation = wheel_generation.get() + 1;
@@ -476,20 +422,19 @@ pub fn archive_bank(
                     return;
                 }
                 let settled_now = settle_offset.get_untracked();
-                let target_lane = metrics.focus_lane(settled_now, edge, count);
-                let target = metrics.target_for(settled_now, target_lane, edge, count);
+                let target_lane = metrics.focus_lane(settled_now, count);
+                let target = metrics.target_for(target_lane, count);
                 settle(&settle_shift, target);
                 settle_offset.set(target);
                 settle_active.set(target_lane);
-                let idx = target_lane - edge;
-                settle_index.set(idx);
-                settle_state.select(idx);
+                settle_index.set(target_lane);
+                settle_state.select(target_lane);
             });
         })
         .child(row.bind_translate_x(&display.mul(-1.0)));
 
-    if infinite {
-        let fade_w = (width * 0.16).clamp(56.0, 108.0);
+    if metrics.bank_span(count) > width {
+        let fade_w = (width * 0.14).clamp(48.0, 96.0);
         let paper = resolve(palette().paper);
         let paper_clear = paper.opacity(0.0);
         stage = stage
@@ -531,12 +476,6 @@ fn settle(shift: &AnimatedValue, target: f32) {
     } else {
         shift.spring(target, spring::smooth());
     }
-}
-
-/// The catalogue index of a physical lane. The pool's first centre lane,
-/// `edge`, is always book 0; the copy at `edge + selected` is `selected`.
-fn book_index(lane: usize, edge: usize, count: usize) -> usize {
-    (lane as isize - edge as isize).rem_euclid(count.max(1) as isize) as usize
 }
 
 /// Per-volume isometric floor shadow polygon moving in lockstep with `lane`'s
@@ -599,8 +538,6 @@ fn bank_book(
     book: Book,
     status: ReadingStatus,
     index: usize,
-    lane: usize,
-    edge: usize,
     viewport: f32,
     count: usize,
     metrics: ShelfMetrics,
@@ -615,6 +552,7 @@ fn bank_book(
 ) -> View {
     let palette = palette();
     let title = book.title.clone();
+    let lane = index;
     let selected = computed(move || active_lane.get() == lane);
     let hovered = signal(false);
     let peek = animated_value(0.0);
@@ -692,7 +630,7 @@ fn bank_book(
     let press_active = active_lane;
     let on_press = move || {
         let now = press_offset.get_untracked();
-        let centred = metrics.focus_lane(now, edge, count) == lane;
+        let centred = metrics.focus_lane(now, count) == lane;
         if selected.get() && centred {
             haptic(Haptic::Impact(HapticImpact::Soft));
             press.select(index);
@@ -713,11 +651,10 @@ fn bank_book(
                 }
             });
         } else {
-            let target_lane = edge + index;
-            let target = metrics.target_for(now, target_lane, edge, count);
+            let target = metrics.target_for(index, count);
             press.select(index);
             press_offset.set(target);
-            press_active.set(target_lane);
+            press_active.set(index);
             settle(&press_shift, target);
             haptic(Haptic::Selection);
         }
@@ -1114,66 +1051,34 @@ fn spine_title(title: &str, color: AnimatedNode, size: f32, metrics: ShelfMetric
 
 #[cfg(test)]
 mod tests {
-    use super::{ShelfMetrics, is_infinite};
+    use super::ShelfMetrics;
 
     #[test]
-    fn single_book_stays_finite_and_multi_book_loops_symmetrically() {
+    fn focus_lane_clamps_honestly_to_the_finite_bank() {
         let metrics = ShelfMetrics::for_stage(376.0);
-        assert!(!is_infinite(1));
-        assert_eq!(metrics.pool(1, 700.0), (0, 1));
-
-        assert!(is_infinite(5));
-        let (edge, lanes) = metrics.pool(5, 700.0);
-        assert_eq!(edge * 2 + 5, lanes);
-        assert!(
-            (lanes as f32) * metrics.pitch >= 700.0,
-            "the infinite pool must cover a 700-point stage"
-        );
+        assert_eq!(metrics.focus_lane(-500.0, 5), 0);
+        assert_eq!(metrics.focus_lane(metrics.rest(0), 5), 0);
+        assert_eq!(metrics.focus_lane(metrics.rest(2), 5), 2);
+        assert_eq!(metrics.focus_lane(metrics.rest(4) + 500.0, 5), 4);
+        assert_eq!(metrics.focus_lane(100.0, 1), 0);
     }
 
     #[test]
-    fn the_centre_lane_is_the_selected_book() {
+    fn target_for_centres_each_book_directly() {
         let metrics = ShelfMetrics::for_stage(376.0);
-        for count in [1, 5, 10] {
-            let (edge, _) = metrics.pool(count, 700.0);
-            for selected in 0..count {
-                assert_eq!(
-                    super::book_index(edge + selected, edge, count),
-                    selected,
-                    "the centre copy is the selected catalogue entry"
-                );
-            }
+        for index in 0..5 {
+            let target = metrics.target_for(index, 5);
+            assert!((target - metrics.rest(index)).abs() < 1e-3);
+            assert_eq!(metrics.focus_lane(target, 5), index);
         }
+        assert!((metrics.target_for(99, 5) - metrics.rest(4)).abs() < 1e-3);
     }
 
     #[test]
-    fn the_display_wraps_without_moving_the_bank() {
+    fn edge_fades_activate_only_when_the_bank_overflows_the_stage() {
         let metrics = ShelfMetrics::for_stage(376.0);
-        let count = 5;
-        let (edge, _) = metrics.pool(count, 700.0);
-        let cycle = metrics.cycle(count);
-        let a = metrics.rest(edge + 2);
-        let b = a + cycle;
-        assert!((metrics.wrap(a, edge, count) - metrics.wrap(b, edge, count)).abs() < 1e-3);
-        assert_eq!(
-            metrics.focus_lane(a, edge, count),
-            metrics.focus_lane(b, edge, count)
-        );
-    }
-
-    #[test]
-    fn a_target_takes_the_shortest_move_across_the_wrap() {
-        let metrics = ShelfMetrics::for_stage(376.0);
-        let count = 5;
-        let (edge, _) = metrics.pool(count, 700.0);
-        let cycle = metrics.cycle(count);
-        let from = metrics.rest(edge + 1);
-        let target = metrics.target_for(from, edge + 4, edge, count);
-        assert!((target - from).abs() <= cycle * 0.5 + 1e-3);
-        assert!(
-            (metrics.wrap(target, edge, count) - metrics.rest(edge + 4)).abs() < 1e-3,
-            "the chosen copy is centred after the move"
-        );
+        assert!(metrics.bank_span(5) < 660.0);
+        assert!(metrics.bank_span(25) > 660.0);
     }
 
     #[test]
