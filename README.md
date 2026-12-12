@@ -1,122 +1,134 @@
-# Kanso
+<div align="center">
+  <img src="assets/icons/app/macos.png" width="128" height="128" alt="Kanso icon" />
+  <h1>Kanso · 簡素</h1>
+  <p>A quiet, pure-Rust reader for novels and comics — built with <a href="https://github.com/longbridge/nsh">NSH</a>.</p>
+  <p>
+    <a href="https://github.com/tsukiyo20/kanso/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="License" /></a>
+    <img src="https://img.shields.io/badge/rust-1.97%2B-orange.svg" alt="Rust 1.97+" />
+    <img src="https://img.shields.io/badge/NSH-0.8-black.svg" alt="NSH 0.8" />
+    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-lightgrey.svg" alt="Platforms" />
+  </p>
+  <p>
+    <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+  </p>
+</div>
 
-A quiet reader for novels and comics: the books on your disk, and the serials you
-follow online.
+---
 
-*Kanso* (簡素) is simplicity pared back to what matters — paper, ink, and the
-book in front of you, without the clutter around it.
+**Kanso** (*簡素*) is simplicity pared back to what matters: paper, ink, and the book in front of you. Written in 100% safe Rust (`unsafe_code = "forbid"`) with zero JavaScript runtime, Kanso brings Apple-inspired native craft to local ebooks, comics, and open-protocol online catalogs.
 
-## Status
+## Features
 
-Early. The library — a multi-row cover catalogue and a finite physical archive shelf,
-search, sort, book management actions, and a detail sheet — the importers, a paginated
-novel reader with `Aa` typography & focus mode, a comic reader, and neutral online
-catalog support (OPDS 1.2/2.0 & Kanso Source Protocol v1) are in place. The component
-and token rules are in [the design system](docs/design-system.md); the store boundary,
-geometry rules and quality gates are in [engineering standards](docs/engineering-standards.md);
-online catalog protocols are specified in [source protocols](docs/source-protocol.md).
+- **Unified Apple HIG & Liquid Glass Aesthetic**
+  - Adaptive **Light**, **Dark**, and **System** appearances with pure Apple `systemBlue` accents, native translucent surfaces, and a quiet warm paper sheet (`#FAF9F5`) reserved for long-form reading.
+  - Switch seamlessly between the **Cover Catalogue** (hero preview, reading note, responsive multi-row grid) and the **Physical Archive Shelf** (finite isometric book bank with step controls, scrubber, and cover-flight detail sheet).
+  - Full-bleed hidden title bar on desktop, responsive icon-rail folding below `900pt`, and HIG-compliant app icons configured for macOS, Windows, Linux, iOS, Android (Adaptive & Material You monochrome), and Web.
+- **Local Library & Formats**
+  - Imports **TXT** (UTF-8, UTF-16, GB18030), **EPUB 2/3**, and **CBZ** comic archives in the background via the native file picker.
+  - Persistent **SQLite** library, reading progress, and extracted cover cache — re-importing updates entries cleanly without duplicates.
+  - Instant search (`⌘F`), library filters (All, Reading, Finished, Local, Online), sorting, and book management actions (Mark Finished, Reset Progress, Remove).
+- **Paginated Novel Reader & Off-Thread Comic Reader**
+  - **Novels**: Crisp pagination that preserves your reading offset across window resizes and reopens, bundled CJK serif face (`Noto Serif SC` GB 2312 subset), Apple Books–style `Aa` typography popover (font size, line spacing, paper tint), left-aligned chapter TOC, and distraction-free focus mode.
+  - **Comics**: Off-main-thread CBZ decoding with next-spread prefetching, single-page / LTR & RTL double-page spread / vertical-strip modes, pinch/button zoom, and pan.
+- **Neutral Online Sources (Discover)**
+  - Native **OPDS 1.2 (Atom XML)** & **OPDS 2.0 (JSON)** browser with OpenSearch / RFC 6570 in-app search and one-click `.epub`/`.cbz`/`.txt` download into the local library.
+  - Ships with verified public-domain presets (**Project Gutenberg**, **Ebooks libres et gratuits**, **The Anarchist Library**) and connects to self-hosted or authenticated OPDS servers (**Komga**, **Kavita**, **Calibre-Web**, **Standard Ebooks Patrons**).
+  - Supports **Kanso Source Protocol v1** (`kanso-source-v1`) for user-configured external services, local **Basic Auth / Bearer Token / Custom Header** credentials, and `HTTP 401/403` `login_url` handoff to the system browser for manual sign-in & human verification.
+- **Multilingual UI**
+  - **English**, **简体中文**, and **繁體中文** — follows the system language or switches live in Settings without altering book text.
 
-What works today:
+## Keyboard Shortcuts
 
-- `nsh run` opens the library, with the catalogue in front.
-- **Import** reads TXT (UTF-8, UTF-16, GB18030), EPUB 2/3 and CBZ from the system's
-  file dialog, in the background.
-- The library is a SQLite database under the app's data directory, and a book that
-  is imported again replaces its entry instead of duplicating it.
-- The reader sets a chapter as pages: `←`/`→`, space or a trackpad flick turn pages,
-  `⌘←`/`⌘→` turn chapters, and the page you stopped on is remembered through reopens
-  and resizes.
-- A chapter list beside the page, with the chapter in front in view and a press to jump.
-- Covers come out of EPUBs and CBZs and are kept beside the library; a book without art
-  gets a typographic binding. The library has two views: a **catalogue** (one large
-  cover, the reading note and a flat cover index) and a **physical archive shelf** (a
-  packed infinite bank of paper volumes: every volume keeps its printed cover plate,
-  its spine is printed from the same cover under milk, and the centred volume pulls
-  out at full colour while the queue recedes under paper; the bank wraps without a
-  blank edge). **Covers** is the default; the
-  segmented switch in the collection bar, `V`, or `⌘1`/`⌘2` changes the view without
-  losing the selected book, search, sort or filter. The shelf moves with a horizontal
-  drag or wheel; arrows and a press on any volume centre it too. Pressing the centre
-  volume opens its details, with its cover flying from the shelf to the sheet. A wide
-  window puts the note beside the bank, as the reference archive does.
-- A quiet left rail filters the library by all, reading, finished, local or online
-  books; search by title or author (`⌘F`, then Return), and a small sort menu of
-  three orders.
-- Below 900 points the window folds to an icon rail; the catalogue becomes a 3-column
-  cover grid, the shelf keeps its packed bank, and the page scrolls rather than
-  clipping. **⌘I** opens the selected book's details, with a scrim, a focus trap and a
-  keyboard-only close.
-- The system title bar is hidden: the rail and page reach the window edge, the app
-  reserves the native controls' room, and the top strip drags the window. `⌘⇧D` opens
-  the developer UI gallery for reviewing the shared controls.
-- **English, 简体中文 and 繁體中文**, following the system or chosen in Settings; every
-  label and error the reader sees is translated. The app remembers the choice.
-- **Light, dark or system appearance**, chosen in the same sheet and applied at once;
-  every surface adapts.
-- Comics: one page, a spread (left to right or right to left) or a vertical strip;
-  pages decoded off the main thread with the next spread ready; zoom with `+`/`−` or a
-  pinch, pan by dragging or with two fingers.
-- Novels are set in a serif CJK face that ships with the app (a GB 2312 subset of Noto
-  Serif SC; see `assets/fonts/README.md`), with every paragraph indented two characters.
-- **Online Sources (Discover)**: neutral **OPDS 1.2 / 2.0** catalog browser with in-app
-  OpenSearch and one-click `.epub`/`.cbz`/`.txt` download into the local library. Ships
-  with legal public-domain presets (Standard Ebooks, Project Gutenberg, Internet Archive)
-  and supports any custom OPDS server (Komga, Kavita, Calibre-Web) or external service
-  implementing [Kanso Source Protocol v1](docs/source-protocol.md).
+| Scope | Shortcut | Action |
+| :--- | :--- | :--- |
+| **Library** | `⌘F` | Focus library search |
+| **Library** | `V` / `⌘1` / `⌘2` | Switch between Cover Catalogue and Physical Shelf |
+| **Library** | `←` / `→` | Select previous / next book |
+| **Library** | `Return` / `⌘I` | Open book / Open Book Details sheet |
+| **Library** | `⌘⇧D` | Open developer UI component gallery |
+| **Reader** | `←` / `→` / `Space` | Turn page |
+| **Reader** | `⌘←` / `⌘→` | Previous / next chapter |
+| **Comic** | `+` / `−` | Zoom in / out |
 
-> **Notice:** Kanso is a neutral local and open-protocol reading tool. It does not host,
-> index, or distribute copyrighted third-party content; users are solely responsible for
-> the compliance of any external catalogs or servers they connect.
+## Getting Started
 
-Not there yet: vertical text and ruby.
+### Prerequisites
 
-## Requirements
+- **Rust** `1.97` or newer (see [rust-toolchain.toml](rust-toolchain.toml))
+- **[NSH](https://github.com/longbridge/nsh)** `0.8` (`nsh` on `PATH`)
 
-- [NSH](https://nsh.dev) 0.8 (`nsh` on `PATH`)
-- Rust 1.97 or newer
+### Run & Develop
 
-```sh
-nsh run             # the app on this machine's desktop
-nsh test            # the root component, headless
+```bash
+# Launch Kanso on the current desktop platform
+nsh run
+
+# Run via Cargo directly (macOS / Windows / Linux)
+cargo run
+
+# Run the full quality gate (formatting, engineering standards, Clippy, workspace tests, nsh check)
+./scripts/check.sh
+
+# Run workspace unit tests only
 cargo test --workspace
-./scripts/check.sh  # format, standards, clippy, tests and nsh checks
 ```
 
-`cargo run` also works on macOS, Windows and Linux; it builds the same root against
-the platform crate directly.
+### Package for Distribution
 
-## Layout
+```bash
+nsh package --target macos     # Signed/ad-hoc macOS .app with Apple HIG AppIcon.icns
+nsh package --target windows   # Windows .exe + bundle
+nsh package --target linux     # Linux AppImage / Flatpak / deb / rpm
+nsh package --target ios       # iOS .ipa / .app
+nsh package --target android   # Android APK / AAB with Adaptive Icon layers
+```
+
+If you replace the master icon at `assets/icon.png` (`1024×1024`), regenerate all platform-specific icon derivatives on macOS with:
+
+```bash
+swift scripts/generate-icons.swift
+```
+
+## Architecture & Workspace Layout
 
 ```text
 .
-├── src/                  the app (NSH root component, screens, widgets)
-│   ├── lib.rs            `App`, mounted by nsh and by main.rs
-│   ├── state.rs          the store: private signals, reads and actions
-│   ├── preferences.rs    language and appearance, remembered in SQLite
-│   ├── source.rs         OPDS & Kanso Source v1 over NSH's network stack
-│   ├── theme.rs          the adaptive palette
-│   ├── screens/          library, reader, comic, settings, sources
-│   ├── ui/               Apple HIG controls, surfaces, tokens, icons, title bar
-│   └── widgets/          the shelf, cover illustrations and hero flight
-├── crates/
-│   ├── kanso-core/       the domain: Book, Library, progress
-│   ├── kanso-formats/    TXT, EPUB and CBZ importers
-│   ├── kanso-sources/    OPDS 1.2/2.0 & Kanso Source Protocol v1 parsers
-│   └── kanso-store/      the SQLite library and source cache
-├── locales/app.yml       every string, in English, 简体中文 and 繁體中文
-├── docs/                 architecture, roadmap, what Kanso asks of NSH
-├── nsh.json              the NSH app: name, id, window, file types
-└── theme.json            design tokens
+├── src/                      NSH application shell, state store, screens & widgets
+│   ├── lib.rs                Root `App` component
+│   ├── state.rs              Private signal store, tracked reads & domain actions
+│   ├── preferences.rs        Persisted language, appearance, view & reader typography
+│   ├── source.rs             Network transport for OPDS & Kanso Source v1
+│   ├── theme.rs              Adaptive palette & embedded brand assets
+│   ├── screens/              library, reader, comic, settings, sources, gallery
+│   ├── ui/                   Apple HIG shared controls, surfaces, tokens & icons
+│   └── widgets/              Physical shelf, cover bindings & hero flight
+├── crates/                   UI-agnostic Rust domain crates (zero NSH dependency)
+│   ├── kanso-core/           Core domain models: Book, Library, Progress, Sort
+│   ├── kanso-formats/        TXT, EPUB 2/3, and CBZ importers & image decoding
+│   ├── kanso-sources/        OPDS 1.2/2.0, OpenSearch, auth & Kanso Source v1 parsers
+│   └── kanso-store/          SQLite persistence, cover cache & offline chapter cache
+├── assets/                   Bundled serif font subset, SVG icons & per-platform app icons
+├── locales/app.yml           Translations (en, zh-CN, zh-Hant)
+├── docs/                     Architecture, design system, engineering standards & protocols
+├── scripts/                  Quality checks & platform icon generator
+├── nsh.json                  NSH manifest (capabilities, window, per-platform icons)
+└── theme.json                Adaptive Apple HIG color tokens
 ```
 
-The crates under `crates/` do not depend on NSH; the reader's UI is the only layer
-that knows about windows and text layout. See [docs/architecture.md](docs/architecture.md),
-[docs/design-system.md](docs/design-system.md) and
-[docs/engineering-standards.md](docs/engineering-standards.md).
+Further documentation:
+
+- [Architecture Overview](docs/architecture.md)
+- [Online Source Protocols (OPDS & Kanso v1)](docs/source-protocol.md)
+- [Design System](docs/design-system.md)
+- [Engineering Standards](docs/engineering-standards.md)
+- [Roadmap](docs/roadmap.md)
+
+## Compliance Notice
+
+Kanso is a neutral local file and open-protocol (OPDS / Kanso Source v1) reading application. It does **not** ship site-specific scrapers, nor does it host, index, distribute, or endorse copyrighted third-party content. Users are solely responsible for ensuring that any external catalog, server, or source they configure complies with applicable laws and terms of service.
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+Licensed under **GPL-3.0-or-later**. See [LICENSE](LICENSE) for details.
 
-Kanso links [NSH](https://github.com/longbridge/nsh), which is Apache-2.0 and
-compatible with the GPLv3.
+Kanso links [NSH](https://github.com/longbridge/nsh) (Apache-2.0, compatible with GPLv3) and bundles a GB 2312 subset of Noto Serif SC (see `assets/fonts/README.md`).

@@ -24,7 +24,7 @@ edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-or-later"
 authors = ["Kanso contributors"]
-repository = "https://github.com/20Tsuki/kanso"
+repository = "https://github.com/tsukiyo20/kanso"
 
 [workspace.dependencies]
 # Local crates.

@@ -19,7 +19,7 @@ use nsh_core::prelude::*;
 pub const USER_AGENT: &str = concat!(
     "Kanso/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/20Tsuki/kanso)"
+    " (+https://github.com/tsukiyo20/kanso)"
 );
 
 /// An image as a remote server served it, still encoded.
