@@ -1373,3 +1373,12 @@ reader.past:
   en: Earlier mentions · newest first
   zh-CN: 此前出现 · 最近优先
   zh-Hant: 此前出現 · 最近優先
+
+library.clean_copy:
+  en: Create cleaned TXT copy
+  zh-CN: 生成整理版 TXT 副本
+  zh-Hant: 產生整理版 TXT 副本
+library.clean_suffix:
+  en: Clean copy
+  zh-CN: 整理版
+  zh-Hant: 整理版

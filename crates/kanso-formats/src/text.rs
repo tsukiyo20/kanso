@@ -10,6 +10,60 @@ use crate::{Chapter, ChapterBody, ImportedBook};
 /// Characters a fallback chapter holds when the file has no headings.
 const CHUNK_CHARS: usize = 6_000;
 
+/// Write a separate UTF-8 edition, never change the source or its anchors.
+pub fn clean_copy(source: &Path, target: &Path) -> Result<ImportedBook> {
+    use std::io::Write;
+    let input = decode(&std::fs::read(source)?)?;
+    let cleaned = clean_prose(&input);
+    if cleaned.is_empty() {
+        return Err(Error::Corrupt("no prose left after cleanup".into()));
+    }
+    let mut output = std::fs::File::create_new(target)?;
+    output.write_all(cleaned.as_bytes())?;
+    drop(output);
+    crate::import(target)
+}
+
+fn clean_prose(input: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut blank = false;
+    let mut join = false;
+    for raw in input.replace("\r\n", "\n").replace('\r', "\n").lines() {
+        let line = raw.trim().trim_matches(['\u{feff}', '\u{200b}']).trim();
+        if line.is_empty() {
+            blank = true;
+            join = false;
+            continue;
+        }
+        if ["本书下载自", "本书由www.", "更多免费小说", "请记住本站域名"]
+            .iter()
+            .any(|p| line.starts_with(*p))
+            && (line.contains("www.") || line.contains("http"))
+        {
+            continue;
+        }
+        let heading = heading_of(line).is_some();
+        if blank && !lines.is_empty() {
+            lines.push(String::new());
+        }
+        blank = false;
+        if join
+            && !heading
+            && !raw.starts_with(char::is_whitespace)
+            && line.starts_with(|c| matches!(c, '一'..='龥'))
+            && let Some(last) = lines.last_mut()
+        {
+            last.push_str(line);
+        } else {
+            lines.push(line.to_owned());
+        }
+        join = !heading
+            && (line.ends_with(['，', '、'])
+                || (line.chars().count() >= 24 && line.ends_with(|c| matches!(c, '一'..='龥'))));
+    }
+    lines.join("\n")
+}
+
 /// Reads `path` as plain text.
 pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
     let bytes = std::fs::read(path)?;
@@ -278,6 +332,22 @@ mod tests {
             .iter()
             .map(|chapter| chapter.title.as_str())
             .collect()
+    }
+
+    #[test]
+    fn clean_copy_keeps_original_and_respects_dialogue() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("source.txt");
+        let dest = dir.path().join("copy.txt");
+        let raw = "本书下载自 https://example.org\r\n第一章 雪\r\n　　雪停了，\n林澈起身。\n\n\n「别走。」\n第二章 雨\n下雨了。";
+        std::fs::write(&src, raw).unwrap();
+        assert_eq!(clean_copy(&src, &dest).unwrap().chapters.len(), 2);
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), raw);
+        assert!(clean_copy(&src, &dest).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dest).unwrap(),
+            "第一章 雪\n雪停了，林澈起身。\n\n「别走。」\n第二章 雨\n下雨了。"
+        );
     }
 
     #[test]

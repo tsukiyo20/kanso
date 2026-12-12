@@ -2611,6 +2611,48 @@ impl AppState {
         });
     }
 
+    /// Create a separate cleaned TXT edition, keeping old progress intact.
+    pub fn clean_text_copy(&self, book: Book) {
+        self.close_detail();
+        let (Some(dir), Some(source)) = (self.downloads_dir.clone(), book.source.path().cloned())
+        else {
+            return;
+        };
+        let title = format!("{} · {}", book.title, t!("library.clean_suffix"));
+        let path = dir.join(format!(
+            "{}-{}.txt",
+            safe_filename(&title, book.id.as_str()),
+            now_ms()
+        ));
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                match blocking(move || -> kanso_core::Result<ImportedBook> {
+                    std::fs::create_dir_all(dir)?;
+                    kanso_formats::clean_copy(&source, &path)
+                })
+                .await
+                {
+                    Ok(Ok(mut copy)) => {
+                        copy.book.title = title;
+                        copy.book.author = book.author;
+                        copy.book.series = None;
+                        copy.book.series_index = None;
+                        state.save_book(&copy.book);
+                        let id = copy.book.id.clone();
+                        state.library.update(|lib| {
+                            lib.upsert(copy.book);
+                        });
+                        state.clear_library_filters();
+                        state.select_book(&id);
+                    }
+                    Ok(Err(e)) => state.notice.set(Some(e.to_string().into())),
+                    Err(e) => state.notice.set(Some(e.to_string().into())),
+                }
+            })
+        });
+    }
+
     /// Installs the opt-in sample shelf without opening a network connection.
     pub fn sample_shelf(&self) {
         let Some(dir) = self.downloads_dir.clone() else {

@@ -2385,6 +2385,16 @@ fn detail_actions_menu(
                     .into_element(),
                 );
             }
+            if book.format == BookFormat::Text && book.source.path().is_some() {
+                let clean = state.clone();
+                let original = book.clone();
+                entries.push(
+                    ui_menu::action_item(t!("library.clean_copy").to_string(), false, move || {
+                        clean.clean_text_copy(original.clone())
+                    })
+                    .into_element(),
+                );
+            }
             if !finished {
                 let mark = state.clone();
                 let mark_id = id.clone();

@@ -20,6 +20,8 @@ mod series;
 mod text;
 mod util;
 
+pub use text::clean_copy;
+
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
