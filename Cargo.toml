@@ -16,6 +16,7 @@ members = [
   "crates/kanso-formats",
   "crates/kanso-sources",
   "crates/kanso-store",
+  "crates/kanso-sync",
 ]
 
 [workspace.package]
@@ -32,6 +33,7 @@ kanso-core = { path = "crates/kanso-core" }
 kanso-formats = { path = "crates/kanso-formats" }
 kanso-sources = { path = "crates/kanso-sources" }
 kanso-store = { path = "crates/kanso-store" }
+kanso-sync = { path = "crates/kanso-sync" }
 # Third party.
 encoding_rs = "0.8.44"
 hayro = "0.4"
@@ -61,6 +63,7 @@ kanso-core = { workspace = true }
 kanso-formats = { workspace = true }
 kanso-sources = { workspace = true }
 kanso-store = { workspace = true }
+kanso-sync = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.8.0", default-features = false, features = ["net", "shader", "svg", "sound"] }

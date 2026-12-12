@@ -1741,6 +1741,7 @@ dependencies = [
  "kanso-formats",
  "kanso-sources",
  "kanso-store",
+ "kanso-sync",
  "log",
  "nsh-base",
  "nsh-core",
@@ -1790,6 +1791,18 @@ dependencies = [
  "kanso-core",
  "log",
  "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "kanso-sync"
+version = "0.1.0"
+dependencies = [
+ "kanso-core",
+ "kanso-store",
+ "log",
  "serde",
  "serde_json",
  "tempfile",

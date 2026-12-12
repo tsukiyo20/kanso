@@ -150,6 +150,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
     let rail = state.clone();
     let main = state.clone();
     let settings = state.clone();
+    let sync = state.clone();
     let sources = state.clone();
     let detail = state.clone();
     let toast = state;
@@ -159,11 +160,20 @@ fn library_body(state: AppState, layout: Layout) -> View {
         .h_full()
         .flex_row()
         .relative()
-        .child(sidebar(rail, layout))
+        .child(dynamic(move || {
+            let _lang = rail.language();
+            sidebar(rail.clone(), layout)
+        }))
         .child(surface::hairline_v())
-        .child(main_area(main, layout))
+        .child(dynamic(move || {
+            let _lang = main.language();
+            main_area(main.clone(), layout)
+        }))
         .child(dynamic(move || {
             crate::screens::settings::settings_sheet(settings.clone())
+        }))
+        .child(dynamic(move || {
+            crate::screens::sync::sync_sheet(sync.clone())
         }))
         .child(dynamic(move || {
             crate::screens::sources::sources_sheet(sources.clone())
@@ -205,6 +215,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
     );
 
     if compact {
+        let sync_state = state.clone();
         rail = rail
             .items_center()
             .child(brand_mark(26.0))
@@ -214,10 +225,12 @@ fn sidebar(state: AppState, layout: Layout) -> View {
             .child(sources)
             .child(view().flex_1())
             .child(view().w(px(28.0)).mb(px(7.0)).child(surface::hairline_h()))
+            .child(sync_row(sync_state, layout))
             .child(settings_row(state, layout));
         return rail;
     }
 
+    let sync_state = state.clone();
     rail = rail
         .child(
             view()
@@ -246,7 +259,14 @@ fn sidebar(state: AppState, layout: Layout) -> View {
         .child(sources)
         .child(view().flex_1())
         .child(view().mx(px(space::SM)).child(surface::hairline_h()))
-        .child(view().mt(px(space::MD)).child(settings_row(state, layout)))
+        .child(
+            view()
+                .mt(px(space::MD))
+                .flex_col()
+                .gap(px(2.0))
+                .child(sync_row(sync_state, layout))
+                .child(settings_row(state, layout)),
+        )
         .child(
             text(move || t!("settings.version", version = env!("CARGO_PKG_VERSION")))
                 .px(px(space::SM))
@@ -312,6 +332,25 @@ fn nav_item(state: AppState, filter: ShelfFilter, layout: Layout) -> impl IntoEl
         active,
         layout.compact,
         move || pick.set_filter(filter),
+    )
+}
+
+/// Top-level Multi-Device Sync entry above Settings in the left rail.
+fn sync_row(state: AppState, layout: Layout) -> impl IntoElement {
+    let active_state = state.clone();
+    let badge = if state.sync_any_active() {
+        "●".to_owned()
+    } else {
+        String::new()
+    };
+    let open = state;
+    button::rail_action(
+        t!("nav.sync").to_string(),
+        Glyph::Sync,
+        badge,
+        computed(move || active_state.sync_open()),
+        layout.compact,
+        move || open.open_sync(),
     )
 }
 

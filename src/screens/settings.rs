@@ -21,6 +21,7 @@ use crate::ui::tokens::{card_shadow, palette, radius, space, type_size};
 
 /// The settings dialog over the library, when it is open.
 pub fn settings_sheet(state: AppState) -> AnyElement {
+    let _lang = state.language();
     if !state.settings_open() {
         return view().into_element();
     }
@@ -38,7 +39,7 @@ pub fn settings_sheet(state: AppState) -> AnyElement {
                     .flex_col()
                     .gap(px(space::XL))
                     .child(appearance_section(state.clone()))
-                    .child(language_section(state.clone()))
+                    .child(language_section(state))
                     .child(about_section()),
             ),
         );
@@ -220,22 +221,18 @@ fn about_section() -> View {
                     view()
                         .flex_row()
                         .items_center()
-                        .gap(px(space::SM))
+                        .justify_between()
+                        .pt(px(space::XS))
                         .child(
                             text(move || {
                                 t!("settings.version", version = env!("CARGO_PKG_VERSION"))
                             })
-                            .text_size(px(type_size::MICRO))
+                            .text_size(px(type_size::LABEL))
                             .text_color(palette.faint),
                         )
                         .child(
                             text(move || t!("settings.license"))
-                                .text_size(px(type_size::MICRO))
-                                .text_color(palette.faint),
-                        )
-                        .child(
-                            text("Kanso")
-                                .text_size(px(type_size::MICRO))
+                                .text_size(px(type_size::LABEL))
                                 .text_color(palette.faint),
                         ),
                 ),

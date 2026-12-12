@@ -3,3 +3,4 @@ pub mod library;
 pub mod reader;
 pub mod settings;
 pub mod sources;
+pub mod sync;

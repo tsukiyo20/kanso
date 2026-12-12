@@ -37,6 +37,10 @@ nav.settings:
   en: Settings
   zh-CN: 设置
   zh-Hant: 設定
+nav.sync:
+  en: Sync
+  zh-CN: 多端同步
+  zh-Hant: 多端同步
 
 library.books_one:
   en: "%{count} book"
@@ -1070,3 +1074,139 @@ library.save_metadata:
   en: Save
   zh-CN: 保存
   zh-Hant: 儲存
+sync.section:
+  en: Multi-Device Sync
+  zh-CN: 多端增量同步
+  zh-Hant: 多端增量同步
+sync.device_label:
+  en: "This device: %{name} (%{id})"
+  zh-CN: "本机设备：%{name}（%{id}）"
+  zh-Hant: "本機裝置：%{name}（%{id}）"
+sync.icloud_title:
+  en: iCloud Drive / Folder Sync
+  zh-CN: iCloud Drive / 文件夹同步
+  zh-Hant: iCloud Drive / 資料夾同步
+sync.icloud_desc:
+  en: Incrementally sync reading progress, bookmarks, and notes through iCloud Drive or any shared folder.
+  zh-CN: 通过 iCloud Drive 或任意共享文件夹增量同步阅读进度、书签、笔记与系列信息。
+  zh-Hant: 透過 iCloud Drive 或任意共享資料夾增量同步閱讀進度、書籤、筆記與系列資訊。
+sync.enabled:
+  en: Enabled
+  zh-CN: 已开启
+  zh-Hant: 已開啟
+sync.disabled:
+  en: "Off"
+  zh-CN: 未开启
+  zh-Hant: 未開啟
+sync.choose_folder:
+  en: Choose Folder…
+  zh-CN: 选择目录…
+  zh-Hant: 選擇資料夾…
+sync.sync_now:
+  en: Sync Now
+  zh-CN: 立即同步
+  zh-Hant: 立即同步
+sync.no_folder:
+  en: Choose an iCloud Drive or shared sync folder first.
+  zh-CN: 请先选择 iCloud Drive 或共享同步目录。
+  zh-Hant: 請先選擇 iCloud Drive 或共享同步資料夾。
+sync.lan_title:
+  en: Decentralized LAN Sync
+  zh-CN: 去中心化局域网同步
+  zh-Hant: 去中心化區域網路同步
+sync.lan_desc:
+  en: Pair devices on the same Wi-Fi with a 6-digit PIN. Paired devices auto-sync incrementally while active.
+  zh-CN: 同一局域网内使用 6 位配对码直连配对，无需任何中心服务器。配对有效期内在线自动增量同步。
+  zh-Hant: 同一區域網路內使用 6 位配對碼直連配對，無需中心伺服器。配對有效期內在線自動增量同步。
+sync.lan_addr:
+  en: "Address: %{addr}"
+  zh-CN: "本机地址：%{addr}"
+  zh-Hant: "本機位址：%{addr}"
+sync.lan_pin:
+  en: "Pairing PIN: %{pin}"
+  zh-CN: "配对码：%{pin}"
+  zh-Hant: "配對碼：%{pin}"
+sync.rotate_pin:
+  en: Refresh PIN
+  zh-CN: 刷新配对码
+  zh-Hant: 重新整理配對碼
+sync.ttl_label:
+  en: Pairing Validity
+  zh-CN: 配对有效期
+  zh-Hant: 配對有效期
+sync.ttl_7d:
+  en: 7 Days
+  zh-CN: 7 天
+  zh-Hant: 7 天
+sync.ttl_30d:
+  en: 30 Days
+  zh-CN: 30 天
+  zh-Hant: 30 天
+sync.ttl_never:
+  en: Permanent
+  zh-CN: 永久
+  zh-Hant: 永久
+sync.discovered_title:
+  en: Nearby Devices on LAN
+  zh-CN: 局域网在线设备
+  zh-Hant: 區域網路在線裝置
+sync.pair_addr_placeholder:
+  en: Peer address (e.g. 192.168.1.20:51234)
+  zh-CN: 对方地址（如 192.168.1.20:51234）
+  zh-Hant: 對方位址（如 192.168.1.20:51234）
+sync.pair_pin_placeholder:
+  en: 6-digit PIN
+  zh-CN: 6 位配对码
+  zh-Hant: 6 位配對碼
+sync.pair_btn:
+  en: Pair
+  zh-CN: 配对
+  zh-Hant: 配對
+sync.peers_title:
+  en: Paired Devices
+  zh-CN: 已配对设备
+  zh-Hant: 已配對裝置
+sync.peer_active:
+  en: Active · Auto-sync
+  zh-CN: 已配对 · 自动同步中
+  zh-Hant: 已配對 · 自動同步中
+sync.peer_expired:
+  en: Expired
+  zh-CN: 已过期
+  zh-Hant: 已過期
+sync.peer_revoked:
+  en: Unpaired
+  zh-CN: 已取消配对
+  zh-Hant: 已取消配對
+sync.unpair:
+  en: Unpair
+  zh-CN: 取消配对
+  zh-Hant: 取消配對
+sync.forget:
+  en: Remove
+  zh-CN: 移除
+  zh-Hant: 移除
+sync.done:
+  en: "Sync complete (%{count} updates merged)"
+  zh-CN: "同步完成（已合并 %{count} 项更新）"
+  zh-Hant: "同步完成（已合併 %{count} 項更新）"
+sync.auto_done:
+  en: "LAN auto-synced %{count} updates"
+  zh-CN: "局域网已自动同步 %{count} 项更新"
+  zh-Hant: "區域網路已自動同步 %{count} 項更新"
+sync.paired_ok:
+  en: "Paired with %{name} (%{count} updates merged)"
+  zh-CN: "已与 %{name} 完成配对（同步 %{count} 项更新）"
+  zh-Hant: "已與 %{name} 完成配對（同步 %{count} 項更新）"
+sync.lan_off:
+  en: Enable LAN Sync first before pairing.
+  zh-CN: 请先开启局域网同步。
+  zh-Hant: 請先開啟區域網路同步。
+sync.pair_missing:
+  en: Enter both the peer address and 6-digit PIN.
+  zh-CN: 请输入对方地址与 6 位配对码。
+  zh-Hant: 請輸入對方位址與 6 位配對碼。
+sync.unpaired:
+  en: Device unpaired; future sync requests will be rejected.
+  zh-CN: 已取消配对，后续同步请求将被拒绝。
+  zh-Hant: 已取消配對，後續同步請求將被拒絕。

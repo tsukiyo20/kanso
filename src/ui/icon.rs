@@ -40,6 +40,8 @@ pub enum Glyph {
     Laptop,
     /// An ellipsis.
     More,
+    /// Two arrows in a circle: multi-device sync.
+    Sync,
 }
 
 impl Glyph {
@@ -61,6 +63,7 @@ impl Glyph {
             Self::ArrowRight => include_str!("../../assets/icons/arrow-right.svg"),
             Self::Laptop => include_str!("../../assets/icons/laptop.svg"),
             Self::More => include_str!("../../assets/icons/more.svg"),
+            Self::Sync => include_str!("../../assets/icons/sync.svg"),
         }
     }
 }
