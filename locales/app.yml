@@ -1426,3 +1426,12 @@ library.gap:
   en: "Missing · %{range}"
   zh-CN: "缺第 %{range} 卷"
   zh-Hant: "缺第 %{range} 卷"
+
+ai.prepare_next:
+  en: Pretranslate next chapter
+  zh-CN: 在后台预翻译下一章
+  zh-Hant: 在背景預先翻譯下一章
+ai.next_ready:
+  en: Next chapter translation is ready
+  zh-CN: 下一章译文已缓存
+  zh-Hant: 下一章譯文已快取

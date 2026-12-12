@@ -2433,6 +2433,13 @@ fn ai_popover_overlay(state: AppState) -> View {
                         },
                     )),
             );
+        if state.can_prefetch() && !busy {
+            let prepare = state.clone();
+            card = card.child(button::ghost(
+                t!("ai.prepare_next").to_string(),
+                move || prepare.pretranslate_next(),
+            ));
+        }
     }
 
     if let Some(err) = error {

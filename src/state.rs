@@ -4224,6 +4224,7 @@ impl AppState {
                 comic.open_at(page, total);
                 self.comic.set(comic);
             }
+            self.refresh_chapter_ai_cache();
             self.show_comic();
             self.remember_here();
             return;
@@ -4236,6 +4237,7 @@ impl AppState {
             }
         });
         self.remember_here();
+        self.refresh_chapter_ai_cache();
         self.ensure_chapter();
     }
 
@@ -6760,6 +6762,97 @@ impl AppState {
         });
     }
 
+    /// Explicitly prefetch one available chapter. Never fetch missing source
+    /// text, enqueue another chapter, or replace an existing translation.
+    pub fn pretranslate_next(&self) {
+        if self.ai_busy.get_untracked() {
+            return;
+        }
+        let (Some(opened), Some(store)) = (self.opened.get_untracked(), self.store.clone()) else {
+            return;
+        };
+        let Some((chapter, text)) = next_text(&opened.chapters, opened.chapter) else {
+            return;
+        };
+        let config = self.ai_config.get_untracked();
+        let id = opened.book.id.clone();
+        if store
+            .ai_translation(&id, chapter, "novel", &config.target_lang)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            self.flash_notice(t!("ai.next_ready").into());
+            self.close_ai_panel();
+            return;
+        }
+        let glossary = self.translation_terms(&id);
+        let text = text.to_owned();
+        let state = self.clone();
+        let token = self.ai_token.get().wrapping_add(1);
+        self.ai_token.set(token);
+        self.ai_busy.set(true);
+        self.ai_error.set(None);
+        self.close_ai_panel();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::ai::translate_novel(&config, &text, &glossary).await;
+                if state.ai_token.get() == token {
+                    state.ai_busy.set(false);
+                }
+                let result = result.and_then(|content| {
+                    if store
+                        .ai_translation(&id, chapter, "novel", &config.target_lang)
+                        .map_err(|e| e.to_string())?
+                        .is_none()
+                    {
+                        store
+                            .save_ai_translation(&AiTranslation {
+                                book_id: &id,
+                                chapter,
+                                kind: "novel",
+                                target_lang: &config.target_lang,
+                                model: &config.text_model,
+                                content: &content,
+                                updated_at: now_ms(),
+                            })
+                            .map_err(|e| e.to_string())?;
+                    }
+                    Ok(())
+                });
+                if state
+                    .opened
+                    .get_untracked()
+                    .is_some_and(|book| book.book.id == id)
+                {
+                    if state.ai_token.get() == token {
+                        state.flash_notice(match result {
+                            Ok(()) => t!("ai.next_ready").into(),
+                            Err(e) => e.into(),
+                        });
+                    } else if result.is_ok()
+                        && !state.ai_busy.get_untracked()
+                        && state
+                            .opened
+                            .get_untracked()
+                            .is_some_and(|b| b.chapter == chapter)
+                        && state.ai_config.get_untracked().target_lang == config.target_lang
+                    {
+                        state.refresh_chapter_ai_cache();
+                    }
+                }
+            })
+        });
+    }
+
+    pub fn can_prefetch(&self) -> bool {
+        self.store.is_some()
+            && self
+                .opened
+                .get()
+                .is_some_and(|o| next_text(&o.chapters, o.chapter).is_some())
+    }
+
     /// Translates speech bubbles on the currently visible comic/PDF page using
     /// the configured Vision-Language Model.
     pub fn translate_current_comic_page(&self, force: bool) {
@@ -7299,6 +7392,14 @@ fn paragraph_bounds_utf16(text: &str, offset: u32) -> (u32, u32) {
     }
 }
 
+fn next_text(chapters: &[OpenedChapter], current: usize) -> Option<(usize, &str)> {
+    let idx = current.checked_add(1)?;
+    let ChapterBody::Text(text) = chapters.get(idx)?.body.as_ref()? else {
+        return None;
+    };
+    (!text.trim().is_empty()).then_some((idx, text.as_str()))
+}
+
 fn before_offset(body: &str, offset: u32) -> &str {
     let mut left = offset as usize;
     let end = body
@@ -7517,6 +7618,23 @@ mod tests {
         assert_eq!(chapter.title, "Two");
         assert_eq!(chapter.body, None);
         assert_eq!(chapter.url.as_deref(), Some("https://example.test/2.htm"));
+    }
+
+    #[test]
+    fn prefetch_only_targets_immediate_loaded_prose() {
+        let chapters: Vec<_> = ["now", "next", " ", "future"]
+            .into_iter()
+            .map(|body| OpenedChapter {
+                title: "".into(),
+                body: Some(ChapterBody::Text(body.into())),
+                url: None,
+                images: vec![],
+                epub_images: vec![],
+            })
+            .collect();
+        assert_eq!(next_text(&chapters, 0), Some((1, "next")));
+        assert_eq!(next_text(&chapters, 1), None);
+        assert_eq!(next_text(&chapters, 3), None);
     }
 
     #[test]
