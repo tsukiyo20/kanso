@@ -18,6 +18,14 @@ fn main() -> impl std::process::Termination {
             title: "Kanso".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.kanso.reader".to_owned(),
+            #[cfg(target_os = "macos")]
+            icon: {
+                let path = std::path::PathBuf::from(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/assets/icons/app/macos.png"
+                ));
+                path.is_file().then_some(path)
+            },
             size: (1280, 800),
             ..Default::default()
         },
