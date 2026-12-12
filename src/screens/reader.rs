@@ -981,6 +981,8 @@ fn selection_bar_overlay(state: AppState) -> View {
                 .bg(highlight_swatch(tone)),
         ));
     }
+    let history = state.clone();
+    let can_recall = state.translation_mode() == TranslationDisplayMode::Off;
     let note_state = state.clone();
     let bm_state = state.clone();
     let close_state = state;
@@ -994,6 +996,13 @@ fn selection_bar_overlay(state: AppState) -> View {
             .gap(px(space::SM))
             .child(swatches)
             .child(surface::hairline_v())
+            .child(if can_recall {
+                view().child(button::ghost(t!("reader.recall").to_string(), move || {
+                    history.recall_selection()
+                }))
+            } else {
+                view()
+            })
             .child(button::ghost(
                 t!("reader.selection_note").to_string(),
                 move || note_state.open_note_composer_from_selection(),
@@ -1387,6 +1396,7 @@ fn search_overlay(state: AppState) -> Vec<View> {
         .z_index(120)
         .on_press(move || dismiss.close_reader_search());
 
+    let history = state.clone();
     let query_val = state.clone();
     let query_chg = state.clone();
     let close_btn = state.clone();
@@ -1412,12 +1422,18 @@ fn search_overlay(state: AppState) -> Vec<View> {
                             .items_center()
                             .justify_between()
                             .child(
-                                text(move || t!("reader.search"))
-                                    .role(AccessibilityRole::Header)
-                                    .accessibility_level(2)
-                                    .text_size(px(type_size::SUBHEAD))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(palette.ink),
+                                text(move || {
+                                    if history.history_search() {
+                                        t!("reader.past")
+                                    } else {
+                                        t!("reader.search")
+                                    }
+                                })
+                                .role(AccessibilityRole::Header)
+                                .accessibility_level(2)
+                                .text_size(px(type_size::SUBHEAD))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.ink),
                             )
                             .child(button::icon_button(
                                 Glyph::Xmark,

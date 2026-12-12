@@ -385,6 +385,7 @@ pub struct AppState {
     notice_token: Rc<Cell<u64>>,
     /// Whether the in-book full-text search panel is open.
     reader_search_open: Signal<bool>,
+    history_limit: Signal<Option<(usize, u32)>>,
     /// Current query in the in-book full-text search panel.
     reader_search_query: Signal<String>,
     /// Current match list for `reader_search_query`.
@@ -785,6 +786,7 @@ impl AppState {
             text_geometry: Rc::new(RefCell::new(None)),
             notice_token: Rc::new(Cell::new(0)),
             reader_search_open: signal(false),
+            history_limit: signal(None),
             reader_search_query: signal(String::new()),
             reader_search_hits: signal(Vec::new()),
             lightbox: signal(None),
@@ -5234,7 +5236,29 @@ impl AppState {
         self.note_composer_open.set(false);
         self.contents.set(false);
         self.reader_immersive.set(false);
+        if self.history_limit.get_untracked().is_some() {
+            self.history_limit.set(None);
+            self.set_reader_search_query("");
+        }
         self.reader_search_open.set(true);
+    }
+
+    /// Look back from the selected word without revealing its next appearance.
+    pub fn recall_selection(&self) {
+        let Some(sel) = self.text_selection.get_untracked() else {
+            return;
+        };
+        if self.translation_mode.get_untracked() != TranslationDisplayMode::Off {
+            return;
+        }
+        self.clear_text_selection();
+        self.open_reader_search();
+        self.history_limit.set(Some((sel.chapter, sel.start)));
+        self.set_reader_search_query(sel.quote.trim());
+    }
+
+    pub fn history_search(&self) -> bool {
+        self.history_limit.get().is_some()
     }
 
     /// Closes the in-book full-text search panel.
@@ -5249,7 +5273,7 @@ impl AppState {
             self.reader_search_hits.set(Vec::new());
             return;
         };
-        let hits = search_opened_chapters(&opened.chapters, query);
+        let hits = search_scoped(&opened.chapters, query, self.history_limit.get_untracked());
         self.reader_search_hits.set(hits);
     }
 
@@ -6861,7 +6885,16 @@ fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgres
 
 /// Searches loaded text chapters for `query` (case-insensitive) and returns up
 /// to 200 matches with UTF-16 offsets and short surrounding context snippets.
+#[cfg(test)]
 fn search_opened_chapters(chapters: &[OpenedChapter], query: &str) -> Vec<SearchHit> {
+    search_scoped(chapters, query, None)
+}
+
+fn search_scoped(
+    chapters: &[OpenedChapter],
+    query: &str,
+    limit: Option<(usize, u32)>,
+) -> Vec<SearchHit> {
     const MAX_TOTAL: usize = 200;
     const MAX_PER_CHAPTER: usize = 30;
     const CONTEXT_CHARS: usize = 22;
@@ -6874,9 +6907,18 @@ fn search_opened_chapters(chapters: &[OpenedChapter], query: &str) -> Vec<Search
     let needle_len = needle_chars.len();
     let mut hits = Vec::new();
 
-    for (chapter_idx, chapter) in chapters.iter().enumerate() {
+    let count = limit.map_or(chapters.len(), |(idx, _)| {
+        chapters.len().min(idx.saturating_add(1))
+    });
+    for i in 0..count {
+        let chapter_idx = if limit.is_some() { count - 1 - i } else { i };
+        let chapter = &chapters[chapter_idx];
         let Some(ChapterBody::Text(body)) = chapter.body.as_ref() else {
             continue;
+        };
+        let body = match limit {
+            Some((idx, offset)) if idx == chapter_idx => before_offset(body, offset),
+            _ => body.as_str(),
         };
         let orig_chars: Vec<char> = body.chars().collect();
         let lower_chars: Vec<char> = orig_chars
@@ -6895,8 +6937,13 @@ fn search_opened_chapters(chapters: &[OpenedChapter], query: &str) -> Vec<Search
         }
 
         let mut chapter_hits = 0usize;
-        let mut pos = 0usize;
-        while pos + needle_len <= lower_chars.len() {
+        let mut cursor = 0usize;
+        while cursor + needle_len <= lower_chars.len() {
+            let pos = if limit.is_some() {
+                lower_chars.len() - needle_len - cursor
+            } else {
+                cursor
+            };
             if lower_chars[pos..pos + needle_len] == needle_chars[..] {
                 let start = pos.saturating_sub(CONTEXT_CHARS);
                 let end = (pos + needle_len + CONTEXT_CHARS).min(orig_chars.len());
@@ -6924,9 +6971,9 @@ fn search_opened_chapters(chapters: &[OpenedChapter], query: &str) -> Vec<Search
                 if hits.len() >= MAX_TOTAL || chapter_hits >= MAX_PER_CHAPTER {
                     break;
                 }
-                pos += needle_len;
+                cursor += needle_len;
             } else {
-                pos += 1;
+                cursor += 1;
             }
         }
         if hits.len() >= MAX_TOTAL {
@@ -7011,6 +7058,21 @@ fn paragraph_bounds_utf16(text: &str, offset: u32) -> (u32, u32) {
     }
 }
 
+fn before_offset(body: &str, offset: u32) -> &str {
+    let mut left = offset as usize;
+    let end = body
+        .char_indices()
+        .find_map(|(i, c)| {
+            if left < c.len_utf16() {
+                return Some(i);
+            }
+            left -= c.len_utf16();
+            None
+        })
+        .unwrap_or(body.len());
+    &body[..end]
+}
+
 /// Collect the latest text strictly before the current page. Avoid rounding
 /// a partial UTF-16 surrogate pair forward into the unread portion.
 fn recent_text(
@@ -7033,18 +7095,7 @@ fn recent_text(
             continue;
         };
         let prefix = if idx == current {
-            let mut left = offset as usize;
-            let end = body
-                .char_indices()
-                .find_map(|(i, c)| {
-                    if left < c.len_utf16() {
-                        return Some(i);
-                    }
-                    left -= c.len_utf16();
-                    None
-                })
-                .unwrap_or(body.len());
-            &body[..end]
+            before_offset(body, offset)
         } else {
             body.as_str()
         };
@@ -7223,6 +7274,29 @@ mod tests {
         assert_eq!(chapter.title, "Two");
         assert_eq!(chapter.body, None);
         assert_eq!(chapter.url.as_deref(), Some("https://example.test/2.htm"));
+    }
+
+    #[test]
+    fn history_search_clips_snippets_and_prioritizes_recent_hits() {
+        let chapters: Vec<_> = ["Ada", "🌙Ada met Ada!SECRET", "Ada tomorrow"]
+            .into_iter()
+            .map(|body| OpenedChapter {
+                title: "Past".into(),
+                body: Some(ChapterBody::Text(body.into())),
+                url: None,
+                images: vec![],
+                epub_images: vec![],
+            })
+            .collect();
+        let hits = search_scoped(&chapters, "Ada", Some((1, 14)));
+        assert_eq!(
+            hits.iter()
+                .map(|h| (h.chapter, h.utf16_offset))
+                .collect::<Vec<_>>(),
+            [(1, 10), (1, 2), (0, 0)]
+        );
+        assert!(hits.iter().all(|h| !h.snippet.contains("SECRET")));
+        assert!(search_scoped(&chapters, "Ada", Some((0, 0))).is_empty());
     }
 
     #[test]

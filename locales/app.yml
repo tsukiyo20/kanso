@@ -1364,3 +1364,12 @@ library.samples:
   en: Add five offline sample stories
   zh-CN: 加入 5 本原创短篇，体验实体书架
   zh-Hant: 加入 5 本原創短篇，體驗實體書架
+
+reader.recall:
+  en: Look back
+  zh-CN: 查前文
+  zh-Hant: 查前文
+reader.past:
+  en: Earlier mentions · newest first
+  zh-CN: 此前出现 · 最近优先
+  zh-Hant: 此前出現 · 最近優先
