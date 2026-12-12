@@ -5,7 +5,7 @@
 //! that can be switched with the same selected book.
 
 use kanso_core::{Book, BookFormat, ReadingProgress, Sort};
-use nsh_core::element::input;
+use nsh_core::element::{ImageSrc, input};
 use nsh_core::prelude::*;
 
 use crate::preferences::ViewMode;
@@ -271,22 +271,24 @@ fn nav_label(label: String, _tight: bool) -> impl IntoElement {
 }
 
 fn brand_mark(size: f32) -> View {
-    let palette = palette();
     view()
         .w(px(size))
         .h(px(size))
         .flex_none()
-        .rounded(px((size * 0.26).round()))
-        .items_center()
-        .justify_center()
-        .bg(palette.ink)
+        .rounded(px((size * 0.24).round()))
+        .overflow_hidden()
         .shadow(card_shadow())
         .child(
-            text("K")
-                .font_family(display_family())
-                .text_size(px(size * 0.62))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.paper),
+            image(move || {
+                if dark() {
+                    ImageSrc::from(&crate::theme::BRAND_LIGHT)
+                } else {
+                    ImageSrc::from(&crate::theme::BRAND_DARK)
+                }
+            })
+            .w_full()
+            .h_full()
+            .object_fit(ResizeMode::Cover),
         )
 }
 

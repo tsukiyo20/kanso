@@ -10,6 +10,12 @@ use nsh_core::prelude::*;
 /// The face novels are set in: a serif CJK subset shipped with the app.
 pub const BOOK: FontAsset = asset!("fonts/KansoSerifSC-Regular.woff2");
 
+/// Sidebar brand mark for Light appearance (dark obsidian tile, white silhouette).
+pub const BRAND_DARK: ImageAsset = asset!("brand-dark.png");
+
+/// Sidebar brand mark for Dark appearance (warm paper tile, ink silhouette).
+pub const BRAND_LIGHT: ImageAsset = asset!("brand-light.png");
+
 /// The reader's font list: the bundled face, and the system serif for the
 /// characters the subset leaves out.
 pub fn book_family() -> &'static str {
