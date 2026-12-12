@@ -53,6 +53,7 @@ mod tests {
             .set_progress(
                 &book.id,
                 ReadingProgress {
+                    finished: false,
                     chapter,
                     position: Position::Text { utf16_offset: 120 },
                     updated_at,

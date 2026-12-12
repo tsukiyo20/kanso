@@ -121,6 +121,7 @@ impl Library {
         let mut started: Vec<(&Book, &ReadingProgress)> = self
             .progress
             .iter()
+            .filter(|(_, p)| !p.finished)
             .filter_map(|(id, progress)| self.books.get(id).map(|book| (book, progress)))
             .collect();
         started.sort_by_key(|(_, progress)| std::cmp::Reverse(progress.updated_at));

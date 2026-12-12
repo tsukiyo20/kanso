@@ -2155,7 +2155,14 @@ impl AppState {
             return;
         };
         let last = book.chapter_count.saturating_sub(1);
-        let progress = ReadingProgress::text(last, 0, now_ms());
+        let mut progress = self
+            .library
+            .get_untracked()
+            .progress(id)
+            .copied()
+            .unwrap_or_else(|| ReadingProgress::text(last, 0, now_ms()));
+        progress.updated_at = now_ms();
+        progress.finished = true;
         let mut library = self.library.get_untracked();
         if library.set_progress(id, progress) {
             self.library.set(library);
@@ -4133,6 +4140,9 @@ impl AppState {
         let last = opened.chapters.len().saturating_sub(1);
         let next = opened.chapter.saturating_add_signed(delta).min(last);
         if next == opened.chapter {
+            if delta > 0 && !opened.chapters.is_empty() {
+                self.mark_book_finished(&opened.book.id);
+            }
             if delta > 0
                 && let Some(id) = self
                     .library
@@ -6241,6 +6251,11 @@ impl AppState {
             return;
         }
         let progress = ReadingProgress {
+            finished: self
+                .library
+                .get_untracked()
+                .progress(&opened.book.id)
+                .is_some_and(|p| p.finished),
             chapter,
             position,
             updated_at: now_ms(),
@@ -7051,8 +7066,7 @@ fn matches(book: &Book, query: &str) -> bool {
 
 /// Whether a shelf filter shows `book`, given the reader's place in it.
 fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgress>) -> bool {
-    let finished = book.chapter_count > 0
-        && progress.is_some_and(|progress| progress.chapter + 1 >= book.chapter_count);
+    let finished = progress.is_some_and(|progress| progress.finished);
     match filter {
         ShelfFilter::All => true,
         ShelfFilter::Reading => progress.is_some() && !finished,
@@ -7336,7 +7350,9 @@ mod tests {
         assert!(visible_in(ShelfFilter::Local, &local, None));
         assert!(!visible_in(ShelfFilter::Remote, &local, None));
 
-        let finished = ReadingProgress::text(3, 0, 0);
+        let mut finished = ReadingProgress::text(3, 0, 0);
+        assert!(visible_in(ShelfFilter::Reading, &local, Some(&finished)));
+        finished.finished = true;
         assert!(!visible_in(ShelfFilter::Reading, &local, Some(&finished)));
         assert!(visible_in(ShelfFilter::Finished, &local, Some(&finished)));
 

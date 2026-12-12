@@ -48,6 +48,10 @@ pub fn book_sync_key(book: &Book) -> String {
 /// Synced reading progress for one book.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncedProgress {
+    /// Completion is explicit, since even a whole comic can be a single chapter.
+    #[serde(default)]
+    pub finished: bool,
+
     /// Cross-device book key.
     pub sync_key: String,
     /// Zero-based chapter index.
@@ -186,6 +190,7 @@ pub fn export_snapshot(
         {
             progress.push(SyncedProgress {
                 sync_key: key.clone(),
+                finished: p.finished,
                 chapter: p.chapter,
                 position: p.position,
                 updated_at: p.updated_at,
@@ -258,6 +263,7 @@ pub fn apply_snapshot(store: &Store, snapshot: &SyncSnapshot) -> Result<SyncRepo
             store.set_progress(
                 book_id,
                 ReadingProgress {
+                    finished: remote.finished,
                     chapter: remote.chapter,
                     position: remote.position,
                     updated_at: remote.updated_at,

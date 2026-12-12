@@ -2359,8 +2359,7 @@ fn detail_actions_menu(
     progress: Option<&ReadingProgress>,
 ) -> impl IntoElement {
     let started = progress.is_some();
-    let finished = progress
-        .is_some_and(|place| book.chapter_count > 0 && place.chapter + 1 >= book.chapter_count);
+    let finished = progress.is_some_and(|place| place.finished);
     let trigger = ui_menu::icon_trigger(Glyph::More, t!("library.more_actions").to_string());
     let open = {
         let state = state.clone();
@@ -3003,7 +3002,10 @@ fn progress_fraction(book: &Book, progress: Option<&ReadingProgress>) -> f32 {
     if book.chapter_count == 0 {
         return 0.0;
     }
-    ((progress.chapter + 1) as f32 / book.chapter_count as f32).clamp(0.0, 1.0)
+    if progress.finished {
+        return 1.0;
+    }
+    (progress.chapter as f32 / book.chapter_count as f32).clamp(0., 0.99)
 }
 
 #[cfg(test)]
@@ -3065,10 +3067,10 @@ mod tests {
     }
 
     #[test]
-    fn a_books_place_is_the_last_chapter_started() {
+    fn a_books_place_counts_completed_chapters() {
         let book = book(10);
         let progress = ReadingProgress::text(4, 0, 0);
-        assert!((progress_fraction(&book, Some(&progress)) - 0.5).abs() < f32::EPSILON);
+        assert!((progress_fraction(&book, Some(&progress)) - 0.4).abs() < f32::EPSILON);
         assert_eq!(progress_fraction(&book, None), 0.0);
     }
 

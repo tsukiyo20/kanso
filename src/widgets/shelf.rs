@@ -91,7 +91,7 @@ fn reading_status(state: &AppState, book: &Book) -> ReadingStatus {
     let Some(progress) = state.progress(&book.id) else {
         return ReadingStatus::Unread;
     };
-    if book.chapter_count > 0 && progress.chapter + 1 >= book.chapter_count {
+    if progress.finished {
         ReadingStatus::Finished
     } else {
         ReadingStatus::Reading

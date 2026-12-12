@@ -22,6 +22,10 @@ pub enum Position {
 /// How far the reader got in a book: the chapter, and the place in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadingProgress {
+    /// Completion is explicit, since even a whole comic can be a single chapter.
+    #[serde(default)]
+    pub finished: bool,
+
     /// The chapter's index, counted from zero.
     pub chapter: usize,
     /// The place in the chapter.
@@ -34,6 +38,7 @@ impl ReadingProgress {
     /// A place in a text chapter.
     pub fn text(chapter: usize, utf16_offset: usize, updated_at: i64) -> Self {
         Self {
+            finished: false,
             chapter,
             position: Position::Text { utf16_offset },
             updated_at,
@@ -43,6 +48,7 @@ impl ReadingProgress {
     /// A page in a comic chapter.
     pub fn page(chapter: usize, index: usize, updated_at: i64) -> Self {
         Self {
+            finished: false,
             chapter,
             position: Position::Page { index },
             updated_at,
@@ -53,6 +59,7 @@ impl ReadingProgress {
 impl Default for ReadingProgress {
     fn default() -> Self {
         Self {
+            finished: false,
             chapter: 0,
             position: Position::Text { utf16_offset: 0 },
             updated_at: 0,

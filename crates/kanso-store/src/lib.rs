@@ -100,7 +100,7 @@ impl CachedCatalog {
 }
 
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -275,6 +275,14 @@ impl Store {
                 "INTEGER NOT NULL DEFAULT 0",
             )?;
         }
+        if version < 9 {
+            ensure_column(
+                &connection,
+                "progress",
+                "finished",
+                "INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
         if version < SCHEMA_VERSION {
             connection
                 .pragma_update(None, "user_version", SCHEMA_VERSION)
@@ -306,7 +314,7 @@ impl Store {
         }
         {
             let mut statement = connection
-                .prepare("SELECT book_id, chapter, position, updated_at FROM progress")
+                .prepare("SELECT book_id, chapter, position, updated_at, finished FROM progress")
                 .map_err(database)?;
             let mut rows = statement.query([]).map_err(database)?;
             while let Some(row) = rows.next().map_err(database)? {
@@ -318,6 +326,7 @@ impl Store {
                 library.set_progress(
                     &id,
                     ReadingProgress {
+                        finished: row.get(4).map_err(database)?,
                         chapter: usize::try_from(chapter).unwrap_or(0),
                         position,
                         updated_at,
@@ -380,17 +389,18 @@ impl Store {
         let position = serde_json::to_string(&progress.position).map_err(json)?;
         connection
             .execute(
-                "INSERT INTO progress (book_id, chapter, position, updated_at)
-                 VALUES (?1, ?2, ?3, ?4)
+                "INSERT INTO progress (book_id, chapter, position, updated_at,finished)
+                 VALUES (?1, ?2, ?3, ?4,?5)
                  ON CONFLICT(book_id) DO UPDATE SET
                      chapter = excluded.chapter,
-                     position = excluded.position,
+                     position = excluded.position, finished=excluded.finished,
                      updated_at = excluded.updated_at",
                 params![
                     id.as_str(),
                     i64::try_from(progress.chapter).unwrap_or(i64::MAX),
                     position,
                     progress.updated_at,
+                    progress.finished,
                 ],
             )
             .map_err(database)?;
@@ -1155,6 +1165,22 @@ mod tests {
     fn a_missing_database_is_an_empty_library() {
         let (_directory, store) = store();
         assert!(store.load().unwrap().is_empty());
+    }
+
+    #[test]
+    fn explicit_completion_roundtrips_and_can_be_reset() {
+        let (_dir, store) = store();
+        let id: BookId = "a".into();
+        store.upsert_book(library().get(&id).unwrap()).unwrap();
+        let mut p = ReadingProgress::page(0, 17, 1);
+        p.finished = true;
+        store.set_progress(&id, p).unwrap();
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.progress(&id), Some(&p));
+        assert!(loaded.in_progress().is_empty());
+        p.finished = false;
+        store.set_progress(&id, p).unwrap();
+        assert_eq!(store.load().unwrap().in_progress().len(), 1);
     }
 
     #[test]
