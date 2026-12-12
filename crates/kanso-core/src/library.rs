@@ -164,6 +164,21 @@ impl Library {
         books
     }
 
+    /// The next unambiguous volume in the same medium. Never skip gaps.
+    pub fn next_volume(&self, id: &BookId) -> Option<&Book> {
+        let book = self.get(id)?;
+        let series = book.series.as_ref()?;
+        let next = book.series_index?.checked_add(1)?;
+        let mut matches = self.books().filter(|other| {
+            other.series.as_ref() == Some(series)
+                && other.series_index == Some(next)
+                && other.format.media() == book.format.media()
+                && !matches!((&book.author,&other.author),(Some(a),Some(b)) if a != b)
+        });
+        let result = matches.next()?;
+        matches.next().is_none().then_some(result)
+    }
+
     /// The book to offer on the shelf's first row: the one opened last, else
     /// the newest one.
     pub fn continue_reading(&self) -> Option<&Book> {
@@ -188,6 +203,22 @@ mod tests {
             },
             added_at,
         )
+    }
+
+    #[test]
+    fn next_volume_rejects_gaps_duplicates_and_adaptations() {
+        let mut library = Library::new();
+        let first = book("1", "One", 0).with_series("River", Some(1));
+        library.upsert(first.clone());
+        library.upsert(book("3", "Three", 0).with_series("River", Some(3)));
+        let mut comic = book("comic", "Two", 0).with_series("River", Some(2));
+        comic.format = BookFormat::Cbz;
+        library.upsert(comic);
+        assert!(library.next_volume(&first.id).is_none());
+        library.upsert(book("2", "Two", 0).with_series("River", Some(2)));
+        assert_eq!(library.next_volume(&first.id).unwrap().title, "Two");
+        library.upsert(book("other", "Other", 0).with_series("River", Some(2)));
+        assert!(library.next_volume(&first.id).is_none());
     }
 
     #[test]

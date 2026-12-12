@@ -2551,7 +2551,22 @@ impl AppState {
         Owner::detached().run(move || {
             spawn(async move {
                 match blocking(move || kanso_formats::import(&path)).await {
-                    Ok(Ok(imported)) => {
+                    Ok(Ok(mut imported)) => {
+                        if token != state.open_token.get() {
+                            return;
+                        }
+                        let Some(metadata) = state
+                            .library
+                            .get_untracked()
+                            .get(&imported.book.id)
+                            .cloned()
+                        else {
+                            return;
+                        };
+                        imported.book.series = metadata.series;
+                        imported.book.series_index = metadata.series_index;
+                        imported.book.title = metadata.title;
+                        imported.book.author = metadata.author;
                         // A library entry from before covers were kept gets
                         // its cover the first time the book is opened.
                         let id = imported.book.id.clone();
@@ -2625,8 +2640,16 @@ impl AppState {
                             if let Some(cover) = imported.cover.as_ref() {
                                 imported.book.cover = state.store_cover(&imported.book.id, cover);
                             }
-                            let book = imported.book.clone();
                             let mut library = state.library.get_untracked();
+                            if let Some(previous) = library.get(&imported.book.id) {
+                                imported.book.series.clone_from(&previous.series);
+                                imported.book.series_index = previous.series_index;
+                                imported.book.title.clone_from(&previous.title);
+                                imported.book.author.clone_from(&previous.author);
+                                imported.book.last_opened_at = previous.last_opened_at;
+                                imported.book.added_at = previous.added_at;
+                            }
+                            let book = imported.book.clone();
                             library.upsert(imported.book);
                             state.library.set(library);
                             state.save_book(&book);
@@ -3986,6 +4009,16 @@ impl AppState {
         let last = opened.chapters.len().saturating_sub(1);
         let next = opened.chapter.saturating_add_signed(delta).min(last);
         if next == opened.chapter {
+            if delta > 0
+                && let Some(id) = self
+                    .library
+                    .get_untracked()
+                    .next_volume(&opened.book.id)
+                    .map(|b| b.id.clone())
+            {
+                self.close();
+                self.open(id);
+            }
             return;
         }
         opened.chapter = next;
