@@ -16,7 +16,7 @@ use kanso_formats::ChapterBody;
 use nsh_core::element::{ImageSrc, input};
 use nsh_core::prelude::*;
 
-use crate::preferences::{FONT_SIZE_MAX, FONT_SIZE_MIN, LineSpacing, ReaderPaper};
+use crate::preferences::{FONT_SIZE_MAX, FONT_SIZE_MIN, LayoutProfile, LineSpacing, ReaderPaper};
 use crate::state::{AppState, ContentsTab, LightboxImage};
 use crate::theme::book_family;
 use crate::ui::button;
@@ -1128,6 +1128,20 @@ fn typography_overlay(state: AppState) -> Vec<View> {
         ));
     }
 
+    let mut profiles = view().w_full().flex_row().justify_between();
+    for (label, profile) in [
+        (t!("reader.prose"), LayoutProfile::PROSE),
+        (t!("reader.dense"), LayoutProfile::DENSE),
+        (t!("reader.night_profile"), LayoutProfile::NIGHT),
+    ] {
+        let pick = state.clone();
+        profiles = profiles.child(button::chip(
+            label.to_string(),
+            profile == LayoutProfile(font_size, spacing, state.reader_paper()),
+            move || pick.apply_profile(profile),
+        ));
+    }
+
     let card = surface::overlay(
         view()
             .w_full()
@@ -1142,6 +1156,7 @@ fn typography_overlay(state: AppState) -> Vec<View> {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(palette.ink),
             )
+            .child(profiles)
             .child(surface::hairline_h())
             .child(
                 view()

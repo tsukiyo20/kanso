@@ -1382,3 +1382,16 @@ library.clean_suffix:
   en: Clean copy
   zh-CN: 整理版
   zh-Hant: 整理版
+
+reader.prose:
+  en: Prose
+  zh-CN: 文学
+  zh-Hant: 文學
+reader.dense:
+  en: Dense
+  zh-CN: 紧凑
+  zh-Hant: 緊湊
+reader.night_profile:
+  en: Night
+  zh-CN: 深夜
+  zh-Hant: 深夜

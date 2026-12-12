@@ -242,9 +242,42 @@ pub fn parse_font_size(raw: &str) -> Option<f32> {
     Some(parsed.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX).round())
 }
 
+/// Saved proportions of a single book. The serialized form uses stable
+/// preference keys so that choices survive language changes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct LayoutProfile(pub f32, pub LineSpacing, pub ReaderPaper);
+impl LayoutProfile {
+    pub const PROSE: Self = Self(20., LineSpacing::Relaxed, ReaderPaper::Warm);
+    pub const DENSE: Self = Self(16., LineSpacing::Compact, ReaderPaper::White);
+    pub const NIGHT: Self = Self(19., LineSpacing::Standard, ReaderPaper::Night);
+    pub fn encode(self) -> String {
+        format!("{}/{}/{}", self.0, self.1.key(), self.2.key())
+    }
+    pub fn decode(key: &str) -> Option<Self> {
+        let mut parts = key.split('/');
+        Some(Self(
+            parse_font_size(parts.next()?)?,
+            LineSpacing::from_key(parts.next()?)?,
+            ReaderPaper::from_key(parts.next()?)?,
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profiles_restore_size_spacing_and_paper() {
+        for profile in [
+            LayoutProfile::PROSE,
+            LayoutProfile::DENSE,
+            LayoutProfile::NIGHT,
+        ] {
+            assert_eq!(LayoutProfile::decode(&profile.encode()), Some(profile));
+        }
+        assert_eq!(LayoutProfile::decode("x/y/z"), None);
+    }
 
     #[test]
     fn every_choice_survives_its_saved_key() {

@@ -43,7 +43,7 @@ use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
 use crate::preferences::{
     AppearanceMode, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, FONT_SIZE_STEP, Language,
-    LineSpacing, ReaderPaper, ViewMode, parse_font_size,
+    LayoutProfile, LineSpacing, ReaderPaper, ViewMode, parse_font_size,
 };
 
 /// How old a cached remote catalog may be before opening checks it again.
@@ -2278,7 +2278,7 @@ impl AppState {
             .round();
         if (next - self.reader_font_size.get_untracked()).abs() > 0.1 {
             self.reader_font_size.set(next);
-            self.remember("reader_font_size", &format!("{next:.0}"));
+            self.save_layout();
         }
     }
 
@@ -2290,7 +2290,7 @@ impl AppState {
     /// Updates and remembers the novel reader's line-height rhythm.
     pub fn set_reader_spacing(&self, spacing: LineSpacing) {
         self.reader_spacing.set(spacing);
-        self.remember("reader_spacing", spacing.key());
+        self.save_layout();
     }
 
     /// The novel reader's page paper tint.
@@ -2301,7 +2301,58 @@ impl AppState {
     /// Updates and remembers the novel reader's page paper tint.
     pub fn set_reader_paper(&self, paper: ReaderPaper) {
         self.reader_paper.set(paper);
-        self.remember("reader_paper", paper.key());
+        self.save_layout();
+    }
+
+    fn save_layout(&self) {
+        if let Some(opened) = self.opened.get_untracked() {
+            let profile = LayoutProfile(
+                self.reader_font_size.get_untracked(),
+                self.reader_spacing.get_untracked(),
+                self.reader_paper.get_untracked(),
+            );
+            self.remember(
+                &format!("profile/{}", opened.book.id.as_str()),
+                &profile.encode(),
+            );
+        }
+    }
+
+    pub fn apply_profile(&self, profile: LayoutProfile) {
+        self.reader_font_size.set(profile.0);
+        self.reader_spacing.set(profile.1);
+        self.reader_paper.set(profile.2);
+        self.save_layout();
+    }
+
+    fn restore_layout(&self, id: &BookId) {
+        let setting = |key: &str| {
+            self.store
+                .as_ref()
+                .and_then(|s| s.setting(key).ok().flatten())
+        };
+        let profile = setting(&format!("profile/{}", id.as_str()))
+            .as_deref()
+            .and_then(LayoutProfile::decode)
+            .unwrap_or_else(|| {
+                LayoutProfile(
+                    setting("reader_font_size")
+                        .as_deref()
+                        .and_then(parse_font_size)
+                        .unwrap_or(FONT_SIZE_DEFAULT),
+                    setting("reader_spacing")
+                        .as_deref()
+                        .and_then(LineSpacing::from_key)
+                        .unwrap_or_default(),
+                    setting("reader_paper")
+                        .as_deref()
+                        .and_then(ReaderPaper::from_key)
+                        .unwrap_or_default(),
+                )
+            });
+        self.reader_font_size.set(profile.0);
+        self.reader_spacing.set(profile.1);
+        self.reader_paper.set(profile.2);
     }
 
     /// A sentence from the first cached chapter of `book`, for the shelf's
@@ -2530,6 +2581,7 @@ impl AppState {
         self.clear_comic();
         self.opened.set(None);
         self.load_book_notes(&id);
+        self.restore_layout(&id);
         self.load_book_ai_state(&id);
         self.notice.set(None);
         self.screen.set(Screen::Reader);
