@@ -1507,7 +1507,15 @@ fn note_composer_overlay(state: AppState) -> Vec<View> {
                 move || pick.set_note_draft(&crate::memory::toggle(&pick.note_draft(), i)),
             ));
         }
-        row
+        if crate::memory::split(&draft).0 == Some(5) {
+            view().flex_col().gap(px(4.)).child(row).child(
+                text(t!("memory.scene_hint").to_string())
+                    .text_color(crate::ui::tokens::palette().muted)
+                    .text_size(px(type_size::CAPTION)),
+            )
+        } else {
+            row
+        }
     });
     let card = surface::overlay(
         view()
@@ -2320,13 +2328,14 @@ fn bookmarks_rows(state: AppState) -> impl IntoElement {
 }
 
 /// Saved highlights & notes list inside the reader drawer, with Markdown export.
-fn memory_labels() -> [String; 5] {
+fn memory_labels() -> [String; 6] {
     [
         t!("memory.people"),
         t!("memory.events"),
         t!("memory.clues"),
         t!("memory.world"),
         t!("memory.links"),
+        t!("memory.scene"),
     ]
     .map(|s| s.to_string())
 }
@@ -2334,6 +2343,14 @@ fn memory_labels() -> [String; 5] {
 fn memory_rows(state: AppState) -> View {
     let p = palette();
     let cards = state.story_cards();
+    let linked = if cards
+        .iter()
+        .any(|(_, a)| crate::memory::scene_key(&a.note).is_some())
+    {
+        state.adaptations()
+    } else {
+        std::collections::HashMap::new()
+    };
     let labels = memory_labels();
     let mut list = view()
         .w_full()
@@ -2394,6 +2411,16 @@ fn memory_rows(state: AppState) -> View {
                 move || jump.visit_card(&entry),
                 row,
             ));
+            if let Some(key) = crate::memory::scene_key(&a.note)
+                && let Some(entries) = linked.get(&key)
+            {
+                for (other, location) in entries {
+                    let open = state.clone();
+                    let target = location.clone();
+                    let label = format!("↗ {} · {}", other, location.chapter + 1);
+                    list = list.child(button::ghost(label, move || open.visit_card(&target)));
+                }
+            }
         }
     }
     view()

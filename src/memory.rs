@@ -2,7 +2,7 @@
 //! searchable, exportable and syncable even in older readers.
 use kanso_core::Annotation;
 
-pub(crate) const TAGS: [&str; 5] = ["#person", "#event", "#clue", "#world", "#link"];
+pub(crate) const TAGS: [&str; 6] = ["#person", "#event", "#clue", "#world", "#link", "#scene"];
 
 pub(crate) fn split(note: &str) -> (Option<usize>, &str) {
     let (tag, body) = note.split_once(char::is_whitespace).unwrap_or((note, ""));
@@ -27,9 +27,33 @@ pub(crate) fn visible(a: &Annotation, chapter: usize, limit: u32) -> bool {
             || (a.chapter == chapter && a.offset < limit && a.end_offset <= limit))
 }
 
+pub fn scene_key(note: &str) -> Option<String> {
+    let (tag, key) = split(note);
+    let key = key
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    (tag == Some(5) && !key.is_empty()).then_some(key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scenes_require_the_same_explicit_nonempty_key() {
+        assert_eq!(
+            scene_key("#scene  Last   Train"),
+            scene_key("#scene last train")
+        );
+        assert_ne!(
+            scene_key("#scene last train"),
+            scene_key("#scene first train")
+        );
+        assert_eq!(scene_key("#scene "), None);
+        assert_eq!(scene_key("#event Last Train"), None);
+    }
+
     #[test]
     fn story_tags_keep_text_and_exclude_unread_anchors() {
         assert_eq!(toggle("#person Alice", 2), "#clue Alice");

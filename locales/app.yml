@@ -1518,3 +1518,12 @@ reader.no_art:
   en: No illustrations in completed chapters yet
   zh-CN: 已读完的章节中暂无插画
   zh-Hant: 已讀完的章節中暫無插畫
+
+memory.scene:
+  en: Scene
+  zh-CN: 场景
+  zh-Hant: 場景
+memory.scene_hint:
+  en: Give this scene the same name in a novel and comic in the same series. Open Story to jump between them.
+  zh-CN: 在同系列小说和漫画中给场景写下相同的名字，即可从档案互相跳转。
+  zh-Hant: 在同系列小說和漫畫中給場景寫下相同的名字，即可從檔案互相跳轉。

@@ -4566,6 +4566,29 @@ impl AppState {
         cards
     }
 
+    /// Only match user-authored scene anchors in the other medium.
+    /// Show their location, never a preview of the other book's text.
+    pub fn adaptations(&self) -> HashMap<String, Vec<(String, Annotation)>> {
+        let mut out: HashMap<String, Vec<(String, Annotation)>> = HashMap::new();
+        let (Some(o), Some(store)) = (self.opened(), self.store.as_ref()) else {
+            return out;
+        };
+        let Some(series) = o.book.series.as_deref() else {
+            return out;
+        };
+        for (b, _) in self.library.get().volumes(series) {
+            if b.format.media() == o.book.format.media() {
+                continue;
+            }
+            for note in store.annotations(&b.id).unwrap_or_default() {
+                if let Some(key) = crate::memory::scene_key(&note.note) {
+                    out.entry(key).or_default().push((b.title.clone(), note));
+                }
+            }
+        }
+        out
+    }
+
     pub fn visit_card(&self, a: &Annotation) {
         self.close_contents();
         if self
