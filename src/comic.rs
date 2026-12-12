@@ -68,6 +68,7 @@ impl Direction {
 /// The reader's place in a comic chapter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Comic {
+    pub crop: bool,
     /// How the pages are shown.
     pub mode: ComicMode,
     /// Which way a spread reads.
@@ -83,6 +84,7 @@ pub struct Comic {
 impl Default for Comic {
     fn default() -> Self {
         Self {
+            crop: false,
             mode: ComicMode::Single,
             direction: Direction::Ltr,
             page: 0,
@@ -164,6 +166,7 @@ pub struct Drag {
 /// A decoded page, ready to show.
 #[derive(Debug, Clone)]
 pub struct Page {
+    pub margins: [u32; 4],
     /// The page's index in its chapter.
     pub index: usize,
     /// The archive entry it came from.
@@ -174,6 +177,47 @@ pub struct Page {
     pub height: u32,
     /// Its pixels: straight RGBA, rows top to bottom.
     pub pixels: Arc<[u8]>,
+}
+
+/// Conservative RGBA ink bounds. Leave padding and never trim more than
+/// a fifth of either side, even on nearly blank pages.
+pub fn white_margins(w: u32, h: u32, pixels: &[u8]) -> [u32; 4] {
+    if w < 20 || h < 20 || pixels.len() as u64 != u64::from(w) * u64::from(h) * 4 {
+        return [0; 4];
+    }
+    let mut margins = [w, h, w, h];
+    for (y, row) in pixels.chunks_exact(w as usize * 4).enumerate() {
+        let y = y as u32;
+        let ink = |p: &[u8]| p[3] > 24 && p[..3].iter().any(|&c| c < 236);
+        if let Some(left) = row.chunks_exact(4).position(ink) {
+            let right = row.chunks_exact(4).rev().position(ink).unwrap_or(0);
+            margins[0] = margins[0].min(left as u32);
+            margins[1] = margins[1].min(y);
+            margins[2] = margins[2].min(right as u32);
+            margins[3] = margins[3].min(h - 1 - y);
+        }
+    }
+    if margins[0] == w {
+        return [0; 4];
+    }
+    for (value, dimension) in margins.iter_mut().zip([w, h, w, h]) {
+        *value = value
+            .saturating_sub((dimension / 100).max(2))
+            .min(dimension / 5);
+    }
+    margins
+}
+
+impl Page {
+    pub fn bounds(&self, crop: bool) -> (u32, u32, u32, u32) {
+        let [left, top, right, bottom] = if crop { self.margins } else { [0; 4] };
+        (
+            left,
+            top,
+            self.width - left - right,
+            self.height - top - bottom,
+        )
+    }
 }
 
 /// The last decoded pages, so turning back is instant.
@@ -419,10 +463,25 @@ mod tests {
         Page {
             index,
             entry: entry.to_owned(),
+            margins: [0; 4],
             width: 1,
             height: 1,
             pixels: Arc::from(vec![0_u8; 4]),
         }
+    }
+
+    #[test]
+    fn white_edges_keep_padding_and_blank_pages() {
+        let mut pixels = vec![255; 100 * 100 * 4];
+        assert_eq!(white_margins(100, 100, &pixels), [0; 4]);
+        for y in 10..90 {
+            for x in 5..95 {
+                pixels[(y * 100 + x) * 4] = 0;
+            }
+        }
+        assert_eq!(white_margins(100, 100, &pixels), [3, 8, 3, 8]);
+        pixels[0] = 0;
+        assert_eq!(white_margins(100, 100, &pixels), [0, 0, 3, 8]);
     }
 
     #[test]

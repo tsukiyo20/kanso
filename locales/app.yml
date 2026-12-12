@@ -1395,3 +1395,8 @@ reader.night_profile:
   en: Night
   zh-CN: 深夜
   zh-Hant: 深夜
+
+comic.crop:
+  en: Trim
+  zh-CN: 切白边
+  zh-Hant: 切白邊

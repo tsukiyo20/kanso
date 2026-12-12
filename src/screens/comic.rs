@@ -81,7 +81,10 @@ fn page_view(state: AppState) -> View {
     let zoom = comic.zoom;
     let sizes: Vec<(f32, f32)> = pages
         .iter()
-        .map(|(_, page)| fitted((page.width, page.height), each))
+        .map(|(_, page)| {
+            let (_, _, w, h) = page.bounds(comic.crop);
+            fitted((w, h), each)
+        })
         .collect();
     let content_width =
         sizes.iter().map(|size| size.0).sum::<f32>() + gutter * (count.saturating_sub(1)) as f32;
@@ -101,6 +104,11 @@ fn page_view(state: AppState) -> View {
         let bubble_state = state.clone();
         let page_w = size.0 * zoom;
         let page_h = size.1 * zoom;
+        let (x, y, w, h) = page.bounds(comic.crop);
+        let sx = page_w / w as f32;
+        let sy = page_h / h as f32;
+        let full_w = sx * page.width as f32;
+        let full_h = sy * page.height as f32;
         row = row.child(
             view()
                 .w(px(page_w))
@@ -111,14 +119,22 @@ fn page_view(state: AppState) -> View {
                 .shadow_lg()
                 .on_long_press(move || long_press.open_comic_page_menu(idx))
                 .child(
-                    image(ImageSrc::rgba(page.width, page.height, page.pixels.clone()))
-                        .w_full()
-                        .h_full()
-                        .object_fit(ResizeMode::Stretch),
+                    view()
+                        .absolute()
+                        .left(px(-(x as f32) * sx))
+                        .top(px(-(y as f32) * sy))
+                        .w(px(full_w))
+                        .h(px(full_h))
+                        .child(
+                            image(ImageSrc::rgba(page.width, page.height, page.pixels.clone()))
+                                .w_full()
+                                .h_full()
+                                .object_fit(ResizeMode::Stretch),
+                        )
+                        .child(dynamic(move || {
+                            bubble_layer(&bubble_state, idx, full_w, full_h)
+                        })),
                 )
-                .child(dynamic(move || {
-                    bubble_layer(&bubble_state, idx, page_w, page_h)
-                }))
                 .child(dynamic(move || {
                     if !bm_state.is_comic_page_bookmarked(idx) {
                         return view();
@@ -443,6 +459,10 @@ pub fn controls(state: AppState) -> View {
         flipping.flip_comic_direction()
     }));
     if comic.mode != ComicMode::Strip {
+        let crop = state.clone();
+        row = row.child(chip(t!("comic.crop").to_string(), comic.crop, move || {
+            crop.toggle_crop()
+        }));
         let out = state.clone();
         let input = state.clone();
         let shown = state;

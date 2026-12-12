@@ -5896,6 +5896,10 @@ impl AppState {
         self.comic_drag.set(None);
     }
 
+    pub fn toggle_crop(&self) {
+        self.comic.update(|comic| comic.crop = !comic.crop);
+    }
+
     /// Shows the comic as `mode` shows it.
     pub fn set_comic_mode(&self, mode: ComicMode) {
         self.comic.update(|comic| {
@@ -6036,11 +6040,22 @@ impl AppState {
                     }
                     let path = path.clone();
                     let name = entry.clone();
-                    let decoded = blocking(move || kanso_formats::page_image(&path, &name)).await;
+                    let decoded = blocking(move || {
+                        kanso_formats::page_image(&path, &name).map(|decoded| {
+                            let margins = crate::comic::white_margins(
+                                decoded.width,
+                                decoded.height,
+                                &decoded.pixels,
+                            );
+                            (decoded, margins)
+                        })
+                    })
+                    .await;
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
-                        Ok(Ok(decoded)) => {
+                        Ok(Ok((decoded, margins))) => {
                             let page = Page {
+                                margins,
                                 index,
                                 entry,
                                 width: decoded.width,
@@ -6119,14 +6134,25 @@ impl AppState {
                     }
                     let path = path.clone();
                     let name = entry.clone();
-                    let decoded = blocking(move || kanso_formats::page_image(&path, &name)).await;
+                    let decoded = blocking(move || {
+                        kanso_formats::page_image(&path, &name).map(|decoded| {
+                            let margins = crate::comic::white_margins(
+                                decoded.width,
+                                decoded.height,
+                                &decoded.pixels,
+                            );
+                            (decoded, margins)
+                        })
+                    })
+                    .await;
                     if tokens.get() != token {
                         return;
                     }
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
-                        Ok(Ok(decoded)) => {
+                        Ok(Ok((decoded, margins))) => {
                             let page = Page {
+                                margins,
                                 index,
                                 entry,
                                 width: decoded.width,
