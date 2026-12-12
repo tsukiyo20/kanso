@@ -139,6 +139,7 @@ pub enum ContentsTab {
     Bookmarks,
     /// Saved highlights and reading notes for the open book.
     Notes,
+    Memory,
 }
 
 /// Which screen is in front.
@@ -4403,6 +4404,75 @@ impl AppState {
     /// Switches the reader drawer tab.
     pub fn set_contents_tab(&self, tab: ContentsTab) {
         self.contents_tab.set(tab);
+    }
+
+    /// Earlier finished volumes and cards through the end of the visible
+    /// source page. Translated text has no reliable source offset.
+    pub fn story_cards(&self) -> Vec<(String, Annotation)> {
+        let Some(opened) = self.opened() else {
+            return vec![];
+        };
+        let mut cards = Vec::new();
+        let library = self.library.get();
+        if let (Some(series), Some(n), Some(store)) =
+            (&opened.book.series, opened.book.series_index, &self.store)
+        {
+            for (volume, _) in library.volumes(series) {
+                if volume.series_index.is_some_and(|idx| idx < n)
+                    && volume.format.media() == opened.book.format.media()
+                    && library.progress(&volume.id).is_some_and(|p| p.finished)
+                    && let Ok(notes) = store.annotations(&volume.id)
+                {
+                    let mut notes = notes;
+                    notes.sort_by_key(|a| (a.chapter, a.offset));
+                    cards.extend(
+                        notes
+                            .into_iter()
+                            .filter(|a| crate::memory::split(&a.note).0.is_some())
+                            .map(|a| (volume.title.clone(), a)),
+                    );
+                }
+            }
+        }
+        let limit = if self.current_is_comic() {
+            let comic = self.comic();
+            let page = if comic.mode == ComicMode::Strip {
+                self.strip_page.get()
+            } else {
+                comic.page
+            };
+            page.saturating_add(1) as u32
+        } else if self.translation_mode() != TranslationDisplayMode::Off
+            || self.pagination().is_pending()
+            || self.pagination().lines().is_empty()
+        {
+            0
+        } else {
+            self.pagination().next_start().unwrap_or(u32::MAX)
+        };
+        let mut notes = self.annotations();
+        notes.sort_by_key(|a| (a.chapter, a.offset));
+        cards.extend(
+            notes
+                .into_iter()
+                .filter(|a| crate::memory::visible(a, opened.chapter, limit))
+                .map(|a| (opened.book.title.clone(), a)),
+        );
+        cards
+    }
+
+    pub fn visit_card(&self, a: &Annotation) {
+        self.close_contents();
+        if self
+            .opened
+            .get_untracked()
+            .is_some_and(|o| o.book.id == a.book_id)
+        {
+            self.jump_to_annotation(a);
+        } else {
+            self.close();
+            self.open_entry(a);
+        }
     }
 
     /// Saved bookmarks for the open book.

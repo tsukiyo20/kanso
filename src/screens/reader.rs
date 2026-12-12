@@ -1258,6 +1258,20 @@ fn note_composer_overlay(state: AppState) -> Vec<View> {
     let cancel = state.clone();
     let save = state.clone();
 
+    let tags = state.clone();
+    let kinds = dynamic(move || {
+        let draft = tags.note_draft();
+        let mut row = view().w_full().flex_row().justify_between();
+        for (i, label) in memory_labels().into_iter().enumerate() {
+            let pick = tags.clone();
+            row = row.child(button::chip(
+                label,
+                crate::memory::split(&draft).0 == Some(i),
+                move || pick.set_note_draft(&crate::memory::toggle(&pick.note_draft(), i)),
+            ));
+        }
+        row
+    });
     let card = surface::overlay(
         view()
             .w_full()
@@ -1287,6 +1301,7 @@ fn note_composer_overlay(state: AppState) -> Vec<View> {
                         },
                     )),
             )
+            .child(kinds)
             .child(surface::hairline_h())
             .child(
                 view()
@@ -1728,6 +1743,7 @@ fn contents_overlay(state: AppState) -> Vec<View> {
             .child(dynamic(move || match body_state.contents_tab() {
                 ContentsTab::Chapters => contents_rows(body_state.clone()).into_element(),
                 ContentsTab::Bookmarks => bookmarks_rows(body_state.clone()).into_element(),
+                ContentsTab::Memory => memory_rows(body_state.clone()).into_element(),
                 ContentsTab::Notes => notes_rows(body_state.clone()).into_element(),
             })),
         14.0,
@@ -1816,6 +1832,7 @@ fn contents_header(state: AppState) -> impl IntoElement {
             let t1 = tabs.clone();
             let t2 = tabs.clone();
             let t3 = tabs.clone();
+            let t4 = tabs.clone();
             segmented::group([
                 segmented::text_item(
                     t!("reader.contents").to_string(),
@@ -1830,6 +1847,12 @@ fn contents_header(state: AppState) -> impl IntoElement {
                 segmented::text_item(note_label, active == ContentsTab::Notes, move || {
                     t3.set_contents_tab(ContentsTab::Notes)
                 })
+                .into_element(),
+                segmented::text_item(
+                    t!("memory.title").to_string(),
+                    active == ContentsTab::Memory,
+                    move || t4.set_contents_tab(ContentsTab::Memory),
+                )
                 .into_element(),
             ])
         })))
@@ -2051,6 +2074,88 @@ fn bookmarks_rows(state: AppState) -> impl IntoElement {
 }
 
 /// Saved highlights & notes list inside the reader drawer, with Markdown export.
+fn memory_labels() -> [String; 5] {
+    [
+        t!("memory.people"),
+        t!("memory.events"),
+        t!("memory.clues"),
+        t!("memory.world"),
+        t!("memory.links"),
+    ]
+    .map(|s| s.to_string())
+}
+
+fn memory_rows(state: AppState) -> View {
+    let p = palette();
+    let cards = state.story_cards();
+    let labels = memory_labels();
+    let mut list = view()
+        .w_full()
+        .flex_col()
+        .gap(px(space::MD))
+        .p(px(space::MD));
+    if cards.is_empty() {
+        list = list.child(
+            text(t!("memory.hint").to_string())
+                .text_color(p.muted)
+                .text_size(px(type_size::LABEL)),
+        );
+    }
+    for (i, label) in labels.iter().enumerate() {
+        let mut section = false;
+        for (title, a) in &cards {
+            let (kind, note) = crate::memory::split(&a.note);
+            if kind != Some(i) {
+                continue;
+            }
+            if !section {
+                section = true;
+                list = list.child(
+                    text(label.clone())
+                        .text_color(p.accent)
+                        .font_weight(FontWeight::SEMIBOLD),
+                );
+            }
+            let entry = a.clone();
+            let jump = state.clone();
+            let row = view()
+                .w_full()
+                .p(px(space::SM))
+                .flex_col()
+                .gap(px(4.))
+                .bg(p.well)
+                .rounded(px(radius::CONTROL))
+                .child(
+                    text(a.quote.clone())
+                        .number_of_lines(2)
+                        .text_size(px(type_size::BODY))
+                        .text_color(p.ink),
+                )
+                .child(
+                    text(note.to_owned())
+                        .text_size(px(type_size::LABEL))
+                        .text_color(p.muted),
+                )
+                .child(
+                    text(format!("{}  ·  {}", title, a.chapter + 1))
+                        .number_of_lines(1)
+                        .text_size(px(type_size::CAPTION))
+                        .text_color(p.faint),
+                );
+            list = list.child(button::content(
+                a.quote.clone(),
+                false,
+                move || jump.visit_card(&entry),
+                row,
+            ));
+        }
+    }
+    view()
+        .flex_1()
+        .min_h(px(0.))
+        .child(scroll().w_full().h_full().child(list))
+}
+
 fn notes_rows(state: AppState) -> impl IntoElement {
     let palette = palette();
     let notes = state.annotations();

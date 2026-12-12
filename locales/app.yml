@@ -1448,3 +1448,32 @@ journal.empty:
   en: No matching excerpts or notes
   zh-CN: 暂无匹配的摘录或笔记
   zh-Hant: 暫無符合的摘錄或筆記
+
+memory.title:
+  en: Story
+  zh-CN: 档案
+  zh-Hant: 檔案
+memory.people:
+  en: Cast
+  zh-CN: 人物
+  zh-Hant: 人物
+memory.events:
+  en: Plot
+  zh-CN: 事件
+  zh-Hant: 事件
+memory.clues:
+  en: Clue
+  zh-CN: 伏笔
+  zh-Hant: 伏筆
+memory.world:
+  en: Lore
+  zh-CN: 设定
+  zh-Hant: 設定
+memory.links:
+  en: Ties
+  zh-CN: 关系
+  zh-Hant: 關係
+memory.hint:
+  en: Select text and add a tagged note. Cards include this page and earlier finished volumes. Tap one to revisit its source.
+  zh-CN: 选中原文写笔记，选择人物、事件、伏笔、设定或关系。档案收录到当前页为止的卡片和已读完的前卷卡片，点击可以回到原文。
+  zh-Hant: 選取原文寫筆記，選擇人物、事件、伏筆、設定或關係。檔案收錄至目前頁面的卡片和已讀完的前卷卡片，點選可以回到原文。

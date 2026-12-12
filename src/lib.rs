@@ -7,6 +7,7 @@
 mod ai;
 mod comic;
 mod gestures;
+mod memory;
 mod pagination;
 mod preferences;
 mod samples;
