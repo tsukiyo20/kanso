@@ -1527,3 +1527,12 @@ memory.scene_hint:
   en: Give this scene the same name in a novel and comic in the same series. Open Story to jump between them.
   zh-CN: 在同系列小说和漫画中给场景写下相同的名字，即可从档案互相跳转。
   zh-Hant: 在同系列小說和漫畫中給場景寫下相同的名字，即可從檔案互相跳轉。
+
+comic.correct:
+  en: Original and translated dialogue
+  zh-CN: 原文与气泡译文
+  zh-Hant: 原文與氣泡譯文
+comic.save:
+  en: Save correction
+  zh-CN: 保存校正
+  zh-Hant: 儲存校正

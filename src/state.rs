@@ -645,6 +645,7 @@ pub struct AppState {
     /// Cached or freshly translated text for the currently open novel chapter.
     translated_chapter: Signal<Option<String>>,
     /// Cached or freshly translated speech bubbles by comic page index.
+    editing_bubble: Signal<Option<(usize, usize)>>,
     comic_bubbles: Signal<HashMap<usize, Vec<ComicBubble>>>,
     /// When true, temporarily hides comic bubble overlays to peek at the original art.
     comic_peek_original: Signal<bool>,
@@ -938,6 +939,7 @@ impl AppState {
             translation_mode: signal(TranslationDisplayMode::Off),
             translated_chapter: signal(None),
             comic_bubbles: signal(HashMap::new()),
+            editing_bubble: signal(None),
             comic_peek_original: signal(false),
             book_glossary: signal(Vec::new()),
             glossary_src_input: signal(String::new()),
@@ -5843,6 +5845,7 @@ impl AppState {
             || self.lightbox.get_untracked().is_some()
             || self.ai_panel_open.get_untracked()
             || self.ai_settings_open.get_untracked()
+            || self.editing_bubble.get_untracked().is_some()
             || self.ending.get_untracked()
             || self.ai_recap_open.get_untracked()
     }
@@ -5981,6 +5984,10 @@ impl AppState {
             }
             if list.ai_settings_open.get_untracked() {
                 list.close_ai_settings();
+                return;
+            }
+            if list.editing_bubble.get_untracked().is_some() {
+                list.editing_bubble.set(None);
                 return;
             }
             if list.ending.get_untracked() {
@@ -6180,6 +6187,9 @@ impl AppState {
                     .filter_map(|i| pages.get(i).map(|p| (i, p.entry.clone())))
                     .collect()
             };
+            for i in range.clone() {
+                self.load_cached_comic_bubbles(i);
+            }
             self.load_comic_pages(path.clone(), entries(range), total, token, true);
             if let Some(next) = sizes.spread(comic.page, 1) {
                 self.load_comic_pages(path, entries(next), total, token, false);
@@ -6590,6 +6600,7 @@ impl AppState {
     /// Drops the comic's decoded view and layout, for another chapter or
     /// another mode.
     fn clear_comic(&self) {
+        self.editing_bubble.set(None);
         self.comic_view.set(None);
         self.strip_sizes.set(None);
         self.strip_pages.borrow_mut().clear();
@@ -6794,6 +6805,51 @@ impl AppState {
             .get(&page)
             .cloned()
             .unwrap_or_default()
+    }
+
+    pub fn edit_bubble(&self, which: Option<(usize, usize)>) {
+        self.editing_bubble.set(which);
+    }
+    pub fn editing_bubble(&self) -> Option<ComicBubble> {
+        let (page, index) = self.editing_bubble.get()?;
+        self.comic_bubbles
+            .get_untracked()
+            .get(&page)?
+            .get(index)
+            .cloned()
+    }
+    pub fn commit_bubble(&self, value: ComicBubble) {
+        let Some((page, index)) = self.editing_bubble.get_untracked() else {
+            return;
+        };
+        let Some(o) = self.opened_untracked() else {
+            return;
+        };
+        let mut bubbles = self.comic_bubbles_for(page);
+        let Some(old) = bubbles.get_mut(index) else {
+            return;
+        };
+        *old = value;
+        let config = self.ai_config.get_untracked();
+        if let Some(store) = &self.store
+            && let Some(content) = serialize_comic_bubbles(&bubbles)
+            && let Err(error) = store.save_ai_translation(&AiTranslation {
+                book_id: &o.book.id,
+                chapter: o.chapter,
+                kind: &format!("comic:{page}"),
+                target_lang: &config.target_lang,
+                model: "manual",
+                content: &content,
+                updated_at: now_ms(),
+            })
+        {
+            self.notice.set(Some(error.to_string().into()));
+            return;
+        }
+        self.comic_bubbles.update(|map| {
+            map.insert(page, bubbles);
+        });
+        self.edit_bubble(None);
     }
 
     /// Whether comic `page` has translated speech bubbles loaded.

@@ -82,6 +82,7 @@ fn stage_bg() -> AdaptiveColor {
 
 /// The reader screen.
 pub fn reader(state: AppState) -> impl IntoElement {
+    let correction = state.clone();
     let ending = state.clone();
     let top_state = state.clone();
     let body_state = state.clone();
@@ -142,6 +143,9 @@ pub fn reader(state: AppState) -> impl IntoElement {
             } else {
                 footer(footer_state.clone()).into_element()
             }
+        }))
+        .child(dynamic(move || {
+            crate::screens::comic::correction(correction.clone())
         }))
         .child(dynamic(move || closing_page(ending.clone())))
         .child(dynamic(move || immersive_pill(focus_pill_state.clone())))

@@ -348,8 +348,9 @@ fn bubble_layer(state: &AppState, page_index: usize, width: f32, height: f32) ->
     let mut layer = view()
         .absolute()
         .inset_0()
-        .pointer_events(PointerEvents::None);
-    for bubble in bubbles {
+        .pointer_events(PointerEvents::BoxNone);
+    for (index, bubble) in bubbles.into_iter().enumerate() {
+        let edit = state.clone();
         let bx = (bubble.x * width).clamp(4.0, (width - 36.0).max(4.0));
         let by = (bubble.y * height).clamp(4.0, (height - 24.0).max(4.0));
         let bw = (bubble.w * width).clamp(56.0, (width - bx - 4.0).max(56.0));
@@ -358,6 +359,7 @@ fn bubble_layer(state: &AppState, page_index: usize, width: f32, height: f32) ->
         layer = layer.child(
             view()
                 .absolute()
+                .on_press(move || edit.edit_bubble(Some((page_index, index))))
                 .left(px(bx))
                 .top(px(by))
                 .w(px(bw))
@@ -498,4 +500,85 @@ fn chip(
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     button::chip(label, active, on_press)
+}
+
+/// Corrections are saved to the translation cache only.
+pub fn correction(state: AppState) -> AnyElement {
+    let Some(bubble) = state.editing_bubble() else {
+        return view().into_element();
+    };
+    let cancel = state.clone();
+    let close = state.clone();
+    let p = palette();
+    let original = bubble.original.clone();
+    let draft = signal(bubble);
+    let mut tools = view().w_full().flex_row().justify_between();
+    for (label, x, y, w, h) in [
+        ("←", -1., 0., 0., 0.),
+        ("→", 1., 0., 0., 0.),
+        ("↑", 0., -1., 0., 0.),
+        ("↓", 0., 1., 0., 0.),
+        ("−", 0., 0., -1., -1.),
+        ("+", 0., 0., 1., 1.),
+    ] {
+        tools = tools.child(button::ghost(label, move || {
+            draft.update(|b| b.adjust(x * 0.01, y * 0.01, w * 0.01, h * 0.01))
+        }));
+    }
+    let content = view()
+        .w_full()
+        .flex_col()
+        .p(px(18.))
+        .gap(px(12.))
+        .child(
+            text(t!("comic.correct").to_string())
+                .text_color(p.ink)
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(text(original).number_of_lines(3).text_color(p.muted))
+        .child(
+            nsh_core::element::input()
+                .w_full()
+                .p(px(8.))
+                .bg(p.well)
+                .text_color(p.ink)
+                .value(move || draft.get().translated)
+                .on_change(move |v: &str| draft.update(|b| b.translated = v.to_owned())),
+        )
+        .child(
+            text(move || {
+                let b = draft.get();
+                format!(
+                    "X {:.0}%   Y {:.0}%   ·   {:.0}% × {:.0}%",
+                    100. * b.x,
+                    100. * b.y,
+                    100. * b.w,
+                    100. * b.h
+                )
+            })
+            .text_color(p.muted),
+        )
+        .child(tools)
+        .child(
+            view()
+                .flex_row()
+                .justify_end()
+                .gap(px(8.))
+                .child(button::ghost(t!("reader.cancel").to_string(), move || {
+                    cancel.edit_bubble(None)
+                }))
+                .child(button::primary(
+                    t!("comic.save").to_string(),
+                    None,
+                    move || state.commit_bubble(draft.get_untracked()),
+                )),
+        );
+    crate::ui::dialog::modal(
+        t!("comic.correct").to_string(),
+        390.,
+        314.,
+        move || close.edit_bubble(None),
+        content,
+    )
+    .into_element()
 }

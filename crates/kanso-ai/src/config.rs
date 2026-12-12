@@ -134,6 +134,16 @@ pub struct ComicBubble {
     pub translated: String,
 }
 
+impl ComicBubble {
+    /// Nudge the rectangle in normalized page coordinates without clipping.
+    pub fn adjust(&mut self, dx: f32, dy: f32, dw: f32, dh: f32) {
+        self.w = (self.w + dw).clamp(0.03, 1.);
+        self.h = (self.h + dh).clamp(0.03, 1.);
+        self.x = (self.x + dx).clamp(0., 1. - self.w);
+        self.y = (self.y + dy).clamp(0., 1. - self.h);
+    }
+}
+
 /// Serializes comic speech bubbles to JSON for SQLite cache storage.
 pub fn serialize_comic_bubbles(bubbles: &[ComicBubble]) -> Option<String> {
     serde_json::to_string(bubbles).ok()
@@ -142,4 +152,27 @@ pub fn serialize_comic_bubbles(bubbles: &[ComicBubble]) -> Option<String> {
 /// Deserializes cached comic speech bubbles from JSON.
 pub fn deserialize_comic_bubbles(raw: &str) -> Option<Vec<ComicBubble>> {
     serde_json::from_str(raw).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bubble_adjustments_stay_on_page_and_roundtrip() {
+        let mut bubble = ComicBubble {
+            x: 0.8,
+            y: 0.9,
+            w: 0.2,
+            h: 0.1,
+            original: "雪".into(),
+            translated: "Snow".into(),
+        };
+        bubble.adjust(0.5, -2., 0.3, -1.);
+        assert_eq!(
+            (bubble.x, bubble.y, bubble.w, bubble.h),
+            (0.5, 0., 0.5, 0.03)
+        );
+        let encoded = serialize_comic_bubbles(std::slice::from_ref(&bubble)).unwrap();
+        assert_eq!(deserialize_comic_bubbles(&encoded).unwrap(), [bubble]);
+    }
 }
