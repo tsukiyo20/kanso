@@ -73,8 +73,7 @@ fn page_view(state: AppState) -> View {
     let mut pages: Vec<(usize, &Page)> = pages_view
         .pages()
         .iter()
-        .enumerate()
-        .map(|(i, page)| (comic.page + i, page))
+        .map(|page| (page.index, page))
         .collect();
     if comic.direction == Direction::Rtl {
         pages.reverse();
@@ -397,7 +396,9 @@ fn folio(state: AppState) -> View {
         return view();
     }
     let first = comic.page + 1;
-    let label = if comic.mode == ComicMode::Spread && comic.page + 1 < total {
+    let label = if comic.mode == ComicMode::Spread
+        && state.comic_view().is_some_and(|v| v.pages().len() == 2)
+    {
         format!("{first}–{} / {total}", first + 1)
     } else {
         format!("{first} / {total}")

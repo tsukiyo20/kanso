@@ -4166,7 +4166,11 @@ impl AppState {
                 let total = pages.len();
                 let mut comic = self.comic.get_untracked();
                 let page = if delta < 0 {
-                    comic.last_start(total)
+                    if comic.mode == ComicMode::Spread {
+                        total.saturating_sub(1)
+                    } else {
+                        comic.last_start(total)
+                    }
                 } else {
                     0
                 };
@@ -5754,6 +5758,28 @@ impl AppState {
             return;
         }
 
+        if comic.mode == ComicMode::Spread {
+            let Some(sizes) = self.strip_sizes.get_untracked() else {
+                self.prepare_strip(path, &pages);
+                return;
+            };
+            let Some(range) = sizes.spread(comic.page, 0) else {
+                return;
+            };
+            self.comic.update(|c| c.page = range.start);
+            let token = self.next_comic_token();
+            let entries = |range: std::ops::Range<usize>| {
+                range
+                    .filter_map(|i| pages.get(i).map(|p| (i, p.entry.clone())))
+                    .collect()
+            };
+            self.load_comic_pages(path.clone(), entries(range), total, token, true);
+            if let Some(next) = sizes.spread(comic.page, 1) {
+                self.load_comic_pages(path, entries(next), total, token, false);
+            }
+            return;
+        }
+
         let token = self.next_comic_token();
         let wanted = comic_pages(&comic, &pages, total);
         self.load_comic_pages(path.clone(), wanted, total, token, true);
@@ -5782,7 +5808,15 @@ impl AppState {
         };
         let total = pages.len();
         let comic = self.comic.get_untracked();
-        match comic.step(delta, total) {
+        let next = if comic.mode == ComicMode::Spread {
+            let Some(sizes) = self.strip_sizes.get_untracked() else {
+                return;
+            };
+            sizes.spread(comic.page, delta).map(|range| range.start)
+        } else {
+            comic.step(delta, total)
+        };
+        match next {
             Some(page) => {
                 self.comic.update(|comic| comic.page = page);
                 if comic.mode == ComicMode::Strip {
@@ -5951,17 +5985,22 @@ impl AppState {
             return;
         }
         let entries: Vec<String> = pages.iter().map(|page| page.entry.clone()).collect();
-        let sizes = self.strip_sizes;
+        let total = entries.len();
+        let token = self.next_comic_token();
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                match blocking(move || kanso_formats::page_sizes(&path, &entries)).await {
-                    Ok(Ok(list)) => sizes.set(Some(Sizes::new(list))),
-                    Ok(Err(error)) => {
-                        log::warn!("comic: {error}");
-                        state.notice.set(Some(format!("{error}").into()));
-                    }
-                    Err(error) => log::warn!("comic: {error}"),
+                let result = blocking(move || kanso_formats::page_sizes(&path, &entries)).await;
+                if token != state.comic_token.get() {
+                    return;
+                }
+                let list = match result {
+                    Ok(Ok(list)) if list.len() == total => list,
+                    _ => vec![(2, 3); total],
+                };
+                state.strip_sizes.set(Some(Sizes::new(list)));
+                if state.comic.get_untracked().mode == ComicMode::Spread {
+                    state.show_comic();
                 }
             });
         });
@@ -6075,12 +6114,15 @@ impl AppState {
         Owner::detached().run(move || {
             spawn(async move {
                 for (index, entry) in missing {
-                    if !inflight.borrow_mut().insert(entry.clone()) {
+                    if !inflight.borrow_mut().insert(entry.clone()) && !apply {
                         continue;
                     }
                     let path = path.clone();
                     let name = entry.clone();
                     let decoded = blocking(move || kanso_formats::page_image(&path, &name)).await;
+                    if tokens.get() != token {
+                        return;
+                    }
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
                         Ok(Ok(decoded)) => {
@@ -6126,6 +6168,7 @@ impl AppState {
     /// dropped when they arrive.
     fn next_comic_token(&self) -> u64 {
         let token = self.comic_token.get() + 1;
+        self.comic_inflight.borrow_mut().clear();
         self.comic_token.set(token);
         token
     }

@@ -297,6 +297,25 @@ impl Sizes {
         Self(Arc::new(sizes))
     }
 
+    /// Stable spread boundaries in either turning direction. Never pair a
+    /// landscape illustration with a neighboring portrait page.
+    pub fn spread(&self, page: usize, delta: isize) -> Option<std::ops::Range<usize>> {
+        let mut starts = Vec::new();
+        let mut cursor = 0;
+        let portrait = |i| self.0.get(i).is_some_and(|&(w, h)| w <= h);
+        while cursor < self.0.len() {
+            starts.push(cursor);
+            cursor += if portrait(cursor) && portrait(cursor + 1) {
+                2
+            } else {
+                1
+            };
+        }
+        let current = starts.partition_point(|&i| i <= page).checked_sub(1)?;
+        let idx = current.checked_add_signed(delta)?;
+        Some(*starts.get(idx)?..starts.get(idx + 1).copied().unwrap_or(self.0.len()))
+    }
+
     /// The sizes, in page order.
     pub fn as_slice(&self) -> &[(u32, u32)] {
         &self.0
@@ -404,6 +423,23 @@ mod tests {
             height: 1,
             pixels: Arc::from(vec![0_u8; 4]),
         }
+    }
+
+    #[test]
+    fn landscape_spreads_are_single_and_reversible() {
+        let p = (500, 800);
+        let w = (1200, 800);
+        let sizes = Sizes::new(vec![p, p, p, w, w, p, p, w]);
+        let mut previous = None;
+        for range in [0..2, 2..3, 3..4, 4..5, 5..7, 7..8] {
+            for page in range.clone() {
+                assert_eq!(sizes.spread(page, 0), Some(range.clone()));
+                assert_eq!(sizes.spread(page, -1), previous);
+            }
+            previous = Some(range);
+        }
+        assert_eq!(sizes.spread(7, 1), None);
+        assert_eq!(sizes.spread(2, 1), Some(3..4));
     }
 
     #[test]
