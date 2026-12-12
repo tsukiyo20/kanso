@@ -11,6 +11,7 @@
 
 mod cbz;
 mod epub;
+mod folder;
 mod natural;
 mod text;
 mod util;
@@ -41,6 +42,9 @@ pub struct Chapter {
     pub title: String,
     /// What the chapter holds.
     pub body: ChapterBody,
+    /// Inline illustrations embedded in this chapter (archive entry paths for
+    /// EPUB). Empty for plain text and CBZ chapters.
+    pub illustrations: Vec<String>,
 }
 
 /// What a chapter holds.
@@ -83,15 +87,19 @@ pub struct CoverImage {
 /// The format `path` holds, from its extension or, when the extension says
 /// nothing, from its contents.
 pub fn detect(path: &Path) -> Option<BookFormat> {
+    if path.is_dir() {
+        return Some(BookFormat::Folder);
+    }
     if let Some(extension) = path.extension().and_then(|extension| extension.to_str())
         && let Some(format) = BookFormat::from_extension(extension)
     {
         return Some(format);
     }
 
-    // `.zip` and extensionless files are told apart by what they hold.
+    // `.zip`, `.cbr` (when actually ZIP-packed), and extensionless files are
+    // told apart by what they hold.
     match path.extension().and_then(|extension| extension.to_str()) {
-        None | Some("zip" | "ZIP") => sniff_zip(path),
+        None | Some("zip" | "ZIP" | "cbr" | "CBR") => sniff_zip(path),
         _ => None,
     }
 }
@@ -149,6 +157,7 @@ pub fn import(path: &Path) -> Result<ImportedBook> {
         BookFormat::Text => text::import(&canonical, now)?,
         BookFormat::Epub => epub::import(&canonical, now)?,
         BookFormat::Cbz => cbz::import(&canonical, now)?,
+        BookFormat::Folder => folder::import(&canonical, now)?,
         BookFormat::Web => {
             return Err(Error::Unsupported(
                 "a web book has no file to import".to_owned(),
@@ -171,6 +180,10 @@ pub fn import(path: &Path) -> Result<ImportedBook> {
 
 /// The bytes of a comic page, as [`ImagePage::entry`] names it.
 pub fn page_bytes(book_path: &Path, entry: &str) -> Result<Vec<u8>> {
+    if book_path.is_dir() {
+        let target = safe_folder_entry(book_path, entry)?;
+        return Ok(std::fs::read(&target)?);
+    }
     let file = File::open(book_path)?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|error| Error::Corrupt(format!("{}: {error}", book_path.display())))?;
@@ -180,6 +193,18 @@ pub fn page_bytes(book_path: &Path, entry: &str) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(usize::try_from(page.size()).unwrap_or(0));
     page.read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+fn safe_folder_entry(root: &Path, entry: &str) -> Result<std::path::PathBuf> {
+    let rel = Path::new(entry);
+    if rel.is_absolute()
+        || rel
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(Error::Corrupt(format!("invalid page entry {entry}")));
+    }
+    Ok(root.join(rel))
 }
 
 /// A comic page decoded to pixels the reader can show.
@@ -224,6 +249,15 @@ pub fn image_dimensions(bytes: &[u8]) -> Result<(u32, u32)> {
 
 /// The sizes of `entries` in pixels, reading the archive once.
 pub fn page_sizes(path: &Path, entries: &[String]) -> Result<Vec<(u32, u32)>> {
+    if path.is_dir() {
+        let mut sizes = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let target = safe_folder_entry(path, entry)?;
+            let bytes = std::fs::read(&target)?;
+            sizes.push(dimensions(&bytes, entry)?);
+        }
+        return Ok(sizes);
+    }
     let file = File::open(path)?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|error| Error::Corrupt(format!("{}: {error}", path.display())))?;

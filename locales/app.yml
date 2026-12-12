@@ -914,3 +914,159 @@ reader.show_controls:
   en: Show Controls
   zh-CN: 显示工具栏
   zh-Hant: 顯示工具列
+reader.bookmark:
+  en: Bookmark
+  zh-CN: 书签
+  zh-Hant: 書籤
+reader.bookmark_added:
+  en: Bookmark saved
+  zh-CN: 已添加书签
+  zh-Hant: 已新增書籤
+reader.bookmark_removed:
+  en: Bookmark removed
+  zh-CN: 已取消书签
+  zh-Hant: 已移除書籤
+reader.bookmarks:
+  en: Bookmarks
+  zh-CN: 书签
+  zh-Hant: 書籤
+reader.bookmarks_empty:
+  en: No bookmarks yet. Press ⌘D or click Bookmark to save your place.
+  zh-CN: 暂无书签。按 ⌘D 或点击顶部书签按钮即可标记当前页。
+  zh-Hant: 暫無書籤。按 ⌘D 或點擊頂部書籤按鈕即可標記目前頁面。
+reader.notes:
+  en: Notes
+  zh-CN: 笔记
+  zh-Hant: 筆記
+reader.add_note:
+  en: Note
+  zh-CN: 笔记
+  zh-Hant: 筆記
+reader.notes_empty:
+  en: No highlights or notes yet. Capture a quote from the toolbar above.
+  zh-CN: 暂无摘录或批注。点击顶部「笔记」即可保存精彩片段与想法。
+  zh-Hant: 暫無摘錄或批註。點擊頂部「筆記」即可儲存精彩片段與想法。
+reader.note_composer_title:
+  en: Highlight & Note
+  zh-CN: 摘录与批注
+  zh-Hant: 摘錄與批註
+reader.note_quote_label:
+  en: Excerpt
+  zh-CN: 摘录内容
+  zh-Hant: 摘錄內容
+reader.note_quote_placeholder:
+  en: Quote from this page…
+  zh-CN: 输入或裁剪当前页摘录…
+  zh-Hant: 輸入或裁剪目前頁面摘錄…
+reader.note_draft_label:
+  en: Note (optional)
+  zh-CN: 批注想法（可选）
+  zh-Hant: 批註想法（選填）
+reader.note_draft_placeholder:
+  en: Write your thoughts…
+  zh-CN: 记下此刻的感受或想法…
+  zh-Hant: 記下此刻的感受或想法…
+reader.note_color:
+  en: Highlight Color
+  zh-CN: 高亮颜色
+  zh-Hant: 高亮顏色
+reader.note_save:
+  en: Save Note
+  zh-CN: 保存笔记
+  zh-Hant: 儲存筆記
+reader.note_saved:
+  en: Highlight & note saved
+  zh-CN: 已保存摘录与笔记
+  zh-Hant: 已儲存摘錄與筆記
+reader.highlight_saved:
+  en: Highlight saved
+  zh-CN: 已高亮所选内容
+  zh-Hant: 已螢光標記所選內容
+reader.selection_note:
+  en: Write Note
+  zh-CN: 写笔记
+  zh-Hant: 寫筆記
+reader.selection_bookmark:
+  en: Bookmark Here
+  zh-CN: 标书签
+  zh-Hant: 加書籤
+reader.export_notes:
+  en: Export Markdown
+  zh-CN: 导出 Markdown
+  zh-Hant: 匯出 Markdown
+reader.notes_exported:
+  en: "Exported to %{path}"
+  zh-CN: "已导出至 %{path}"
+  zh-Hant: "已匯出至 %{path}"
+reader.delete_item:
+  en: Delete
+  zh-CN: 删除
+  zh-Hant: 刪除
+reader.cancel:
+  en: Cancel
+  zh-CN: 取消
+  zh-Hant: 取消
+reader.search:
+  en: Find in Book
+  zh-CN: 书内搜索
+  zh-Hant: 書內搜尋
+reader.search_placeholder:
+  en: Search chapters…
+  zh-CN: 搜索全书正文关键词…
+  zh-Hant: 搜尋全書正文關鍵字…
+reader.search_count:
+  en: "%{count} matches"
+  zh-CN: "共 %{count} 处匹配"
+  zh-Hant: "共 %{count} 處符合"
+reader.search_empty:
+  en: No matching passages found.
+  zh-CN: 未找到匹配段落。
+  zh-Hant: 找不到符合的段落。
+reader.search_hint:
+  en: Type a keyword to search across loaded chapters (⌘F).
+  zh-CN: 输入关键词搜索当前书籍的全部章节（⌘F）。
+  zh-Hant: 輸入關鍵字搜尋目前書籍的全部章節（⌘F）。
+reader.chapter_illustrations:
+  en: "Art (%{count})"
+  zh-CN: "插图 (%{count})"
+  zh-Hant: "插圖 (%{count})"
+reader.view_illustrations:
+  en: "View Illustrations (%{count})"
+  zh-CN: "查看本章插图 (%{count})"
+  zh-Hant: "檢視本章插圖 (%{count})"
+reader.illustration_error:
+  en: Could not decode illustrations in this chapter.
+  zh-CN: 无法解码本章插图。
+  zh-Hant: 無法解碼本章插圖。
+reader.lightbox_close:
+  en: Close
+  zh-CN: 关闭
+  zh-Hant: 關閉
+library.edit_metadata:
+  en: Edit Info…
+  zh-CN: 编辑信息…
+  zh-Hant: 編輯資訊…
+library.field_title:
+  en: Title
+  zh-CN: 书名
+  zh-Hant: 書名
+library.field_author:
+  en: Author
+  zh-CN: 作者
+  zh-Hant: 作者
+library.field_series:
+  en: Series
+  zh-CN: 系列合集
+  zh-Hant: 系列合集
+library.series_placeholder:
+  en: e.g. Monogatari Series
+  zh-CN: 如：物语系列、刀剑神域
+  zh-Hant: 如：物語系列、刀劍神域
+library.field_volume:
+  en: Vol. #
+  zh-CN: 卷号
+  zh-Hant: 卷號
+library.save_metadata:
+  en: Save
+  zh-CN: 保存
+  zh-Hant: 儲存

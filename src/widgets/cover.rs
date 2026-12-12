@@ -150,6 +150,7 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                         BookFormat::Text => "TXT",
                         BookFormat::Epub => "EPUB",
                         BookFormat::Cbz => "CBZ",
+                        BookFormat::Folder => "DIR",
                         BookFormat::Web => "WEB",
                     })
                     .font_family(mono_family())

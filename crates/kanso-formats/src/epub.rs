@@ -74,7 +74,15 @@ pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
         };
         let html = String::from_utf8_lossy(&bytes);
         let body = util::html_to_text(&html);
-        if body.trim().is_empty() {
+        let chapter_dir = entry
+            .rsplit_once('/')
+            .map_or("", |(directory, _)| directory);
+        let illustrations: Vec<String> = extract_image_srcs(&html)
+            .into_iter()
+            .map(|src| resolve(chapter_dir, &src))
+            .filter(|resolved| crate::is_image_entry(resolved) && archive.by_name(resolved).is_ok())
+            .collect();
+        if body.trim().is_empty() && illustrations.is_empty() {
             continue;
         }
         let heading = util::first_element_text(&html, "h1")
@@ -86,6 +94,7 @@ pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
         chapters.push(Chapter {
             title: heading.unwrap_or_else(|| format!("第 {} 章", chapters.len() + 1)),
             body: ChapterBody::Text(body),
+            illustrations,
         });
     }
     if chapters.is_empty() {
@@ -129,6 +138,47 @@ pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
         chapters,
         cover,
     })
+}
+
+/// Extracts image `src` / `href` / `xlink:href` references from `<img ...>`
+/// and `<image ...>` elements in an EPUB XHTML chapter.
+fn extract_image_srcs(html: &str) -> Vec<String> {
+    let mut reader = Reader::from_str(html);
+    reader.config_mut().check_end_names = false;
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(element) | Event::Empty(element)) => {
+                let local = element.local_name();
+                let name = local.as_ref();
+                let src = if name.eq_ignore_ascii_case("img") {
+                    attribute(&element, "src")
+                } else if name.eq_ignore_ascii_case("image") {
+                    attribute(&element, "href").or_else(|| attribute(&element, "xlink:href"))
+                } else {
+                    None
+                };
+                if let Some(src) = src {
+                    let trimmed = src.trim();
+                    if !trimmed.is_empty()
+                        && !trimmed.starts_with("data:")
+                        && !trimmed.starts_with("http://")
+                        && !trimmed.starts_with("https://")
+                    {
+                        let clean = trimmed.split('#').next().unwrap_or(trimmed);
+                        let clean = clean.split('?').next().unwrap_or(clean);
+                        let decoded = util::percent_decode(clean);
+                        if !out.contains(&decoded) {
+                            out.push(decoded);
+                        }
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The package document's path, from `container.xml`.

@@ -8,11 +8,13 @@
 mod book;
 mod error;
 mod library;
+mod notes;
 mod progress;
 mod time;
 
 pub use book::{Book, BookFormat, BookId, BookSource, MediaKind};
 pub use error::{Error, Result};
 pub use library::{Library, Sort};
+pub use notes::{Annotation, Bookmark, HighlightTone, export_notes_markdown};
 pub use progress::{Position, ReadingProgress};
 pub use time::now_ms;

@@ -55,6 +55,8 @@ pub enum BookFormat {
     Epub,
     /// A comic book archive of images, one directory per chapter.
     Cbz,
+    /// A local directory of comic images (one chapter per subdirectory).
+    Folder,
     /// A book read from an online source, without a file of its own.
     Web,
 }
@@ -69,6 +71,7 @@ impl BookFormat {
             Self::Text => "txt",
             Self::Epub => "epub",
             Self::Cbz => "cbz",
+            Self::Folder => "",
             Self::Web => "htm",
         }
     }
@@ -77,7 +80,7 @@ impl BookFormat {
     pub fn media(self) -> MediaKind {
         match self {
             Self::Text | Self::Epub | Self::Web => MediaKind::Text,
-            Self::Cbz => MediaKind::Comic,
+            Self::Cbz | Self::Folder => MediaKind::Comic,
         }
     }
 
@@ -100,6 +103,7 @@ impl BookFormat {
             Self::Text => "TXT",
             Self::Epub => "EPUB",
             Self::Cbz => "CBZ",
+            Self::Folder => "DIR",
             Self::Web => "WEB",
         }
     }
@@ -185,6 +189,12 @@ pub struct Book {
     pub title: String,
     /// The author, when the file or source names one.
     pub author: Option<String>,
+    /// Optional series name for grouping multi-volume novels or manga.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<String>,
+    /// Optional 1-based volume number within [`Self::series`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_index: Option<u32>,
     /// The book's language as a BCP 47 tag (`zh`, `ja`, `en`), when the
     /// importer knows it. The reader picks fonts and line-breaking rules
     /// from it.
@@ -218,6 +228,8 @@ impl Book {
             id: id.into(),
             title: title.into(),
             author: None,
+            series: None,
+            series_index: None,
             language: None,
             format,
             source,
@@ -235,6 +247,34 @@ impl Book {
         let author = author.into();
         self.author = (!author.trim().is_empty()).then_some(author);
         self
+    }
+
+    /// Sets the series name and optional 1-based volume number.
+    #[must_use]
+    pub fn with_series(mut self, series: impl Into<String>, index: Option<u32>) -> Self {
+        let series = series.into();
+        let trimmed = series.trim();
+        if trimmed.is_empty() {
+            self.series = None;
+            self.series_index = None;
+        } else {
+            self.series = Some(trimmed.to_owned());
+            self.series_index = index.filter(|&n| n > 0);
+        }
+        self
+    }
+
+    /// Formats the series badge, e.g. `"Monogatari · #1"` or `"Monogatari"`.
+    pub fn series_label(&self) -> Option<String> {
+        let series = self
+            .series
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        Some(match self.series_index {
+            Some(index) => format!("{series} · #{index}"),
+            None => series.to_owned(),
+        })
     }
 
     /// Sets the language tag.

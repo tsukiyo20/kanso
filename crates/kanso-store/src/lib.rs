@@ -18,7 +18,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use kanso_core::{
-    Book, BookFormat, BookId, BookSource, Error, Library, Position, ReadingProgress, Result,
+    Annotation, Book, BookFormat, BookId, BookSource, Bookmark, Error, HighlightTone, Library,
+    Position, ReadingProgress, Result,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -99,7 +100,7 @@ impl CachedCatalog {
 }
 
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 7;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -115,7 +116,9 @@ CREATE TABLE IF NOT EXISTS books (
     chapter_count INTEGER NOT NULL DEFAULT 0,
     character_count INTEGER NOT NULL DEFAULT 0,
     added_at INTEGER NOT NULL,
-    last_opened_at INTEGER
+    last_opened_at INTEGER,
+    series TEXT,
+    series_index INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS progress (
@@ -160,10 +163,34 @@ CREATE TABLE IF NOT EXISTS remote_images (
         REFERENCES remote_chapters(book_id, url) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS bookmarks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter INTEGER NOT NULL,
+    position TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS annotations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter INTEGER NOT NULL,
+    offset INTEGER NOT NULL,
+    end_offset INTEGER NOT NULL DEFAULT 0,
+    quote TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT 'yellow',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS books_last_opened ON books(last_opened_at DESC);
 CREATE INDEX IF NOT EXISTS progress_updated ON progress(updated_at DESC);
 CREATE INDEX IF NOT EXISTS remote_chapters_order ON remote_chapters(book_id, position);
 CREATE INDEX IF NOT EXISTS remote_images_order ON remote_images(book_id, chapter_url, position);
+CREATE INDEX IF NOT EXISTS bookmarks_book ON bookmarks(book_id, chapter, created_at DESC);
+CREATE INDEX IF NOT EXISTS annotations_book ON annotations(book_id, chapter, offset);
 "#;
 
 /// The library database at a path.
@@ -218,6 +245,18 @@ impl Store {
                 )
                 .map_err(database)?;
         }
+        if version < 6 {
+            ensure_column(&connection, "books", "series", "TEXT")?;
+            ensure_column(&connection, "books", "series_index", "INTEGER")?;
+        }
+        if version < 7 {
+            ensure_column(
+                &connection,
+                "annotations",
+                "end_offset",
+                "INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
         if version < SCHEMA_VERSION {
             connection
                 .pragma_update(None, "user_version", SCHEMA_VERSION)
@@ -237,7 +276,8 @@ impl Store {
             let mut statement = connection
                 .prepare(
                     "SELECT id, title, author, language, format, source, cover,
-                            chapter_count, character_count, added_at, last_opened_at
+                            chapter_count, character_count, added_at, last_opened_at,
+                            series, series_index
                      FROM books",
                 )
                 .map_err(database)?;
@@ -280,8 +320,9 @@ impl Store {
         connection
             .execute(
                 "INSERT INTO books (id, title, author, language, format, source, cover,
-                                    chapter_count, character_count, added_at, last_opened_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                                    chapter_count, character_count, added_at, last_opened_at,
+                                    series, series_index)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT(id) DO UPDATE SET
                      title = excluded.title,
                      author = excluded.author,
@@ -292,7 +333,9 @@ impl Store {
                      chapter_count = excluded.chapter_count,
                      character_count = excluded.character_count,
                      added_at = excluded.added_at,
-                     last_opened_at = excluded.last_opened_at",
+                     last_opened_at = excluded.last_opened_at,
+                     series = excluded.series,
+                     series_index = excluded.series_index",
                 params![
                     book.id.as_str(),
                     book.title.as_str(),
@@ -305,6 +348,8 @@ impl Store {
                     i64::try_from(book.character_count).unwrap_or(i64::MAX),
                     book.added_at,
                     book.last_opened_at,
+                    book.series.as_deref(),
+                    book.series_index.map(i64::from),
                 ],
             )
             .map_err(database)?;
@@ -674,6 +719,170 @@ impl Store {
         Ok(())
     }
 
+    /// Lists every bookmark saved for `book_id`, ordered by chapter and recency.
+    pub fn bookmarks(&self, book_id: &BookId) -> Result<Vec<Bookmark>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, chapter, position, label, created_at
+                 FROM bookmarks
+                 WHERE book_id = ?1
+                 ORDER BY chapter ASC, created_at DESC",
+            )
+            .map_err(database)?;
+        let mut rows = statement.query([book_id.as_str()]).map_err(database)?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next().map_err(database)? {
+            let id: i64 = row.get(0).map_err(database)?;
+            let chapter: i64 = row.get(1).map_err(database)?;
+            let position: String = row.get(2).map_err(database)?;
+            let label: String = row.get(3).map_err(database)?;
+            let created_at: i64 = row.get(4).map_err(database)?;
+            let position: Position = serde_json::from_str(&position).map_err(json)?;
+            items.push(Bookmark {
+                id,
+                book_id: book_id.clone(),
+                chapter: usize::try_from(chapter).unwrap_or(0),
+                position,
+                label,
+                created_at,
+            });
+        }
+        Ok(items)
+    }
+
+    /// Inserts a bookmark and returns its assigned database id.
+    pub fn add_bookmark(&self, bookmark: &Bookmark) -> Result<i64> {
+        let connection = self.connection()?;
+        let position = serde_json::to_string(&bookmark.position).map_err(json)?;
+        connection
+            .execute(
+                "INSERT INTO bookmarks (book_id, chapter, position, label, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    bookmark.book_id.as_str(),
+                    i64::try_from(bookmark.chapter).unwrap_or(i64::MAX),
+                    position,
+                    bookmark.label.as_str(),
+                    bookmark.created_at,
+                ],
+            )
+            .map_err(database)?;
+        Ok(connection.last_insert_rowid())
+    }
+
+    /// Deletes a bookmark by id.
+    pub fn remove_bookmark(&self, id: i64) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute("DELETE FROM bookmarks WHERE id = ?1", [id])
+            .map_err(database)?;
+        Ok(())
+    }
+
+    /// Lists every highlight/note saved for `book_id`, in reading order.
+    pub fn annotations(&self, book_id: &BookId) -> Result<Vec<Annotation>> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, chapter, offset, end_offset, quote, note, color, created_at, updated_at
+                 FROM annotations
+                 WHERE book_id = ?1
+                 ORDER BY chapter ASC, offset ASC, created_at ASC",
+            )
+            .map_err(database)?;
+        let mut rows = statement.query([book_id.as_str()]).map_err(database)?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next().map_err(database)? {
+            let id: i64 = row.get(0).map_err(database)?;
+            let chapter: i64 = row.get(1).map_err(database)?;
+            let offset: i64 = row.get(2).map_err(database)?;
+            let raw_end: i64 = row.get(3).map_err(database)?;
+            let quote: String = row.get(4).map_err(database)?;
+            let note: String = row.get(5).map_err(database)?;
+            let color: String = row.get(6).map_err(database)?;
+            let created_at: i64 = row.get(7).map_err(database)?;
+            let updated_at: i64 = row.get(8).map_err(database)?;
+            let start = u32::try_from(offset).unwrap_or(0);
+            let mut end = u32::try_from(raw_end).unwrap_or(0);
+            if end <= start {
+                end =
+                    start.saturating_add(u32::try_from(quote.encode_utf16().count()).unwrap_or(0));
+            }
+            items.push(Annotation {
+                id,
+                book_id: book_id.clone(),
+                chapter: usize::try_from(chapter).unwrap_or(0),
+                offset: start,
+                end_offset: end,
+                quote,
+                note,
+                color: HighlightTone::parse(&color),
+                created_at,
+                updated_at,
+            });
+        }
+        Ok(items)
+    }
+
+    /// Inserts a highlight/note and returns its assigned database id.
+    pub fn add_annotation(&self, annotation: &Annotation) -> Result<i64> {
+        let connection = self.connection()?;
+        let end_offset = if annotation.end_offset > annotation.offset {
+            annotation.end_offset
+        } else {
+            annotation
+                .offset
+                .saturating_add(u32::try_from(annotation.quote.encode_utf16().count()).unwrap_or(0))
+        };
+        connection
+            .execute(
+                "INSERT INTO annotations
+                    (book_id, chapter, offset, end_offset, quote, note, color, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    annotation.book_id.as_str(),
+                    i64::try_from(annotation.chapter).unwrap_or(i64::MAX),
+                    i64::from(annotation.offset),
+                    i64::from(end_offset),
+                    annotation.quote.as_str(),
+                    annotation.note.as_str(),
+                    annotation.color.as_str(),
+                    annotation.created_at,
+                    annotation.updated_at,
+                ],
+            )
+            .map_err(database)?;
+        Ok(connection.last_insert_rowid())
+    }
+
+    /// Updates a highlight's note text and color.
+    pub fn update_annotation(
+        &self,
+        id: i64,
+        note: &str,
+        color: HighlightTone,
+        updated_at: i64,
+    ) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute(
+                "UPDATE annotations SET note = ?2, color = ?3, updated_at = ?4 WHERE id = ?1",
+                params![id, note, color.as_str(), updated_at],
+            )
+            .map_err(database)?;
+        Ok(())
+    }
+
+    /// Deletes a highlight/note by id.
+    pub fn remove_annotation(&self, id: i64) -> Result<()> {
+        let connection = self.connection()?;
+        connection
+            .execute("DELETE FROM annotations WHERE id = ?1", [id])
+            .map_err(database)?;
+        Ok(())
+    }
+
     /// Removes a book and the reader's place in it.
     pub fn remove_book(&self, id: &BookId) -> Result<()> {
         let connection = self.connection()?;
@@ -712,7 +921,33 @@ fn read_book(row: &rusqlite::Row<'_>) -> Result<Book> {
     book.chapter_count = usize::try_from(row.get::<_, i64>(7).map_err(database)?).unwrap_or(0);
     book.character_count = u64::try_from(row.get::<_, i64>(8).map_err(database)?).unwrap_or(0);
     book.last_opened_at = row.get::<_, Option<i64>>(10).map_err(database)?;
+    book.series = row.get::<_, Option<String>>(11).map_err(database)?;
+    book.series_index = row
+        .get::<_, Option<i64>>(12)
+        .map_err(database)?
+        .and_then(|v| u32::try_from(v).ok())
+        .filter(|&v| v > 0);
     Ok(book)
+}
+
+fn ensure_column(connection: &Connection, table: &str, column: &str, sql_type: &str) -> Result<()> {
+    let mut statement = connection
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(database)?;
+    let mut rows = statement.query([]).map_err(database)?;
+    while let Some(row) = rows.next().map_err(database)? {
+        let name: String = row.get(1).map_err(database)?;
+        if name == column {
+            return Ok(());
+        }
+    }
+    connection
+        .execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {sql_type}"),
+            [],
+        )
+        .map_err(database)?;
+    Ok(())
 }
 
 fn database(error: rusqlite::Error) -> Error {
@@ -1203,5 +1438,54 @@ mod tests {
                 .unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn bookmarks_and_annotations_round_trip_and_cascade_on_remove() {
+        let (_dir, store) = store();
+        let lib = library();
+        let id: BookId = "a".into();
+        store.upsert_book(lib.get(&id).unwrap()).unwrap();
+
+        let bm_id = store
+            .add_bookmark(&Bookmark {
+                id: 0,
+                book_id: id.clone(),
+                chapter: 1,
+                position: Position::Text { utf16_offset: 120 },
+                label: "First line of page".into(),
+                created_at: 1000,
+            })
+            .unwrap();
+        let marks = store.bookmarks(&id).unwrap();
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].id, bm_id);
+        assert_eq!(marks[0].label, "First line of page");
+
+        let note_id = store
+            .add_annotation(&Annotation {
+                id: 0,
+                book_id: id.clone(),
+                chapter: 2,
+                offset: 55,
+                end_offset: 76,
+                quote: "A memorable sentence.".into(),
+                note: "Initial thought".into(),
+                color: HighlightTone::Blue,
+                created_at: 2000,
+                updated_at: 2000,
+            })
+            .unwrap();
+        store
+            .update_annotation(note_id, "Refined thought", HighlightTone::Green, 3000)
+            .unwrap();
+        let notes = store.annotations(&id).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].note, "Refined thought");
+        assert_eq!(notes[0].color, HighlightTone::Green);
+
+        store.remove_book(&id).unwrap();
+        assert!(store.bookmarks(&id).unwrap().is_empty());
+        assert!(store.annotations(&id).unwrap().is_empty());
     }
 }

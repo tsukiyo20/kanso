@@ -78,6 +78,12 @@ impl Pagination {
         self.start_of(self.page)
     }
 
+    /// The UTF-16 offset where the next page starts, or `None` on the last page.
+    pub fn next_start(&self) -> Option<u32> {
+        let next_line = (self.page + 1) * self.per_page;
+        self.lines.get(next_line).copied()
+    }
+
     /// Whether a place is waiting for a layout.
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()

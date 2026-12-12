@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kanso_core::{
-    Book, BookFormat, BookId, BookSource, Library, Position, ReadingProgress, Sort, now_ms,
+    Annotation, Book, BookFormat, BookId, BookSource, Bookmark, HighlightTone, Library, Position,
+    ReadingProgress, Sort, export_notes_markdown, now_ms,
 };
 use kanso_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook, image_dimensions};
 use kanso_sources::{
@@ -25,9 +26,9 @@ use kanso_store::{
     CachedCatalog, CachedChapter, CachedImage, ChapterEntry, CoverCache, ImageCache, ImageFile,
     Store,
 };
-use nsh_core::WheelDelta;
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
+use nsh_core::{Affinity, TextGeometry, TextPosition, WheelDelta};
 
 use crate::comic::{Comic, ComicMode, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
@@ -42,6 +43,95 @@ const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
 
 /// Catalog titles and their one-based chapter numbers, kept for previews.
 type CatalogEntries = Vec<(String, usize)>;
+
+/// Rendered geometry of one saved highlight/note in the current chapter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteMarker {
+    /// The underlying saved highlight or note.
+    pub annotation: Annotation,
+    /// Reflowed line rectangles covering `[offset, end_offset)`.
+    pub rects: Vec<Bounds<Points>>,
+    /// End-of-passage `(x, y)` position for the inline note/highlight badge.
+    pub tail: Point<Points>,
+}
+
+/// Rendered geometry of one saved bookmark in the current chapter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BookmarkMarker {
+    /// The underlying saved bookmark.
+    pub bookmark: Bookmark,
+    /// Reflowed line rectangles highlighting the bookmarked paragraph.
+    pub rects: Vec<Bounds<Points>>,
+    /// End-of-passage `(x, y)` position for the inline bookmark badge.
+    pub tail: Point<Points>,
+}
+
+/// An active mouse text selection inside the open novel chapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextSelection {
+    /// Zero-based chapter index.
+    pub chapter: usize,
+    /// Start UTF-16 offset (inclusive).
+    pub start: u32,
+    /// End UTF-16 offset (exclusive).
+    pub end: u32,
+    /// Extracted selected text.
+    pub quote: String,
+    /// Whether the pointer button is still held down (dragging).
+    pub dragging: bool,
+}
+
+/// One image shown inside the full-screen illustration lightbox.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LightboxImage {
+    /// A cached image file on disk (remote illustrations).
+    File(PathBuf),
+    /// A decoded RGBA image from an EPUB archive.
+    Rgba {
+        /// Width in pixels.
+        width: u32,
+        /// Height in pixels.
+        height: u32,
+        /// Straight 8-bit RGBA pixels.
+        pixels: Arc<[u8]>,
+    },
+}
+
+/// State of the full-screen illustration lightbox.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LightboxState {
+    /// Images in this chapter's illustration gallery.
+    pub items: Vec<LightboxImage>,
+    /// Currently viewed image index.
+    pub index: usize,
+    /// Zoom factor (`1.0` = fit to window).
+    pub zoom: f32,
+}
+
+/// One match from an in-book full-text search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchHit {
+    /// Zero-based chapter index.
+    pub chapter: usize,
+    /// Heading of the matching chapter.
+    pub chapter_title: String,
+    /// UTF-16 offset of the match within the chapter text.
+    pub utf16_offset: u32,
+    /// Short surrounding excerpt for context.
+    pub snippet: String,
+}
+
+/// Which tab is active inside the reader's left drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ContentsTab {
+    /// Chapter table of contents.
+    #[default]
+    Chapters,
+    /// Saved bookmarks for the open book.
+    Bookmarks,
+    /// Saved highlights and reading notes for the open book.
+    Notes,
+}
 
 /// Which screen is in front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +203,8 @@ pub struct OpenedChapter {
     pub url: Option<String>,
     /// A remote chapter's illustrations; empty for text and local chapters.
     pub images: Vec<RemoteImage>,
+    /// Inline illustrations embedded in an EPUB chapter (ZIP entry names).
+    pub epub_images: Vec<String>,
 }
 
 impl From<Chapter> for OpenedChapter {
@@ -122,6 +214,7 @@ impl From<Chapter> for OpenedChapter {
             body: Some(chapter.body),
             url: None,
             images: Vec::new(),
+            epub_images: chapter.illustrations,
         }
     }
 }
@@ -174,6 +267,7 @@ impl Opened {
                         body: None,
                         url: Some(chapter.url),
                         images: Vec::new(),
+                        epub_images: Vec::new(),
                     })
                     .collect(),
             ),
@@ -249,6 +343,46 @@ pub struct AppState {
     pagination: Signal<Pagination>,
     /// Whether the chapter list is open.
     contents: Signal<bool>,
+    /// Active tab inside the reader drawer (Chapters / Bookmarks / Notes).
+    contents_tab: Signal<ContentsTab>,
+    /// Saved bookmarks for the currently open book.
+    bookmarks: Signal<Vec<Bookmark>>,
+    /// Saved highlights and notes for the currently open book.
+    annotations: Signal<Vec<Annotation>>,
+    /// Whether the highlight & note composer popover is open.
+    note_composer_open: Signal<bool>,
+    /// Draft excerpt text in the note composer.
+    note_quote: Signal<String>,
+    /// Draft reader commentary in the note composer.
+    note_draft: Signal<String>,
+    /// Selected highlight color in the note composer.
+    note_color: Signal<HighlightTone>,
+    /// Optional exact UTF-16 `(start, end)` range captured for the note composer.
+    note_range: Rc<Cell<Option<(u32, u32)>>>,
+    /// Saved note currently previewed in a floating popover (hover/click on inline badge).
+    active_note_preview: Signal<Option<Annotation>>,
+    /// Long-pressed comic page `(chapter, page_index)` showing the floating action bar.
+    comic_selection: Signal<Option<(usize, usize)>>,
+    /// Active drag or double-click text selection in the novel reader.
+    text_selection: Signal<Option<TextSelection>>,
+    /// Anchor UTF-16 offset where a pointer drag started.
+    selection_anchor: Rc<Cell<Option<u32>>>,
+    /// Click count recorded on `PressDown` (for double-click paragraph selection).
+    selection_clicks: Rc<Cell<u32>>,
+    /// Incremented whenever `text_geometry` refreshes (resize, font change, chapter load).
+    text_layout_epoch: Signal<u64>,
+    /// Latest laid-out text geometry for hit-testing and highlight rectangles.
+    text_geometry: Rc<RefCell<Option<TextGeometry>>>,
+    /// Monotonic token for auto-dismissing transient HUD notices.
+    notice_token: Rc<Cell<u64>>,
+    /// Whether the in-book full-text search panel is open.
+    reader_search_open: Signal<bool>,
+    /// Current query in the in-book full-text search panel.
+    reader_search_query: Signal<String>,
+    /// Current match list for `reader_search_query`.
+    reader_search_hits: Signal<Vec<SearchHit>>,
+    /// Full-screen illustration lightbox, when open.
+    lightbox: Signal<Option<LightboxState>>,
     /// Whether the reader's `Aa` typography popover is open.
     typography_open: Signal<bool>,
     /// Whether the reader is hiding chrome bars for distraction-free focus.
@@ -287,6 +421,16 @@ pub struct AppState {
     detail_menu_open: Signal<bool>,
     /// Whether the book-detail sheet is asking to confirm removing the book.
     detail_confirm_remove: Signal<bool>,
+    /// Whether the book-detail sheet is editing the book's metadata inline.
+    detail_editing: Signal<bool>,
+    /// Draft title in the metadata editor.
+    edit_title: Signal<String>,
+    /// Draft author in the metadata editor.
+    edit_author: Signal<String>,
+    /// Draft series name in the metadata editor.
+    edit_series: Signal<String>,
+    /// Draft 1-based volume number in the metadata editor.
+    edit_series_index: Signal<String>,
     /// How the book-detail sheet is on screen.
     detail_phase: Signal<DetailPhase>,
     /// The sheet's close button, focused when the sheet finishes opening.
@@ -375,6 +519,8 @@ pub struct AppState {
     source_token: Rc<Cell<u64>>,
     /// Directory where books downloaded from OPDS catalogs are saved.
     downloads_dir: Option<PathBuf>,
+    /// Directory where exported Markdown notes are written.
+    exports_dir: Option<PathBuf>,
     /// The remote chapters being fetched now, by URL.
     remote_inflight: Rc<RefCell<HashSet<String>>>,
     /// The remote chapters whose illustrations are being fetched now.
@@ -435,6 +581,9 @@ impl AppState {
         let downloads_dir = directory
             .as_ref()
             .map(|directory| directory.join("downloads"));
+        let exports_dir = directory
+            .as_ref()
+            .map(|directory| directory.join("exports"));
         let images = directory.map(|directory| ImageCache::new(directory.join("illustrations")));
         let library = store
             .as_ref()
@@ -503,6 +652,26 @@ impl AppState {
             opened: signal(None),
             pagination: signal(Pagination::new()),
             contents: signal(false),
+            contents_tab: signal(ContentsTab::Chapters),
+            bookmarks: signal(Vec::new()),
+            annotations: signal(Vec::new()),
+            note_composer_open: signal(false),
+            note_quote: signal(String::new()),
+            note_draft: signal(String::new()),
+            note_color: signal(HighlightTone::Yellow),
+            note_range: Rc::new(Cell::new(None)),
+            active_note_preview: signal(None),
+            comic_selection: signal(None),
+            text_selection: signal(None),
+            selection_anchor: Rc::new(Cell::new(None)),
+            selection_clicks: Rc::new(Cell::new(0)),
+            text_layout_epoch: signal(0),
+            text_geometry: Rc::new(RefCell::new(None)),
+            notice_token: Rc::new(Cell::new(0)),
+            reader_search_open: signal(false),
+            reader_search_query: signal(String::new()),
+            reader_search_hits: signal(Vec::new()),
+            lightbox: signal(None),
             typography_open: signal(false),
             reader_immersive: signal(false),
             reader_font_size: signal(reader_font_size),
@@ -517,6 +686,11 @@ impl AppState {
             detail_open: signal(false),
             detail_menu_open: signal(false),
             detail_confirm_remove: signal(false),
+            detail_editing: signal(false),
+            edit_title: signal(String::new()),
+            edit_author: signal(String::new()),
+            edit_series: signal(String::new()),
+            edit_series_index: signal(String::new()),
             detail_phase: signal(DetailPhase::Closed),
             detail_close: element_ref(),
             detail_cover: element_ref(),
@@ -561,6 +735,7 @@ impl AppState {
             source_busy_id: signal(None),
             source_token: Rc::new(Cell::new(0)),
             downloads_dir,
+            exports_dir,
             remote_inflight: Rc::new(RefCell::new(HashSet::new())),
             image_inflight: Rc::new(RefCell::new(HashSet::new())),
             open_token: Rc::new(Cell::new(0)),
@@ -1225,6 +1400,7 @@ impl AppState {
         self.detail_phase.set(DetailPhase::Closing);
         self.detail_menu_open.set(false);
         self.detail_confirm_remove.set(false);
+        self.detail_editing.set(false);
         self.hero.set(None);
         let state = self.clone();
         let delay = if reduce_motion() { 120 } else { 170 };
@@ -1243,6 +1419,7 @@ impl AppState {
         self.detail_open.set(false);
         self.detail_menu_open.set(false);
         self.detail_confirm_remove.set(false);
+        self.detail_editing.set(false);
         self.detail_phase.set(DetailPhase::Closed);
         self.hero.set(None);
     }
@@ -1255,6 +1432,108 @@ impl AppState {
     /// Sets whether the book-detail sheet's `···` menu is open.
     pub fn set_detail_menu_open(&self, open: bool) {
         self.detail_menu_open.set(open);
+    }
+
+    /// Whether the book-detail sheet is in inline metadata-editing mode.
+    pub fn detail_editing(&self) -> bool {
+        self.detail_editing.get()
+    }
+
+    /// Draft title in the metadata editor.
+    pub fn edit_title(&self) -> String {
+        self.edit_title.get()
+    }
+
+    /// Updates the draft title in the metadata editor.
+    pub fn set_edit_title(&self, value: &str) {
+        self.edit_title.set(value.to_owned());
+    }
+
+    /// Draft author in the metadata editor.
+    pub fn edit_author(&self) -> String {
+        self.edit_author.get()
+    }
+
+    /// Updates the draft author in the metadata editor.
+    pub fn set_edit_author(&self, value: &str) {
+        self.edit_author.set(value.to_owned());
+    }
+
+    /// Draft series name in the metadata editor.
+    pub fn edit_series(&self) -> String {
+        self.edit_series.get()
+    }
+
+    /// Updates the draft series name in the metadata editor.
+    pub fn set_edit_series(&self, value: &str) {
+        self.edit_series.set(value.to_owned());
+    }
+
+    /// Draft volume number string in the metadata editor.
+    pub fn edit_series_index(&self) -> String {
+        self.edit_series_index.get()
+    }
+
+    /// Updates the draft volume number string in the metadata editor.
+    pub fn set_edit_series_index(&self, value: &str) {
+        self.edit_series_index.set(value.to_owned());
+    }
+
+    /// Enters inline metadata editing for the currently selected book.
+    pub fn begin_edit_metadata(&self) {
+        let Some((book, _)) = self.selected_book() else {
+            return;
+        };
+        self.detail_menu_open.set(false);
+        self.detail_confirm_remove.set(false);
+        self.edit_title.set(book.title);
+        self.edit_author.set(book.author.unwrap_or_default());
+        self.edit_series.set(book.series.unwrap_or_default());
+        self.edit_series_index
+            .set(book.series_index.map(|n| n.to_string()).unwrap_or_default());
+        self.detail_editing.set(true);
+    }
+
+    /// Exits inline metadata editing without saving.
+    pub fn cancel_edit_metadata(&self) {
+        self.detail_editing.set(false);
+    }
+
+    /// Saves the edited metadata for the currently selected book to SQLite.
+    pub fn save_edit_metadata(&self) {
+        let Some((mut book, _)) = self.selected_book() else {
+            self.detail_editing.set(false);
+            return;
+        };
+        let title = self.edit_title.get_untracked().trim().to_owned();
+        if !title.is_empty() {
+            book.title = title;
+        }
+        let author = self.edit_author.get_untracked().trim().to_owned();
+        book.author = (!author.is_empty()).then_some(author);
+        let series = self.edit_series.get_untracked().trim().to_owned();
+        let series_index = self
+            .edit_series_index
+            .get_untracked()
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|&n| n > 0);
+        book = book.with_series(series, series_index);
+
+        let mut library = self.library.get_untracked();
+        library.upsert(book.clone());
+        self.library.set(library);
+        self.save_book(&book);
+        self.detail_editing.set(false);
+    }
+
+    /// Filters the library to show all volumes in `series` and closes the detail sheet.
+    pub fn filter_by_series(&self, series: &str) {
+        self.search.set(series.to_owned());
+        self.filter.set(ShelfFilter::All);
+        self.selected.set(0);
+        self.close_detail();
     }
 
     /// Whether the book-detail sheet is confirming book removal.
@@ -1579,6 +1858,21 @@ impl AppState {
         self.clear_comic();
         self.comic_cache.borrow_mut().clear();
         self.contents.set(false);
+        self.contents_tab.set(ContentsTab::Chapters);
+        self.bookmarks.set(Vec::new());
+        self.annotations.set(Vec::new());
+        self.note_composer_open.set(false);
+        self.note_range.set(None);
+        self.active_note_preview.set(None);
+        self.comic_selection.set(None);
+        self.text_selection.set(None);
+        self.selection_anchor.set(None);
+        *self.text_geometry.borrow_mut() = None;
+        self.clear_notice();
+        self.reader_search_open.set(false);
+        self.reader_search_query.set(String::new());
+        self.reader_search_hits.set(Vec::new());
+        self.lightbox.set(None);
         self.typography_open.set(false);
         self.reader_immersive.set(false);
         self.screen.set(Screen::Library);
@@ -1626,6 +1920,7 @@ impl AppState {
         });
         self.clear_comic();
         self.opened.set(None);
+        self.load_book_notes(&id);
         self.notice.set(None);
         self.screen.set(Screen::Reader);
 
@@ -1693,9 +1988,12 @@ impl AppState {
     /// Asks for files and adds them to the shelf.
     pub fn import(&self) {
         let picked = pick_paths(
-            OpenDialog::files()
+            OpenDialog::files_and_folders()
                 .multiple(true)
-                .filter(FileFilter::new("Books", ["txt", "epub", "cbz"]))
+                .filter(FileFilter::new(
+                    "Books",
+                    ["txt", "epub", "cbz", "zip", "cbr"],
+                ))
                 .button_label("Import"),
         );
         let state = self.clone();
@@ -3083,6 +3381,12 @@ impl AppState {
         }
         opened.chapter = next;
         self.opened.set(Some(opened));
+        self.active_note_preview.set(None);
+        self.comic_selection.set(None);
+        self.text_selection.set(None);
+        self.selection_anchor.set(None);
+        *self.text_geometry.borrow_mut() = None;
+        self.clear_notice();
 
         // Forwards the new chapter starts at its first page; backwards it
         // is read from its end, which the layout reports.
@@ -3127,6 +3431,8 @@ impl AppState {
             return;
         }
         if self.current_is_comic() {
+            self.comic_selection.set(None);
+            self.clear_notice();
             self.turn_comic(delta);
             return;
         }
@@ -3136,6 +3442,10 @@ impl AppState {
         }
         let mut next = pagination;
         if next.turn(delta) {
+            self.active_note_preview.set(None);
+            self.text_selection.set(None);
+            self.selection_anchor.set(None);
+            self.clear_notice();
             self.pagination.set(next);
             self.remember_here();
         } else {
@@ -3192,10 +3502,1097 @@ impl AppState {
     }
 
     /// Shows the chapter list, or hides it.
+    /// Active tab inside the reader's left drawer.
+    pub fn contents_tab(&self) -> ContentsTab {
+        self.contents_tab.get()
+    }
+
+    /// Switches the reader drawer tab.
+    pub fn set_contents_tab(&self, tab: ContentsTab) {
+        self.contents_tab.set(tab);
+    }
+
+    /// Saved bookmarks for the open book.
+    pub fn bookmarks(&self) -> Vec<Bookmark> {
+        self.bookmarks.get()
+    }
+
+    /// Saved highlights and notes for the open book.
+    pub fn annotations(&self) -> Vec<Annotation> {
+        self.annotations.get()
+    }
+
+    /// Whether the highlight/note composer popover is open.
+    pub fn note_composer_open(&self) -> bool {
+        self.note_composer_open.get()
+    }
+
+    /// Current excerpt draft in the note composer.
+    pub fn note_quote(&self) -> String {
+        self.note_quote.get()
+    }
+
+    /// Updates the excerpt draft in the note composer.
+    pub fn set_note_quote(&self, quote: &str) {
+        self.note_quote.set(quote.to_owned());
+    }
+
+    /// Current commentary draft in the note composer.
+    pub fn note_draft(&self) -> String {
+        self.note_draft.get()
+    }
+
+    /// Updates the commentary draft in the note composer.
+    pub fn set_note_draft(&self, note: &str) {
+        self.note_draft.set(note.to_owned());
+    }
+
+    /// Selected highlight color in the note composer.
+    pub fn note_color(&self) -> HighlightTone {
+        self.note_color.get()
+    }
+
+    /// Changes the selected highlight color in the note composer.
+    pub fn set_note_color(&self, color: HighlightTone) {
+        self.note_color.set(color);
+    }
+
+    /// Loads bookmarks and annotations for `book_id` from SQLite.
+    fn load_book_notes(&self, book_id: &BookId) {
+        let Some(store) = self.store.as_ref() else {
+            self.bookmarks.set(Vec::new());
+            self.annotations.set(Vec::new());
+            return;
+        };
+        let marks = store.bookmarks(book_id).unwrap_or_default();
+        let notes = store.annotations(book_id).unwrap_or_default();
+        self.bookmarks.set(marks);
+        self.annotations.set(notes);
+    }
+
+    /// Returns the bookmark matching the reader's current chapter and page, if any.
+    fn current_page_bookmark(&self) -> Option<Bookmark> {
+        let opened = self.opened.get()?;
+        let chapter = opened.chapter;
+        let marks = self.bookmarks.get();
+        if self.current_is_comic() {
+            let page = self.comic.get().page;
+            return marks.into_iter().find(|mark| {
+                mark.chapter == chapter
+                    && matches!(mark.position, Position::Page { index } if index == page)
+            });
+        }
+        let pagination = self.pagination.get();
+        let start = usize::try_from(pagination.start()).unwrap_or(0);
+        let end = pagination
+            .next_start()
+            .and_then(|value| usize::try_from(value).ok());
+        marks.into_iter().find(|mark| {
+            mark.chapter == chapter
+                && match mark.position {
+                    Position::Text { utf16_offset } => {
+                        utf16_offset >= start && end.is_none_or(|limit| utf16_offset < limit)
+                    }
+                    Position::Page { .. } => false,
+                }
+        })
+    }
+
+    /// Extracts a short snippet from the current text page starting at its UTF-16 offset.
+    fn current_page_snippet(&self, max_chars: usize) -> String {
+        let Some(opened) = self.opened.get_untracked() else {
+            return String::new();
+        };
+        let Some(ChapterBody::Text(body)) =
+            opened.current().and_then(|chapter| chapter.body.as_ref())
+        else {
+            return String::new();
+        };
+        let start_utf16 = self.pagination.get_untracked().start() as usize;
+        let mut seen_utf16 = 0usize;
+        let mut byte_start = 0usize;
+        for (idx, ch) in body.char_indices() {
+            if seen_utf16 >= start_utf16 {
+                byte_start = idx;
+                break;
+            }
+            seen_utf16 += ch.len_utf16();
+            byte_start = idx + ch.len_utf8();
+        }
+        let slice = body.get(byte_start..).unwrap_or("");
+        let first_line = slice
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("");
+        let mut out = String::new();
+        for ch in first_line.chars().take(max_chars) {
+            out.push(ch);
+        }
+        if first_line.chars().count() > max_chars {
+            out.push('…');
+        }
+        out
+    }
+
+    /// Shows a brief HUD toast that clears automatically after 2.2 seconds.
+    fn flash_notice(&self, message: SharedString) {
+        let token = self.notice_token.get().wrapping_add(1);
+        self.notice_token.set(token);
+        self.notice.set(Some(message));
+        let state = self.clone();
+        set_timeout(Duration::from_millis(2200), move || {
+            if state.notice_token.get() == token {
+                state.notice.set(None);
+            }
+        });
+    }
+
+    /// Immediately clears any transient HUD toast.
+    fn clear_notice(&self) {
+        let token = self.notice_token.get().wrapping_add(1);
+        self.notice_token.set(token);
+        self.notice.set(None);
+    }
+
+    /// Long-pressed comic `(chapter, page_index)` currently showing the action bar.
+    pub fn comic_selection(&self) -> Option<(usize, usize)> {
+        self.comic_selection.get()
+    }
+
+    /// Opens the floating bookmark/note action bar for a specific comic `page_index`.
+    pub fn open_comic_page_menu(&self, page_index: usize) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        self.comic_selection.set(Some((opened.chapter, page_index)));
+    }
+
+    /// Dismisses the comic page action bar.
+    pub fn clear_comic_selection(&self) {
+        self.comic_selection.set(None);
+    }
+
+    /// Whether a specific comic `page_index` in the current chapter has a bookmark.
+    pub fn is_comic_page_bookmarked(&self, page_index: usize) -> bool {
+        let Some(opened) = self.opened.get() else {
+            return false;
+        };
+        self.bookmarks.get().into_iter().any(|mark| {
+            mark.chapter == opened.chapter
+                && matches!(mark.position, Position::Page { index } if index == page_index)
+        })
+    }
+
+    /// Adds or removes a bookmark on a specific comic `page_index`.
+    pub fn toggle_comic_page_bookmark(&self, page_index: usize) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let existing = self.bookmarks.get_untracked().into_iter().find(|mark| {
+            mark.chapter == opened.chapter
+                && matches!(mark.position, Position::Page { index } if index == page_index)
+        });
+        if let Some(mark) = existing {
+            self.remove_bookmark(mark.id);
+            self.comic_selection.set(None);
+            self.flash_notice(t!("reader.bookmark_removed").into());
+            return;
+        }
+        let bookmark = Bookmark {
+            id: 0,
+            book_id: opened.book.id.clone(),
+            chapter: opened.chapter,
+            position: Position::Page { index: page_index },
+            label: t!(
+                "comic.page_of",
+                page = page_index + 1,
+                total = self.current_comic_total()
+            )
+            .to_string(),
+            created_at: now_ms(),
+        };
+        if let Some(store) = self.store.as_ref()
+            && let Err(error) = store.add_bookmark(&bookmark)
+        {
+            log::warn!("comic bookmark add: {error}");
+            return;
+        }
+        self.load_book_notes(&opened.book.id);
+        self.comic_selection.set(None);
+        self.flash_notice(t!("reader.bookmark_added").into());
+    }
+
+    /// Opens the note composer anchored to a specific comic `page_index`.
+    pub fn open_note_composer_for_comic_page(&self, page_index: usize) {
+        self.typography_open.set(false);
+        self.contents.set(false);
+        self.reader_immersive.set(false);
+        self.comic_selection.set(None);
+        let offset = u32::try_from(page_index).unwrap_or(0);
+        self.note_range.set(Some((offset, offset)));
+        self.note_quote.set(
+            t!(
+                "comic.page_of",
+                page = page_index + 1,
+                total = self.current_comic_total()
+            )
+            .to_string(),
+        );
+        self.note_draft.set(String::new());
+        self.note_color.set(HighlightTone::Yellow);
+        self.note_composer_open.set(true);
+    }
+
+    /// Active text selection in the novel reader, when any.
+    pub fn text_selection(&self) -> Option<TextSelection> {
+        self.text_selection.get()
+    }
+
+    /// Stores the latest `TextGeometry` reported by the prose text engine so
+    /// highlights, bookmark pins, and pointer hit-testing stay locked to the
+    /// reflowed text across font-size and window-size changes.
+    pub fn set_text_geometry(&self, geometry: TextGeometry) {
+        *self.text_geometry.borrow_mut() = Some(geometry);
+        let next = self.text_layout_epoch.get_untracked().wrapping_add(1);
+        self.text_layout_epoch.set(next);
+    }
+
+    /// Starts a pointer text selection at `point` (in the prose text's local
+    /// coordinates, including the current page's vertical offset).
+    pub fn begin_text_select(&self, point: Point<Points>, clicks: u32) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let offset = {
+            let guard = self.text_geometry.borrow();
+            let Some(geometry) = guard.as_ref() else {
+                return;
+            };
+            geometry.hit_test(point).offset
+        };
+        self.selection_anchor.set(Some(offset));
+        self.selection_clicks.set(clicks);
+        self.text_selection.set(Some(TextSelection {
+            chapter: opened.chapter,
+            start: offset,
+            end: offset,
+            quote: String::new(),
+            dragging: true,
+        }));
+    }
+
+    /// Extends an active pointer drag selection to `point`.
+    pub fn drag_text_select(&self, point: Point<Points>) {
+        let Some(anchor) = self.selection_anchor.get() else {
+            return;
+        };
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let focus = {
+            let guard = self.text_geometry.borrow();
+            let Some(geometry) = guard.as_ref() else {
+                return;
+            };
+            geometry.hit_test(point).offset
+        };
+        let (start, end) = if anchor <= focus {
+            (anchor, focus)
+        } else {
+            (focus, anchor)
+        };
+        let quote = self.chapter_slice_utf16(opened.chapter, start, end);
+        self.text_selection.set(Some(TextSelection {
+            chapter: opened.chapter,
+            start,
+            end,
+            quote,
+            dragging: true,
+        }));
+    }
+
+    /// Finishes a pointer selection on true `MouseUp`. Double-clicking selects
+    /// the whole paragraph under `point` and opens the floating highlight/note/
+    /// bookmark toolbar.
+    pub fn end_text_select(&self, point: Point<Points>) {
+        let anchor = self.selection_anchor.take();
+        let clicks = self.selection_clicks.replace(0);
+        let Some(opened) = self.opened.get_untracked() else {
+            self.text_selection.set(None);
+            return;
+        };
+        if let Some(current) = self.text_selection.get_untracked()
+            && current.start < current.end
+            && !current.quote.trim().is_empty()
+        {
+            self.text_selection.set(Some(TextSelection {
+                dragging: false,
+                ..current
+            }));
+            return;
+        }
+        if clicks >= 2 {
+            let offset = anchor.or_else(|| {
+                self.text_geometry
+                    .borrow()
+                    .as_ref()
+                    .map(|g| g.hit_test(point).offset)
+            });
+            if let Some(offset) = offset
+                && let Some(ChapterBody::Text(body)) =
+                    opened.current().and_then(|chapter| chapter.body.as_ref())
+            {
+                let (start, end) = paragraph_bounds_utf16(body, offset);
+                let quote = slice_utf16(body, start, end);
+                if start < end && !quote.trim().is_empty() {
+                    self.text_selection.set(Some(TextSelection {
+                        chapter: opened.chapter,
+                        start,
+                        end,
+                        quote,
+                        dragging: false,
+                    }));
+                    return;
+                }
+            }
+        }
+        self.text_selection.set(None);
+    }
+
+    /// Dismisses the active text selection and its floating action bar.
+    pub fn clear_text_selection(&self) {
+        self.selection_anchor.set(None);
+        self.text_selection.set(None);
+    }
+
+    /// Saves the active text selection directly as a highlight in `tone`.
+    pub fn highlight_selection(&self, tone: HighlightTone) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(sel) = self.text_selection.get_untracked() else {
+            return;
+        };
+        if sel.start >= sel.end || sel.quote.trim().is_empty() {
+            self.clear_text_selection();
+            return;
+        }
+        let now = now_ms();
+        let annotation = Annotation {
+            id: 0,
+            book_id: opened.book.id.clone(),
+            chapter: sel.chapter,
+            offset: sel.start,
+            end_offset: sel.end,
+            quote: sel.quote.trim().to_owned(),
+            note: String::new(),
+            color: tone,
+            created_at: now,
+            updated_at: now,
+        };
+        if let Some(store) = self.store.as_ref()
+            && let Err(error) = store.add_annotation(&annotation)
+        {
+            log::warn!("highlight add: {error}");
+            return;
+        }
+        self.load_book_notes(&opened.book.id);
+        self.clear_text_selection();
+        self.flash_notice(t!("reader.highlight_saved").into());
+    }
+
+    /// Opens the note composer pre-filled with the active text selection's exact
+    /// UTF-16 range and quote.
+    pub fn open_note_composer_from_selection(&self) {
+        let Some(sel) = self.text_selection.get_untracked() else {
+            self.open_note_composer();
+            return;
+        };
+        self.typography_open.set(false);
+        self.contents.set(false);
+        self.reader_immersive.set(false);
+        self.note_range.set(Some((sel.start, sel.end)));
+        self.note_quote.set(sel.quote.trim().to_owned());
+        self.note_draft.set(String::new());
+        self.note_color.set(HighlightTone::Yellow);
+        self.clear_text_selection();
+        self.note_composer_open.set(true);
+    }
+
+    /// Places a bookmark anchored at the active text selection's exact UTF-16
+    /// start offset (immune to font-size repagination).
+    pub fn bookmark_selection(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(sel) = self.text_selection.get_untracked() else {
+            self.toggle_current_bookmark();
+            return;
+        };
+        let mut label = String::new();
+        for ch in sel.quote.trim().chars().take(48) {
+            label.push(if ch == '\n' || ch == '\r' { ' ' } else { ch });
+        }
+        if sel.quote.trim().chars().count() > 48 {
+            label.push('…');
+        }
+        let bookmark = Bookmark {
+            id: 0,
+            book_id: opened.book.id.clone(),
+            chapter: sel.chapter,
+            position: Position::Text {
+                utf16_offset: sel.start as usize,
+            },
+            label,
+            created_at: now_ms(),
+        };
+        if let Some(store) = self.store.as_ref()
+            && let Err(error) = store.add_bookmark(&bookmark)
+        {
+            log::warn!("bookmark add: {error}");
+            return;
+        }
+        self.load_book_notes(&opened.book.id);
+        self.clear_text_selection();
+        self.flash_notice(t!("reader.bookmark_added").into());
+    }
+
+    /// Note currently shown in the inline hover/click preview card, if any.
+    pub fn active_note_preview(&self) -> Option<Annotation> {
+        self.active_note_preview.get()
+    }
+
+    /// Shows the floating preview card for `annotation`.
+    pub fn show_note_preview(&self, annotation: Annotation) {
+        self.active_note_preview.set(Some(annotation));
+    }
+
+    /// Dismisses the floating note preview card.
+    pub fn clear_note_preview(&self) {
+        self.active_note_preview.set(None);
+    }
+
+    /// Returns reflowed highlight rectangles and end-of-passage badge positions
+    /// for every saved annotation in the current chapter.
+    pub fn current_note_markers(&self) -> Vec<NoteMarker> {
+        let _epoch = self.text_layout_epoch.get();
+        let Some(opened) = self.opened.get() else {
+            return Vec::new();
+        };
+        let notes = self.annotations.get();
+        let guard = self.text_geometry.borrow();
+        let Some(geometry) = guard.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for annotation in notes {
+            if annotation.chapter != opened.chapter || annotation.end_offset <= annotation.offset {
+                continue;
+            }
+            let rects: Vec<Bounds<Points>> = geometry
+                .range_rects(annotation.offset..annotation.end_offset)
+                .into_iter()
+                .filter(|r| r.size.width.0 >= 1.0)
+                .collect();
+            let Some(last) = rects.last() else {
+                continue;
+            };
+            let tail = Point {
+                x: Points(last.origin.x.0 + last.size.width.0 + 4.0),
+                y: Points(last.origin.y.0 + (last.size.height.0 - 16.0).max(0.0) * 0.5),
+            };
+            out.push(NoteMarker {
+                annotation,
+                rects,
+                tail,
+            });
+        }
+        out
+    }
+
+    /// Returns reflowed paragraph tint rectangles and end-of-passage badge
+    /// positions for every saved text bookmark in the current chapter.
+    pub fn current_bookmark_markers(&self) -> Vec<BookmarkMarker> {
+        let _epoch = self.text_layout_epoch.get();
+        let Some(opened) = self.opened.get() else {
+            return Vec::new();
+        };
+        let Some(ChapterBody::Text(body)) =
+            opened.current().and_then(|chapter| chapter.body.as_ref())
+        else {
+            return Vec::new();
+        };
+        let marks = self.bookmarks.get();
+        let guard = self.text_geometry.borrow();
+        let Some(geometry) = guard.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for bookmark in marks {
+            if bookmark.chapter != opened.chapter {
+                continue;
+            }
+            let Position::Text { utf16_offset } = bookmark.position else {
+                continue;
+            };
+            let Ok(offset) = u32::try_from(utf16_offset) else {
+                continue;
+            };
+            let (p_start, p_end) = paragraph_bounds_utf16(body, offset);
+            let rects: Vec<Bounds<Points>> = if p_start < p_end {
+                geometry
+                    .range_rects(p_start..p_end)
+                    .into_iter()
+                    .filter(|r| r.size.width.0 >= 1.0)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let tail = if let Some(last) = rects.last() {
+                Point {
+                    x: Points(last.origin.x.0 + last.size.width.0 + 4.0),
+                    y: Points(last.origin.y.0 + (last.size.height.0 - 16.0).max(0.0) * 0.5),
+                }
+            } else if let Some(caret) =
+                geometry.caret_rect(TextPosition::new(offset, Affinity::Downstream))
+            {
+                Point {
+                    x: Points(caret.origin.x.0 + 4.0),
+                    y: Points(caret.origin.y.0 + 2.0),
+                }
+            } else {
+                continue;
+            };
+            out.push(BookmarkMarker {
+                bookmark,
+                rects,
+                tail,
+            });
+        }
+        out
+    }
+
+    /// Returns the reflowed highlight rectangles for the active pointer selection.
+    pub fn current_selection_rects(&self) -> Vec<Bounds<Points>> {
+        let _epoch = self.text_layout_epoch.get();
+        let Some(sel) = self.text_selection.get() else {
+            return Vec::new();
+        };
+        if sel.start >= sel.end {
+            return Vec::new();
+        }
+        let guard = self.text_geometry.borrow();
+        let Some(geometry) = guard.as_ref() else {
+            return Vec::new();
+        };
+        geometry.range_rects(sel.start..sel.end)
+    }
+
+    fn chapter_slice_utf16(&self, chapter_idx: usize, start: u32, end: u32) -> String {
+        let Some(opened) = self.opened.get_untracked() else {
+            return String::new();
+        };
+        let Some(ChapterBody::Text(body)) = opened
+            .chapters
+            .get(chapter_idx)
+            .and_then(|chapter| chapter.body.as_ref())
+        else {
+            return String::new();
+        };
+        slice_utf16(body, start, end)
+    }
+
+    /// Adds or removes a bookmark at the reader's current place.
+    pub fn toggle_current_bookmark(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if let Some(existing) = self.current_page_bookmark() {
+            self.remove_bookmark(existing.id);
+            self.flash_notice(t!("reader.bookmark_removed").into());
+            return;
+        }
+        let (position, label) = if self.current_is_comic() {
+            let page = self.comic.get_untracked().page;
+            (
+                Position::Page { index: page },
+                t!(
+                    "comic.page_of",
+                    page = page + 1,
+                    total = self.current_comic_total()
+                )
+                .to_string(),
+            )
+        } else {
+            let offset = self.pagination.get_untracked().start() as usize;
+            let snippet = self.current_page_snippet(48);
+            (
+                Position::Text {
+                    utf16_offset: offset,
+                },
+                snippet,
+            )
+        };
+        let mut bookmark = Bookmark {
+            id: 0,
+            book_id: opened.book.id.clone(),
+            chapter: opened.chapter,
+            position,
+            label,
+            created_at: now_ms(),
+        };
+        if let Some(store) = self.store.as_ref() {
+            match store.add_bookmark(&bookmark) {
+                Ok(id) => bookmark.id = id,
+                Err(error) => {
+                    log::warn!("bookmark add: {error}");
+                    return;
+                }
+            }
+        }
+        self.load_book_notes(&opened.book.id);
+        self.flash_notice(t!("reader.bookmark_added").into());
+    }
+
+    fn current_comic_total(&self) -> usize {
+        self.opened
+            .get_untracked()
+            .and_then(|opened| {
+                opened
+                    .current()
+                    .and_then(|chapter| match chapter.body.as_ref() {
+                        Some(ChapterBody::Images(pages)) => Some(pages.len()),
+                        _ => None,
+                    })
+            })
+            .unwrap_or(0)
+    }
+
+    /// Removes a bookmark by id.
+    pub fn remove_bookmark(&self, id: i64) {
+        if let Some(store) = self.store.as_ref()
+            && let Err(error) = store.remove_bookmark(id)
+        {
+            log::warn!("bookmark remove: {error}");
+        }
+        if let Some(opened) = self.opened.get_untracked() {
+            self.load_book_notes(&opened.book.id);
+        }
+    }
+
+    /// Jumps to a saved bookmark and closes the drawer.
+    pub fn jump_to_bookmark(&self, bookmark: &Bookmark) {
+        match bookmark.position {
+            Position::Text { utf16_offset } => {
+                let offset = u32::try_from(utf16_offset).unwrap_or(0);
+                self.open_chapter_at(bookmark.chapter, offset);
+            }
+            Position::Page { index } => {
+                self.open_comic_at(bookmark.chapter, index);
+            }
+        }
+    }
+
+    /// Opens the highlight & note composer seeded with the current page's
+    /// first non-empty paragraph (so saving highlights it cleanly in prose).
+    pub fn open_note_composer(&self) {
+        if self.current_is_comic() || self.current_has_images() {
+            return;
+        }
+        self.typography_open.set(false);
+        self.contents.set(false);
+        self.reader_immersive.set(false);
+        let page_start = self.pagination.get_untracked().start();
+        let range = self.opened.get_untracked().and_then(|opened| {
+            let ChapterBody::Text(body) = opened.current()?.body.as_ref()? else {
+                return None;
+            };
+            let (s, e) = paragraph_bounds_utf16(body, page_start);
+            let quote = slice_utf16(body, s, e);
+            if s < e && !quote.trim().is_empty() {
+                Some((s, e, quote))
+            } else {
+                None
+            }
+        });
+        if let Some((s, e, quote)) = range {
+            self.note_range.set(Some((s, e)));
+            self.note_quote.set(quote.trim().to_owned());
+        } else {
+            self.note_range.set(None);
+            self.note_quote.set(self.current_page_snippet(140));
+        }
+        self.note_draft.set(String::new());
+        self.note_color.set(HighlightTone::Yellow);
+        self.note_composer_open.set(true);
+    }
+
+    /// Closes the highlight & note composer without saving.
+    pub fn close_note_composer(&self) {
+        self.note_range.set(None);
+        self.note_composer_open.set(false);
+    }
+
+    /// Persists the draft highlight & note in the composer.
+    pub fn save_annotation(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let quote = self.note_quote.get_untracked().trim().to_owned();
+        let note = self.note_draft.get_untracked().trim().to_owned();
+        if quote.is_empty() && note.is_empty() {
+            self.note_range.set(None);
+            self.note_composer_open.set(false);
+            return;
+        }
+        let final_quote = if quote.is_empty() {
+            self.current_page_snippet(80)
+        } else {
+            quote
+        };
+        let (start, end) = self.note_range.take().unwrap_or_else(|| {
+            let start = self.pagination.get_untracked().start();
+            let len = u32::try_from(final_quote.encode_utf16().count()).unwrap_or(0);
+            (start, start.saturating_add(len))
+        });
+        let now = now_ms();
+        let annotation = Annotation {
+            id: 0,
+            book_id: opened.book.id.clone(),
+            chapter: opened.chapter,
+            offset: start,
+            end_offset: end,
+            quote: final_quote,
+            note,
+            color: self.note_color.get_untracked(),
+            created_at: now,
+            updated_at: now,
+        };
+        if let Some(store) = self.store.as_ref()
+            && let Err(error) = store.add_annotation(&annotation)
+        {
+            log::warn!("annotation add: {error}");
+            return;
+        }
+        self.load_book_notes(&opened.book.id);
+        self.note_composer_open.set(false);
+        self.flash_notice(t!("reader.note_saved").into());
+    }
+
+    /// Removes a saved highlight/note by id.
+    pub fn remove_annotation(&self, id: i64) {
+        if self
+            .active_note_preview
+            .get_untracked()
+            .is_some_and(|preview| preview.id == id)
+        {
+            self.active_note_preview.set(None);
+        }
+        if let Some(store) = self.store.as_ref()
+            && let Err(error) = store.remove_annotation(id)
+        {
+            log::warn!("annotation remove: {error}");
+        }
+        if let Some(opened) = self.opened.get_untracked() {
+            self.load_book_notes(&opened.book.id);
+        }
+    }
+
+    /// Jumps to a saved highlight/note and closes the drawer.
+    pub fn jump_to_annotation(&self, annotation: &Annotation) {
+        if self.current_is_comic() {
+            self.open_comic_at(annotation.chapter, annotation.offset as usize);
+        } else {
+            self.open_chapter_at(annotation.chapter, annotation.offset);
+        }
+    }
+
+    /// Exports the open book's bookmarks and notes to a Markdown file.
+    pub fn export_book_notes(&self) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(dir) = self.exports_dir.as_ref() else {
+            return;
+        };
+        let titles: Vec<String> = opened.chapters.iter().map(|c| c.title.clone()).collect();
+        let marks = self.bookmarks.get_untracked();
+        let notes = self.annotations.get_untracked();
+        let markdown = export_notes_markdown(&opened.book, &titles, &marks, &notes);
+        if let Err(error) = std::fs::create_dir_all(dir) {
+            self.notice.set(Some(error.to_string().into()));
+            return;
+        }
+        let safe_name: String = opened
+            .book
+            .title
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == '-' || c == '_' || c > '\u{7f}' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .take(60)
+            .collect();
+        let filename = format!(
+            "{}-notes.md",
+            if safe_name.is_empty() {
+                "kanso"
+            } else {
+                &safe_name
+            }
+        );
+        let path = dir.join(&filename);
+        match std::fs::write(&path, markdown) {
+            Ok(()) => {
+                self.flash_notice(
+                    t!("reader.notes_exported", path = path.display().to_string())
+                        .to_string()
+                        .into(),
+                );
+            }
+            Err(error) => {
+                self.flash_notice(error.to_string().into());
+            }
+        }
+    }
+
+    /// Opens chapter `index` at a specific UTF-16 `offset` and hides the drawer.
+    pub fn open_chapter_at(&self, index: usize, offset: u32) {
+        let Some(mut opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if index >= opened.chapters.len() {
+            return;
+        }
+        let same_chapter = index == opened.chapter;
+        opened.chapter = index;
+        self.opened.set(Some(opened));
+        self.contents.set(false);
+        self.clear_text_selection();
+        self.clear_notice();
+        if self.current_is_comic() {
+            self.open_comic_at(index, 0);
+            return;
+        }
+        if same_chapter {
+            let lines = self.pagination.get_untracked().lines().to_vec();
+            self.pagination.update(|pagination| {
+                pagination.open_at(offset);
+                if !lines.is_empty() {
+                    pagination.set_lines(lines);
+                }
+            });
+            self.remember_here();
+            return;
+        }
+        self.pagination
+            .update(|pagination| pagination.open_at(offset));
+        self.remember_here();
+        self.ensure_chapter();
+    }
+
+    /// Opens a comic chapter at a specific `page` index and hides the drawer.
+    pub fn open_comic_at(&self, chapter_index: usize, page: usize) {
+        let Some(mut opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if chapter_index >= opened.chapters.len() {
+            return;
+        }
+        opened.chapter = chapter_index;
+        self.opened.set(Some(opened));
+        self.contents.set(false);
+        self.clear_comic();
+        if let Some(ChapterBody::Images(pages)) = self
+            .opened
+            .get_untracked()
+            .and_then(|opened| opened.current().and_then(|chapter| chapter.body.clone()))
+        {
+            let total = pages.len();
+            self.comic
+                .update(|comic| comic.open_at(page.min(total.saturating_sub(1)), total));
+        }
+        self.show_comic();
+        self.remember_here();
+    }
+
+    /// Current full-screen illustration lightbox state, when open.
+    pub fn lightbox(&self) -> Option<LightboxState> {
+        self.lightbox.get()
+    }
+
+    /// How many inline EPUB illustrations the current chapter carries.
+    pub fn current_epub_illustration_count(&self) -> usize {
+        self.opened
+            .get()
+            .and_then(|opened| opened.current().map(|chapter| chapter.epub_images.len()))
+            .unwrap_or(0)
+    }
+
+    /// Opens the full-screen lightbox for a list of on-disk image files.
+    pub fn open_lightbox_files(&self, files: Vec<PathBuf>, index: usize) {
+        if files.is_empty() {
+            return;
+        }
+        let items: Vec<LightboxImage> = files.into_iter().map(LightboxImage::File).collect();
+        let clamped = index.min(items.len().saturating_sub(1));
+        self.lightbox.set(Some(LightboxState {
+            items,
+            index: clamped,
+            zoom: 1.0,
+        }));
+    }
+
+    /// Decodes the current EPUB chapter's inline illustrations off the UI thread
+    /// and opens the full-screen lightbox at `index`.
+    pub fn open_epub_illustrations(&self, index: usize) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let Some(path) = opened.book.source.path().cloned() else {
+            return;
+        };
+        let entries = opened
+            .current()
+            .map(|chapter| chapter.epub_images.clone())
+            .unwrap_or_default();
+        if entries.is_empty() {
+            return;
+        }
+        let state = self.clone();
+        spawn(async move {
+            let decoded: Vec<LightboxImage> = blocking(move || {
+                entries
+                    .into_iter()
+                    .filter_map(|entry| {
+                        kanso_formats::page_image(&path, &entry).ok().map(|page| {
+                            LightboxImage::Rgba {
+                                width: page.width,
+                                height: page.height,
+                                pixels: Arc::from(page.pixels),
+                            }
+                        })
+                    })
+                    .collect()
+            })
+            .await
+            .unwrap_or_default();
+            if decoded.is_empty() {
+                state
+                    .notice
+                    .set(Some(t!("reader.illustration_error").into()));
+                return;
+            }
+            let clamped = index.min(decoded.len().saturating_sub(1));
+            state.lightbox.set(Some(LightboxState {
+                items: decoded,
+                index: clamped,
+                zoom: 1.0,
+            }));
+        });
+    }
+
+    /// Closes the full-screen illustration lightbox.
+    pub fn close_lightbox(&self) {
+        self.lightbox.set(None);
+    }
+
+    /// Steps through illustrations in the lightbox (`-1` previous, `+1` next).
+    pub fn lightbox_step(&self, delta: isize) {
+        self.lightbox.update(|slot| {
+            if let Some(lb) = slot.as_mut() {
+                if lb.items.is_empty() {
+                    return;
+                }
+                let next = lb
+                    .index
+                    .saturating_add_signed(delta)
+                    .min(lb.items.len() - 1);
+                if next != lb.index {
+                    lb.index = next;
+                    lb.zoom = 1.0;
+                }
+            }
+        });
+    }
+
+    /// Scales the lightbox zoom by `factor`, clamped to `[0.5, 4.0]`.
+    pub fn lightbox_zoom(&self, factor: f32) {
+        self.lightbox.update(|slot| {
+            if let Some(lb) = slot.as_mut() {
+                lb.zoom = (lb.zoom * factor).clamp(0.5, 4.0);
+            }
+        });
+    }
+
+    /// Resets the lightbox zoom to `100%`.
+    pub fn lightbox_reset_zoom(&self) {
+        self.lightbox.update(|slot| {
+            if let Some(lb) = slot.as_mut() {
+                lb.zoom = 1.0;
+            }
+        });
+    }
+
+    /// Whether the in-book full-text search panel is open.
+    pub fn reader_search_open(&self) -> bool {
+        self.reader_search_open.get()
+    }
+
+    /// Current query in the in-book search panel.
+    pub fn reader_search_query(&self) -> String {
+        self.reader_search_query.get()
+    }
+
+    /// Current matches for the in-book search query.
+    pub fn reader_search_hits(&self) -> Vec<SearchHit> {
+        self.reader_search_hits.get()
+    }
+
+    /// Opens the in-book full-text search panel (novel mode only).
+    pub fn open_reader_search(&self) {
+        if self.current_is_comic() || self.current_has_images() {
+            return;
+        }
+        self.typography_open.set(false);
+        self.note_composer_open.set(false);
+        self.contents.set(false);
+        self.reader_immersive.set(false);
+        self.reader_search_open.set(true);
+    }
+
+    /// Closes the in-book full-text search panel.
+    pub fn close_reader_search(&self) {
+        self.reader_search_open.set(false);
+    }
+
+    /// Updates the in-book search query and recomputes matches across chapters.
+    pub fn set_reader_search_query(&self, query: &str) {
+        self.reader_search_query.set(query.to_owned());
+        let Some(opened) = self.opened.get_untracked() else {
+            self.reader_search_hits.set(Vec::new());
+            return;
+        };
+        let hits = search_opened_chapters(&opened.chapters, query);
+        self.reader_search_hits.set(hits);
+    }
+
+    /// Jumps to a search match and closes the search panel.
+    pub fn jump_to_search_hit(&self, hit: &SearchHit) {
+        self.reader_search_open.set(false);
+        self.open_chapter_at(hit.chapter, hit.utf16_offset);
+    }
+
     pub fn toggle_contents(&self) {
         let open = !self.contents.get_untracked();
         if open {
             self.typography_open.set(false);
+            self.note_composer_open.set(false);
+            self.reader_search_open.set(false);
             self.reader_immersive.set(false);
         }
         self.contents.set(open);
@@ -3242,6 +4639,13 @@ impl AppState {
         self.ensure_chapter();
     }
 
+    /// Whether a text field or overlay in the reader owns the keyboard.
+    fn reader_has_keyboard(&self) -> bool {
+        self.note_composer_open.get_untracked()
+            || self.reader_search_open.get_untracked()
+            || self.lightbox.get_untracked().is_some()
+    }
+
     /// Whether a text field or an overlay owns the keyboard, so the shelf's
     /// arrow keys must leave it alone.
     fn shelf_has_keyboard(&self) -> bool {
@@ -3281,27 +4685,35 @@ impl AppState {
 
         let next = self.clone();
         on_key_with("right", keys(), move |_| {
+            if next.lightbox.get_untracked().is_some() {
+                next.lightbox_step(1);
+                return;
+            }
             if next.screen.get_untracked() == Screen::Library {
                 if !next.shelf_has_keyboard() {
                     next.select_relative(1);
                 }
-            } else {
+            } else if !next.reader_has_keyboard() {
                 next.turn_page(1);
             }
         });
         let next = self.clone();
         on_key_with("space", keys(), move |_| {
-            if next.screen.get_untracked() == Screen::Reader {
+            if next.screen.get_untracked() == Screen::Reader && !next.reader_has_keyboard() {
                 next.turn_page(1);
             }
         });
         let previous = self.clone();
         on_key_with("left", keys(), move |_| {
+            if previous.lightbox.get_untracked().is_some() {
+                previous.lightbox_step(-1);
+                return;
+            }
             if previous.screen.get_untracked() == Screen::Library {
                 if !previous.shelf_has_keyboard() {
                     previous.select_relative(-1);
                 }
-            } else {
+            } else if !previous.reader_has_keyboard() {
                 previous.turn_page(-1);
             }
         });
@@ -3311,6 +4723,10 @@ impl AppState {
         on_key_with("mod+left", keys(), move |_| previous.turn(-1));
         let list = self.clone();
         on_key_with("escape", keys(), move |_| {
+            if list.detail_editing.get_untracked() {
+                list.cancel_edit_metadata();
+                return;
+            }
             if list.detail_confirm_remove.get_untracked() {
                 list.cancel_remove_book();
                 return;
@@ -3331,6 +4747,30 @@ impl AppState {
                 list.sort_open.set(false);
                 return;
             }
+            if list.lightbox.get_untracked().is_some() {
+                list.close_lightbox();
+                return;
+            }
+            if list.comic_selection.get_untracked().is_some() {
+                list.clear_comic_selection();
+                return;
+            }
+            if list.active_note_preview.get_untracked().is_some() {
+                list.clear_note_preview();
+                return;
+            }
+            if list.text_selection.get_untracked().is_some() {
+                list.clear_text_selection();
+                return;
+            }
+            if list.reader_search_open.get_untracked() {
+                list.close_reader_search();
+                return;
+            }
+            if list.note_composer_open.get_untracked() {
+                list.close_note_composer();
+                return;
+            }
             if list.typography_open.get_untracked() {
                 list.close_typography();
                 return;
@@ -3349,12 +4789,24 @@ impl AppState {
         });
         let focus = self.clone();
         on_key_with("f", keys(), move |_| {
-            if focus.screen.get_untracked() == Screen::Reader {
+            if focus.screen.get_untracked() == Screen::Reader && !focus.reader_has_keyboard() {
                 focus.toggle_reader_immersive();
             }
         });
+        let bookmark = self.clone();
+        on_key_with("mod+d", keys(), move |_| {
+            if bookmark.screen.get_untracked() == Screen::Reader {
+                bookmark.toggle_current_bookmark();
+            }
+        });
         let search = self.clone();
-        on_key_with("mod+f", keys(), move |_| search.focus_search());
+        on_key_with("mod+f", keys(), move |_| {
+            if search.screen.get_untracked() == Screen::Reader {
+                search.open_reader_search();
+            } else {
+                search.focus_search();
+            }
+        });
         let settings = self.clone();
         on_key_with("mod+,", keys(), move |_| settings.open_settings());
         let gallery = self.clone();
@@ -3404,19 +4856,25 @@ impl AppState {
         });
         let zoom_in = self.clone();
         on_key_with("plus", keys(), move |_| {
-            if zoom_in.current_is_comic() {
+            if zoom_in.lightbox.get_untracked().is_some() {
+                zoom_in.lightbox_zoom(1.25);
+            } else if zoom_in.current_is_comic() {
                 zoom_in.zoom_comic(1.25);
             }
         });
         let zoom_out = self.clone();
         on_key_with("minus", keys(), move |_| {
-            if zoom_out.current_is_comic() {
+            if zoom_out.lightbox.get_untracked().is_some() {
+                zoom_out.lightbox_zoom(0.8);
+            } else if zoom_out.current_is_comic() {
                 zoom_out.zoom_comic(0.8);
             }
         });
         let zoom_reset = self.clone();
         on_key_with("0", keys(), move |_| {
-            if zoom_reset.current_is_comic() {
+            if zoom_reset.lightbox.get_untracked().is_some() {
+                zoom_reset.lightbox_reset_zoom();
+            } else if zoom_reset.current_is_comic() {
                 zoom_reset.set_comic_zoom(1.0);
             }
         });
@@ -3987,6 +5445,7 @@ fn merge_catalog(opened: &Opened, chapters: &[RemoteChapterRef]) -> (Vec<OpenedC
             body: bodies.get(&chapter.url).cloned(),
             url: Some(chapter.url.clone()),
             images: images.get(&chapter.url).cloned().unwrap_or_default(),
+            epub_images: Vec::new(),
         })
         .collect();
     let chapter = current
@@ -4069,7 +5528,7 @@ fn short_cite(title: &str) -> String {
         .to_owned()
 }
 
-/// Whether `book` is what the search field asks for: a title or an author
+/// Whether `book` is what the search field asks for: a title, author, or series
 /// that contains the query, case aside.
 fn matches(book: &Book, query: &str) -> bool {
     let query = query.trim().to_lowercase();
@@ -4079,6 +5538,10 @@ fn matches(book: &Book, query: &str) -> bool {
             .author
             .as_deref()
             .is_some_and(|author| author.to_lowercase().contains(&query))
+        || book
+            .series
+            .as_deref()
+            .is_some_and(|series| series.to_lowercase().contains(&query))
 }
 
 /// Whether a shelf filter shows `book`, given the reader's place in it.
@@ -4091,6 +5554,137 @@ fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgres
         ShelfFilter::Finished => finished,
         ShelfFilter::Local => matches!(book.source, BookSource::Local { .. }),
         ShelfFilter::Remote => matches!(book.format, BookFormat::Web),
+    }
+}
+
+/// Searches loaded text chapters for `query` (case-insensitive) and returns up
+/// to 200 matches with UTF-16 offsets and short surrounding context snippets.
+fn search_opened_chapters(chapters: &[OpenedChapter], query: &str) -> Vec<SearchHit> {
+    const MAX_TOTAL: usize = 200;
+    const MAX_PER_CHAPTER: usize = 30;
+    const CONTEXT_CHARS: usize = 22;
+
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let needle_chars: Vec<char> = needle.chars().collect();
+    let needle_len = needle_chars.len();
+    let mut hits = Vec::new();
+
+    for (chapter_idx, chapter) in chapters.iter().enumerate() {
+        let Some(ChapterBody::Text(body)) = chapter.body.as_ref() else {
+            continue;
+        };
+        let orig_chars: Vec<char> = body.chars().collect();
+        let lower_chars: Vec<char> = orig_chars
+            .iter()
+            .map(|ch| ch.to_lowercase().next().unwrap_or(*ch))
+            .collect();
+        if lower_chars.len() < needle_len {
+            continue;
+        }
+        let mut utf16_prefix = Vec::with_capacity(orig_chars.len() + 1);
+        let mut acc = 0usize;
+        utf16_prefix.push(0);
+        for &ch in &orig_chars {
+            acc += ch.len_utf16();
+            utf16_prefix.push(acc);
+        }
+
+        let mut chapter_hits = 0usize;
+        let mut pos = 0usize;
+        while pos + needle_len <= lower_chars.len() {
+            if lower_chars[pos..pos + needle_len] == needle_chars[..] {
+                let start = pos.saturating_sub(CONTEXT_CHARS);
+                let end = (pos + needle_len + CONTEXT_CHARS).min(orig_chars.len());
+                let mut snippet = String::new();
+                if start > 0 {
+                    snippet.push('…');
+                }
+                for &ch in &orig_chars[start..end] {
+                    if ch == '\n' || ch == '\r' {
+                        snippet.push(' ');
+                    } else {
+                        snippet.push(ch);
+                    }
+                }
+                if end < orig_chars.len() {
+                    snippet.push('…');
+                }
+                hits.push(SearchHit {
+                    chapter: chapter_idx,
+                    chapter_title: chapter.title.clone(),
+                    utf16_offset: u32::try_from(utf16_prefix[pos]).unwrap_or(u32::MAX),
+                    snippet: snippet.trim().to_owned(),
+                });
+                chapter_hits += 1;
+                if hits.len() >= MAX_TOTAL || chapter_hits >= MAX_PER_CHAPTER {
+                    break;
+                }
+                pos += needle_len;
+            } else {
+                pos += 1;
+            }
+        }
+        if hits.len() >= MAX_TOTAL {
+            break;
+        }
+    }
+    hits
+}
+
+/// Extracts the substring spanning UTF-16 offsets `[start, end)`.
+fn slice_utf16(text: &str, start: u32, end: u32) -> String {
+    if start >= end {
+        return String::new();
+    }
+    let start = start as usize;
+    let end = end as usize;
+    let mut pos = 0usize;
+    let mut out = String::new();
+    for ch in text.chars() {
+        let len = ch.len_utf16();
+        let next = pos + len;
+        if next > start && pos < end {
+            out.push(ch);
+        }
+        pos = next;
+        if pos >= end {
+            break;
+        }
+    }
+    out
+}
+
+/// Finds the enclosing paragraph's UTF-16 `(start, end)` around `offset`.
+fn paragraph_bounds_utf16(text: &str, offset: u32) -> (u32, u32) {
+    let target = offset as usize;
+    let mut para_start = 0usize;
+    let mut pos = 0usize;
+    let mut found = false;
+    for ch in text.chars() {
+        let len = ch.len_utf16();
+        if ch == '\n' {
+            if pos >= target {
+                return (
+                    u32::try_from(para_start).unwrap_or(u32::MAX),
+                    u32::try_from(pos).unwrap_or(u32::MAX),
+                );
+            }
+            para_start = pos + len;
+        } else if pos >= target {
+            found = true;
+        }
+        pos += len;
+    }
+    if found || para_start < pos {
+        (
+            u32::try_from(para_start).unwrap_or(u32::MAX),
+            u32::try_from(pos).unwrap_or(u32::MAX),
+        )
+    } else {
+        (0, 0)
     }
 }
 
@@ -4183,6 +5777,7 @@ mod tests {
                     body: Some(ChapterBody::Text("first".to_owned())),
                     url: Some("https://example.test/1.htm".to_owned()),
                     images: Vec::new(),
+                    epub_images: Vec::new(),
                 },
                 OpenedChapter {
                     title: "Two".to_owned(),
@@ -4195,6 +5790,7 @@ mod tests {
                         width: 100,
                         height: 200,
                     }],
+                    epub_images: Vec::new(),
                 },
             ]),
             chapter: 1,
@@ -4250,5 +5846,43 @@ mod tests {
         assert_eq!(chapter.title, "Two");
         assert_eq!(chapter.body, None);
         assert_eq!(chapter.url.as_deref(), Some("https://example.test/2.htm"));
+    }
+
+    #[test]
+    fn in_book_search_finds_utf16_offsets_across_chapters() {
+        let chapters = vec![
+            OpenedChapter {
+                title: "序章".into(),
+                body: Some(ChapterBody::Text("雪国的列车穿过长长的隧道。".into())),
+                url: None,
+                images: Vec::new(),
+                epub_images: Vec::new(),
+            },
+            OpenedChapter {
+                title: "Chapter 2".into(),
+                body: Some(ChapterBody::Text("Into the SNOW Country again.".into())),
+                url: None,
+                images: Vec::new(),
+                epub_images: Vec::new(),
+            },
+        ];
+        let hits = search_opened_chapters(&chapters, "隧道");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chapter, 0);
+        assert_eq!(hits[0].utf16_offset, 10);
+        assert!(hits[0].snippet.contains("隧道"));
+
+        let hits = search_opened_chapters(&chapters, "snow");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chapter, 1);
+        assert_eq!(hits[0].utf16_offset, 9);
+    }
+
+    #[test]
+    fn utf16_slice_and_paragraph_bounds_follow_character_offsets() {
+        let text = "第一段内容。\n第二段内容在这里。\n第三段。";
+        let (start, end) = paragraph_bounds_utf16(text, 9);
+        assert_eq!(slice_utf16(text, start, end), "第二段内容在这里。");
+        assert_eq!(slice_utf16(text, 0, 3), "第一段");
     }
 }

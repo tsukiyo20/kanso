@@ -10,20 +10,23 @@
 //! hold, rounded down to a multiple of the line height, so a page boundary
 //! never cuts a line in half.
 
-use kanso_core::BookFormat;
+use kanso_core::{BookFormat, HighlightTone, Position};
 use kanso_formats::ChapterBody;
+use nsh_core::element::{ImageSrc, input};
 use nsh_core::prelude::*;
 
 use crate::preferences::{FONT_SIZE_MAX, FONT_SIZE_MIN, LineSpacing, ReaderPaper};
-use crate::state::AppState;
+use crate::state::{AppState, ContentsTab, LightboxImage};
 use crate::theme::book_family;
 use crate::ui::button;
-use crate::ui::icon::Glyph;
+use crate::ui::icon::{Glyph, icon};
+use crate::ui::segmented;
 use crate::ui::surface;
 use crate::ui::titlebar;
 use crate::ui::tokens::{
-    accent_tint, card_shadow, clear, mono_family, overlay_surface, palette, radius,
-    reader_paper_colors, reader_paper_swatch, scrim, space, type_size,
+    accent_tint, bookmark_tint, card_shadow, clear, highlight_swatch, highlight_tint, mono_family,
+    overlay_surface, palette, radius, reader_paper_colors, reader_paper_swatch, scrim, space,
+    type_size,
 };
 
 /// The book's measure: how wide a page is, in points.
@@ -75,6 +78,12 @@ pub fn reader(state: AppState) -> impl IntoElement {
     let footer_state = state.clone();
     let toc_state = state.clone();
     let typo_state = state.clone();
+    let note_state = state.clone();
+    let preview_state = state.clone();
+    let search_state = state.clone();
+    let selection_state = state.clone();
+    let comic_sel_state = state.clone();
+    let lightbox_state = state.clone();
     let focus_pill_state = state.clone();
     let measure = signal(MEASURE);
     let body_height = signal(0.0_f32);
@@ -119,8 +128,18 @@ pub fn reader(state: AppState) -> impl IntoElement {
             }
         }))
         .child(dynamic(move || immersive_pill(focus_pill_state.clone())))
+        .child(dynamic(move || {
+            selection_bar_overlay(selection_state.clone())
+        }))
+        .child(dynamic(move || {
+            comic_selection_bar_overlay(comic_sel_state.clone())
+        }))
+        .child(dynamic(move || note_preview_overlay(preview_state.clone())))
         .child(dynamic(move || typography_overlay(typo_state.clone())))
+        .child(dynamic(move || note_composer_overlay(note_state.clone())))
+        .child(dynamic(move || search_overlay(search_state.clone())))
         .child(dynamic(move || contents_overlay(toc_state.clone())))
+        .child(dynamic(move || lightbox_overlay(lightbox_state.clone())))
 }
 
 /// The bar above the page: the way back, left-aligned contents toggle, book
@@ -130,6 +149,8 @@ fn top_bar(state: AppState) -> impl IntoElement {
     let back = state.clone();
     let contents = state.clone();
     let title = state.clone();
+    let find = state.clone();
+    let art = state.clone();
     let typo = state.clone();
     let counter = state.clone();
     let previous = state.clone();
@@ -183,6 +204,48 @@ fn top_bar(state: AppState) -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap(px(space::XS))
+                        .child(dynamic(move || {
+                            let count = art.current_epub_illustration_count();
+                            if count == 0 {
+                                return view().into_element();
+                            }
+                            let open = art.clone();
+                            button::chip(
+                                t!("reader.chapter_illustrations", count = count).to_string(),
+                                art.lightbox().is_some(),
+                                move || open.open_epub_illustrations(0),
+                            )
+                            .into_element()
+                        }))
+                        .child(dynamic(move || {
+                            if find.current_is_comic() || find.current_has_images() {
+                                return view().into_element();
+                            }
+                            let active = find.reader_search_open();
+                            let open = find.clone();
+                            button::content(
+                                t!("reader.search").to_string(),
+                                active,
+                                move || open.open_reader_search(),
+                                view()
+                                    .w(px(28.0))
+                                    .h(px(28.0))
+                                    .rounded(px(radius::CONTROL))
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(if active { accent_tint() } else { clear() })
+                                    .child(icon(
+                                        Glyph::Search,
+                                        14.0,
+                                        if active {
+                                            crate::ui::tokens::palette().accent
+                                        } else {
+                                            crate::ui::tokens::palette().muted
+                                        },
+                                    )),
+                            )
+                            .into_element()
+                        }))
                         .child(dynamic(move || {
                             if typo.current_is_comic() || typo.current_has_images() {
                                 return view().into_element();
@@ -293,7 +356,6 @@ fn page(state: AppState, measure: f32) -> View {
     let paper = state.reader_paper();
     let (paper_bg, prose_ink, paper_muted) = reader_paper_colors(paper);
     let opened = state.opened();
-    let toggle_focus = state.clone();
     let sheet = view()
         .w(px(measure))
         .px(px(SHEET_PADDING_X))
@@ -301,8 +363,7 @@ fn page(state: AppState, measure: f32) -> View {
         .rounded(px(radius::CARD))
         .bg(paper_bg)
         .shadow(card_shadow())
-        .flex_col()
-        .on_press(move || toggle_focus.toggle_reader_immersive());
+        .flex_col();
 
     let Some(opened) = opened else {
         let notice = state.notice();
@@ -326,9 +387,28 @@ fn page(state: AppState, measure: f32) -> View {
     let heading = chapter
         .as_ref()
         .map_or_else(String::new, |chapter| chapter.title.clone());
+    let epub_art_count = chapter
+        .as_ref()
+        .map_or(0, |chapter| chapter.epub_images.len());
     let content = match chapter.and_then(|chapter| chapter.body) {
-        Some(ChapterBody::Text(body)) if body.trim().is_empty() => empty_chapter(),
-        Some(ChapterBody::Text(body)) => text_column(state.clone(), body, prose_ink),
+        Some(ChapterBody::Text(body)) if body.trim().is_empty() => {
+            if epub_art_count > 0 {
+                let open_art = state.clone();
+                view()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(space::MD))
+                    .child(button::primary(
+                        t!("reader.view_illustrations", count = epub_art_count).to_string(),
+                        None,
+                        move || open_art.open_epub_illustrations(0),
+                    ))
+            } else {
+                empty_chapter()
+            }
+        }
+        Some(ChapterBody::Text(body)) => text_column(state.clone(), body, prose_ink, measure),
         Some(ChapterBody::Images(_)) => view().flex_1().items_center().justify_center().child(
             text(move || t!("reader.no_text"))
                 .text_size(px(type_size::SUBHEAD))
@@ -372,6 +452,11 @@ fn illustration(state: AppState, measure: f32) -> View {
         .items_center()
         .gap(px(18.0))
         .py(px(22.0));
+    let ready_files: Vec<std::path::PathBuf> = images
+        .iter()
+        .filter_map(|pic| pic.path().cloned())
+        .collect();
+    let mut ready_index = 0usize;
     for (index, picture) in images.iter().enumerate() {
         column = if let Some(path) = picture.path() {
             let ratio = if picture.height > 0 {
@@ -379,12 +464,17 @@ fn illustration(state: AppState, measure: f32) -> View {
             } else {
                 2.0 / 3.0
             };
+            let open_state = state.clone();
+            let files = ready_files.clone();
+            let target_idx = ready_index;
+            ready_index += 1;
             column.child(
                 view()
                     .w_full()
                     .rounded(px(radius::SM))
                     .overflow_hidden()
                     .shadow_md()
+                    .on_press(move || open_state.open_lightbox_files(files.clone(), target_idx))
                     .child(
                         image(path.to_string_lossy().into_owned())
                             .w_full()
@@ -487,34 +577,408 @@ fn chapter_loading(state: AppState) -> View {
         })
 }
 
-/// The chapter's text as a tall column behind the page's window.
-fn text_column(state: AppState, body: String, ink: AdaptiveColor) -> View {
+/// The chapter's text as a tall column behind the page's window, with live
+/// reflowing highlight bands, bookmark margin pins, and pointer drag /
+/// double-click paragraph selection.
+fn text_column(state: AppState, body: String, ink: AdaptiveColor, measure: f32) -> View {
     let font_size = state.reader_font_size();
     let line_height = line_height_for(font_size, state.reader_spacing());
     let indent = 2.0 * font_size;
     let pagination = state.pagination();
     let page_height = (pagination.per_page() as f32) * line_height;
     let offset = page_height * pagination.page() as f32;
-    let laid_out = state;
-    view().h(px(page_height)).w_full().overflow_hidden().child(
-        view().w_full().translate_y(px(-offset)).child(
-            text(body)
-                .font_family(book_family())
-                .text_size(px(font_size))
-                .line_height(px(line_height))
-                .text_indent(px(indent))
-                .text_justify()
-                .text_color(ink)
-                .on_text_layout(move |geometry: &nsh_core::TextGeometry| {
-                    let lines = geometry
-                        .lines()
-                        .iter()
-                        .map(|line| line.start)
-                        .collect::<Vec<u32>>();
-                    laid_out.set_lines(lines);
-                }),
-        ),
-    )
+    let max_badge_x = (measure - 2.0 * SHEET_PADDING_X - 20.0).max(0.0);
+    let laid_out = state.clone();
+    let down = state.clone();
+    let moving = state.clone();
+    let up = state.clone();
+    let bg_state = state.clone();
+    let badge_state = state;
+
+    view()
+        .test_id("reader-prose")
+        .h(px(page_height))
+        .w_full()
+        .overflow_hidden()
+        .relative()
+        .cursor(Cursor::Text)
+        .on_press_down(move |event: &PressEvent| {
+            let p = Point {
+                x: event.position.x,
+                y: Points(event.position.y.0 + offset),
+            };
+            down.begin_text_select(p, event.clicks);
+        })
+        .on_mouse_move(move |event: &MouseEvent| {
+            if event.pressed_button.is_some() {
+                let p = Point {
+                    x: event.position.x,
+                    y: Points(event.position.y.0 + offset),
+                };
+                moving.drag_text_select(p);
+            }
+        })
+        .on_mouse_up(move |event: &MouseEvent| {
+            let p = Point {
+                x: event.position.x,
+                y: Points(event.position.y.0 + offset),
+            };
+            up.end_text_select(p);
+        })
+        .child(
+            view()
+                .w_full()
+                .relative()
+                .translate_y(px(-offset))
+                .child(dynamic(move || {
+                    let bookmarks = bg_state.current_bookmark_markers();
+                    let notes = bg_state.current_note_markers();
+                    let selection = bg_state.current_selection_rects();
+                    let mut layer = view()
+                        .absolute()
+                        .inset_0()
+                        .pointer_events(PointerEvents::None);
+                    for bm in bookmarks {
+                        for rect in bm.rects {
+                            layer = layer.child(
+                                view()
+                                    .absolute()
+                                    .left(px(rect.origin.x.0))
+                                    .top(px(rect.origin.y.0 + 1.0))
+                                    .w(px(rect.size.width.0))
+                                    .h(px((rect.size.height.0 - 2.0).max(4.0)))
+                                    .rounded(px(3.0))
+                                    .bg(bookmark_tint()),
+                            );
+                        }
+                    }
+                    for marker in notes {
+                        let tone = marker.annotation.color;
+                        for rect in marker.rects {
+                            layer = layer.child(
+                                view()
+                                    .absolute()
+                                    .left(px(rect.origin.x.0))
+                                    .top(px(rect.origin.y.0 + 1.0))
+                                    .w(px(rect.size.width.0))
+                                    .h(px((rect.size.height.0 - 2.0).max(4.0)))
+                                    .rounded(px(3.0))
+                                    .bg(highlight_tint(tone)),
+                            );
+                        }
+                    }
+                    for rect in selection {
+                        if rect.size.width.0 < 1.0 {
+                            continue;
+                        }
+                        layer = layer.child(
+                            view()
+                                .absolute()
+                                .left(px(rect.origin.x.0))
+                                .top(px(rect.origin.y.0 + 1.0))
+                                .w(px(rect.size.width.0))
+                                .h(px((rect.size.height.0 - 2.0).max(4.0)))
+                                .rounded(px(3.0))
+                                .bg(accent_tint()),
+                        );
+                    }
+                    layer
+                }))
+                .child(
+                    text(body)
+                        .font_family(book_family())
+                        .text_size(px(font_size))
+                        .line_height(px(line_height))
+                        .text_indent(px(indent))
+                        .text_justify()
+                        .text_color(ink)
+                        .on_text_layout(move |geometry: &nsh_core::TextGeometry| {
+                            let lines = geometry
+                                .lines()
+                                .iter()
+                                .map(|line| line.start)
+                                .collect::<Vec<u32>>();
+                            laid_out.set_lines(lines);
+                            laid_out.set_text_geometry(geometry.clone());
+                        }),
+                )
+                .child(dynamic(move || {
+                    let bookmarks = badge_state.current_bookmark_markers();
+                    let notes = badge_state.current_note_markers();
+                    let palette = crate::ui::tokens::palette();
+                    let mut layer = view()
+                        .absolute()
+                        .inset_0()
+                        .pointer_events(PointerEvents::BoxNone);
+                    for bm in bookmarks {
+                        let x = bm.tail.x.0.min(max_badge_x);
+                        let y = bm.tail.y.0;
+                        layer = layer.child(
+                            view()
+                                .absolute()
+                                .left(px(x))
+                                .top(px(y))
+                                .w(px(16.0))
+                                .h(px(16.0))
+                                .rounded(px(4.0))
+                                .bg(accent_tint())
+                                .items_center()
+                                .justify_center()
+                                .pointer_events(PointerEvents::None)
+                                .child(icon(Glyph::Bookmark, 10.0, palette.accent)),
+                        );
+                    }
+                    for marker in notes {
+                        let x = marker.tail.x.0.min(max_badge_x);
+                        let y = marker.tail.y.0;
+                        let has_note = !marker.annotation.note.trim().is_empty();
+                        let tone = marker.annotation.color;
+                        if has_note {
+                            let hover_state = badge_state.clone();
+                            let hover_note = marker.annotation.clone();
+                            let click_state = badge_state.clone();
+                            let click_note = marker.annotation.clone();
+                            layer = layer.child(
+                                view()
+                                    .absolute()
+                                    .left(px(x))
+                                    .top(px(y))
+                                    .w(px(18.0))
+                                    .h(px(16.0))
+                                    .rounded(px(4.0))
+                                    .bg(highlight_swatch(tone))
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor(Cursor::Pointer)
+                                    .on_mouse_enter(move |_: &MouseEvent| {
+                                        hover_state.show_note_preview(hover_note.clone());
+                                    })
+                                    .on_press(move || {
+                                        click_state.show_note_preview(click_note.clone());
+                                    })
+                                    .child(
+                                        text("注")
+                                            .text_size(px(9.5))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(palette.paper),
+                                    ),
+                            );
+                        } else {
+                            let click_state = badge_state.clone();
+                            let click_note = marker.annotation.clone();
+                            layer = layer.child(
+                                view()
+                                    .absolute()
+                                    .left(px(x))
+                                    .top(px(y + 3.0))
+                                    .w(px(10.0))
+                                    .h(px(10.0))
+                                    .rounded_full()
+                                    .bg(highlight_swatch(tone))
+                                    .cursor(Cursor::Pointer)
+                                    .on_press(move || {
+                                        click_state.show_note_preview(click_note.clone());
+                                    }),
+                            );
+                        }
+                    }
+                    layer
+                })),
+        )
+}
+
+/// Floating Liquid Glass action capsule shown when long-pressing any comic
+/// page (single, spread, or vertical strip): bookmark that exact page or write
+/// a note for it.
+fn comic_selection_bar_overlay(state: AppState) -> View {
+    let Some((_, page_index)) = state.comic_selection() else {
+        return view();
+    };
+    let palette = palette();
+    let bookmarked = state.is_comic_page_bookmarked(page_index);
+    let bm_label = if bookmarked {
+        t!("reader.bookmark_removed").to_string()
+    } else {
+        t!("reader.selection_bookmark").to_string()
+    };
+    let bm_state = state.clone();
+    let note_state = state.clone();
+    let close_state = state;
+
+    let bar = surface::glass_pill(
+        view()
+            .h(px(38.0))
+            .px(px(space::MD))
+            .flex_row()
+            .items_center()
+            .gap(px(space::SM))
+            .child(
+                text(format!("P.{}", page_index + 1))
+                    .font_family(mono_family())
+                    .text_size(px(type_size::CAPTION))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.accent),
+            )
+            .child(surface::hairline_v())
+            .child(button::ghost(bm_label, move || {
+                bm_state.toggle_comic_page_bookmark(page_index)
+            }))
+            .child(button::ghost(
+                t!("reader.selection_note").to_string(),
+                move || note_state.open_note_composer_for_comic_page(page_index),
+            ))
+            .child(button::icon_button(
+                Glyph::Xmark,
+                t!("reader.cancel").to_string(),
+                move || close_state.clear_comic_selection(),
+            )),
+    );
+
+    view()
+        .absolute()
+        .top(px(titlebar::inset() + 56.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .z_index(115)
+        .items_center()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(bar)
+}
+
+/// Floating Apple vibrancy preview card shown when hovering or clicking an
+/// inline end-of-passage note badge.
+fn note_preview_overlay(state: AppState) -> View {
+    let Some(item) = state.active_note_preview() else {
+        return view();
+    };
+    let palette = palette();
+    let close = state.clone();
+    let del = state;
+    let note_id = item.id;
+    let has_note = !item.note.trim().is_empty();
+
+    let mut content = view().flex_1().min_w(px(0.0)).flex_col().gap(px(space::XS));
+    if has_note {
+        content = content.child(
+            text(item.note.clone())
+                .number_of_lines(6)
+                .text_size(px(type_size::BODY))
+                .line_height(px(19.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette.ink),
+        );
+    }
+    content = content.child(
+        text(format!("“{}”", item.quote.trim()))
+            .number_of_lines(3)
+            .text_size(px(type_size::CAPTION))
+            .line_height(px(16.0))
+            .text_color(palette.muted),
+    );
+
+    let card = surface::overlay(
+        view()
+            .w_full()
+            .flex_row()
+            .items_start()
+            .gap(px(space::SM))
+            .p(px(space::MD))
+            .child(
+                view()
+                    .w(px(3.5))
+                    .h(px(40.0))
+                    .rounded(px(2.0))
+                    .bg(highlight_swatch(item.color)),
+            )
+            .child(content)
+            .child(
+                view()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(space::XS))
+                    .child(button::icon_button(
+                        Glyph::Xmark,
+                        t!("reader.cancel").to_string(),
+                        move || close.clear_note_preview(),
+                    ))
+                    .child(button::ghost(
+                        t!("reader.delete_item").to_string(),
+                        move || del.remove_annotation(note_id),
+                    )),
+            ),
+        12.0,
+    );
+
+    view()
+        .absolute()
+        .top(px(titlebar::inset() + 56.0))
+        .right(px(24.0))
+        .w(px(320.0))
+        .z_index(116)
+        .child(card)
+}
+
+/// Floating Apple Liquid Glass action capsule shown when the reader selects a
+/// passage by dragging or double-clicking a paragraph: 4 highlight swatches,
+/// Write Note, Bookmark Here, and dismiss.
+fn selection_bar_overlay(state: AppState) -> View {
+    let Some(sel) = state.text_selection() else {
+        return view();
+    };
+    if sel.dragging || sel.start >= sel.end || sel.quote.trim().is_empty() {
+        return view();
+    }
+    let mut swatches = view().flex_row().items_center().gap(px(6.0));
+    for tone in HighlightTone::ALL {
+        let pick = state.clone();
+        swatches = swatches.child(button::content(
+            tone.as_str(),
+            false,
+            move || pick.highlight_selection(tone),
+            view()
+                .w(px(18.0))
+                .h(px(18.0))
+                .rounded_full()
+                .bg(highlight_swatch(tone)),
+        ));
+    }
+    let note_state = state.clone();
+    let bm_state = state.clone();
+    let close_state = state;
+
+    let bar = surface::glass_pill(
+        view()
+            .h(px(38.0))
+            .px(px(space::MD))
+            .flex_row()
+            .items_center()
+            .gap(px(space::SM))
+            .child(swatches)
+            .child(surface::hairline_v())
+            .child(button::ghost(
+                t!("reader.selection_note").to_string(),
+                move || note_state.open_note_composer_from_selection(),
+            ))
+            .child(button::ghost(
+                t!("reader.selection_bookmark").to_string(),
+                move || bm_state.bookmark_selection(),
+            ))
+            .child(button::icon_button(
+                Glyph::Xmark,
+                t!("reader.cancel").to_string(),
+                move || close_state.clear_text_selection(),
+            )),
+    );
+
+    view()
+        .absolute()
+        .top(px(titlebar::inset() + 56.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .z_index(115)
+        .items_center()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(bar)
 }
 
 /// The page number at the foot of the page.
@@ -706,8 +1170,470 @@ fn typography_overlay(state: AppState) -> Vec<View> {
     vec![backdrop, panel]
 }
 
+/// Floating Apple-style highlight & note composer popover.
+fn note_composer_overlay(state: AppState) -> Vec<View> {
+    if !state.note_composer_open() {
+        return Vec::new();
+    }
+    let palette = palette();
+    let dismiss = state.clone();
+    let backdrop = view()
+        .absolute()
+        .inset_0()
+        .z_index(120)
+        .bg(scrim())
+        .on_press(move || dismiss.close_note_composer());
+
+    let quote_val = state.clone();
+    let quote_chg = state.clone();
+    let draft_val = state.clone();
+    let draft_chg = state.clone();
+    let draft_sub = state.clone();
+    let color_state = state.clone();
+    let cancel = state.clone();
+    let save = state.clone();
+
+    let card = surface::overlay(
+        view()
+            .w_full()
+            .flex_col()
+            .p(px(space::LG))
+            .gap(px(space::MD))
+            .child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        text(move || t!("reader.note_composer_title"))
+                            .role(AccessibilityRole::Header)
+                            .accessibility_level(2)
+                            .text_size(px(type_size::SUBHEAD))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.ink),
+                    )
+                    .child(button::icon_button(
+                        Glyph::Xmark,
+                        t!("reader.cancel").to_string(),
+                        {
+                            let close = state.clone();
+                            move || close.close_note_composer()
+                        },
+                    )),
+            )
+            .child(surface::hairline_h())
+            .child(
+                view()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(space::XS))
+                    .child(
+                        text(move || t!("reader.note_color"))
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(palette.muted),
+                    )
+                    .child(dynamic(move || {
+                        let current = color_state.note_color();
+                        let p = crate::ui::tokens::palette();
+                        let mut row = view().flex_row().items_center().gap(px(space::SM));
+                        for choice in HighlightTone::ALL {
+                            let pick = color_state.clone();
+                            let active = current == choice;
+                            row = row.child(button::content(
+                                choice.as_str(),
+                                active,
+                                move || pick.set_note_color(choice),
+                                view()
+                                    .w(px(24.0))
+                                    .h(px(24.0))
+                                    .rounded_full()
+                                    .bg(highlight_swatch(choice))
+                                    .border_2()
+                                    .border_color(if active { p.ink } else { clear() }),
+                            ));
+                        }
+                        row
+                    })),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(space::XS))
+                    .child(
+                        text(move || t!("reader.note_quote_label"))
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(palette.muted),
+                    )
+                    .child(
+                        input()
+                            .value(move || quote_val.note_quote())
+                            .placeholder(t!("reader.note_quote_placeholder"))
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink)
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(space::SM))
+                            .rounded(px(radius::CONTROL))
+                            .bg(palette.well)
+                            .on_change(move |value: &str| quote_chg.set_note_quote(value)),
+                    ),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(space::XS))
+                    .child(
+                        text(move || t!("reader.note_draft_label"))
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(palette.muted),
+                    )
+                    .child(
+                        input()
+                            .value(move || draft_val.note_draft())
+                            .placeholder(t!("reader.note_draft_placeholder"))
+                            .auto_focus(true)
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink)
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(space::SM))
+                            .rounded(px(radius::CONTROL))
+                            .bg(palette.well)
+                            .on_change(move |value: &str| draft_chg.set_note_draft(value))
+                            .on_submit(move |_: &str| draft_sub.save_annotation()),
+                    ),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(space::SM))
+                    .child(button::ghost(t!("reader.cancel").to_string(), move || {
+                        cancel.close_note_composer()
+                    }))
+                    .child(button::primary(
+                        t!("reader.note_save").to_string(),
+                        None,
+                        move || save.save_annotation(),
+                    )),
+            ),
+        14.0,
+    );
+
+    let panel = view()
+        .absolute()
+        .top(px(titlebar::inset() + 56.0))
+        .right(px(20.0))
+        .w(px(360.0))
+        .z_index(121)
+        .child(card);
+    vec![backdrop, panel]
+}
+
+/// Floating in-book full-text search overlay (⌘F).
+fn search_overlay(state: AppState) -> Vec<View> {
+    if !state.reader_search_open() {
+        return Vec::new();
+    }
+    let palette = palette();
+    let dismiss = state.clone();
+    let backdrop = view()
+        .absolute()
+        .inset_0()
+        .z_index(120)
+        .on_press(move || dismiss.close_reader_search());
+
+    let query_val = state.clone();
+    let query_chg = state.clone();
+    let close_btn = state.clone();
+    let results_state = state;
+
+    let card = surface::overlay(
+        view()
+            .w_full()
+            .h(px(440.0))
+            .flex_col()
+            .child(
+                view()
+                    .w_full()
+                    .px(px(space::LG))
+                    .pt(px(space::MD))
+                    .pb(px(space::SM))
+                    .flex_col()
+                    .gap(px(space::SM))
+                    .child(
+                        view()
+                            .w_full()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(move || t!("reader.search"))
+                                    .role(AccessibilityRole::Header)
+                                    .accessibility_level(2)
+                                    .text_size(px(type_size::SUBHEAD))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.ink),
+                            )
+                            .child(button::icon_button(
+                                Glyph::Xmark,
+                                t!("reader.cancel").to_string(),
+                                move || close_btn.close_reader_search(),
+                            )),
+                    )
+                    .child(
+                        input()
+                            .value(move || query_val.reader_search_query())
+                            .placeholder(t!("reader.search_placeholder"))
+                            .auto_focus(true)
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink)
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(space::SM))
+                            .rounded(px(radius::CONTROL))
+                            .bg(palette.well)
+                            .on_change(move |value: &str| query_chg.set_reader_search_query(value)),
+                    ),
+            )
+            .child(surface::hairline_h())
+            .child(dynamic(move || {
+                let p = crate::ui::tokens::palette();
+                let query = results_state.reader_search_query();
+                let hits = results_state.reader_search_hits();
+                if query.trim().is_empty() {
+                    return view()
+                        .flex_1()
+                        .w_full()
+                        .items_center()
+                        .justify_center()
+                        .px(px(space::XL))
+                        .child(
+                            text(move || t!("reader.search_hint"))
+                                .text_size(px(type_size::BODY))
+                                .text_color(p.faint),
+                        )
+                        .into_element();
+                }
+                if hits.is_empty() {
+                    return view()
+                        .flex_1()
+                        .w_full()
+                        .items_center()
+                        .justify_center()
+                        .px(px(space::XL))
+                        .child(
+                            text(move || t!("reader.search_empty"))
+                                .text_size(px(type_size::BODY))
+                                .text_color(p.faint),
+                        )
+                        .into_element();
+                }
+                let count = hits.len();
+                let mut rows = Vec::with_capacity(count);
+                for hit in hits {
+                    let jump_state = results_state.clone();
+                    let jump_hit = hit.clone();
+                    let card_row = view()
+                        .w_full()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .px(px(space::MD))
+                        .py(px(space::SM))
+                        .rounded(px(radius::CONTROL))
+                        .bg(p.well)
+                        .child(
+                            text(hit.chapter_title.clone())
+                                .number_of_lines(1)
+                                .text_size(px(type_size::CAPTION))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.accent),
+                        )
+                        .child(
+                            text(hit.snippet.clone())
+                                .number_of_lines(2)
+                                .text_size(px(type_size::BODY))
+                                .text_color(p.ink),
+                        );
+                    rows.push(
+                        button::content(
+                            hit.snippet.clone(),
+                            false,
+                            move || jump_state.jump_to_search_hit(&jump_hit),
+                            card_row,
+                        )
+                        .into_element(),
+                    );
+                }
+                view()
+                    .flex_1()
+                    .w_full()
+                    .flex_col()
+                    .child(
+                        view().px(px(space::LG)).py(px(space::XS)).child(
+                            text(t!("reader.search_count", count = count).to_string())
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(p.faint),
+                        ),
+                    )
+                    .child(
+                        scroll().flex_1().child(
+                            view()
+                                .flex_col()
+                                .w_full()
+                                .p(px(space::SM))
+                                .gap(px(space::XS))
+                                .child(rows),
+                        ),
+                    )
+                    .into_element()
+            })),
+        14.0,
+    );
+
+    let panel = view()
+        .absolute()
+        .top(px(titlebar::inset() + 56.0))
+        .right(px(20.0))
+        .w(px(368.0))
+        .z_index(121)
+        .child(card);
+    vec![backdrop, panel]
+}
+
+/// Full-screen illustration lightbox with zoom, prev/next navigation, and Escape dismiss.
+fn lightbox_overlay(state: AppState) -> Vec<View> {
+    let Some(lb) = state.lightbox() else {
+        return Vec::new();
+    };
+    let Some(current) = lb.items.get(lb.index).cloned() else {
+        return Vec::new();
+    };
+    let palette = palette();
+    let total = lb.items.len();
+    let index = lb.index;
+    let zoom = lb.zoom;
+
+    let dismiss = state.clone();
+    let prev = state.clone();
+    let next = state.clone();
+    let zoom_out = state.clone();
+    let zoom_reset = state.clone();
+    let zoom_in = state.clone();
+    let close_btn = state;
+
+    let base_w = (680.0 * zoom).clamp(240.0, 2600.0);
+    let base_h = (520.0 * zoom).clamp(200.0, 2000.0);
+    let picture = match current {
+        LightboxImage::File(path) => image(path.to_string_lossy().into_owned())
+            .w(px(base_w))
+            .h(px(base_h))
+            .object_fit(ResizeMode::Contain),
+        LightboxImage::Rgba {
+            width,
+            height,
+            pixels,
+        } => {
+            let ratio = if height > 0 {
+                width as f32 / height as f32
+            } else {
+                1.0
+            };
+            let fit_w = if ratio >= 1.0 { base_w } else { base_h * ratio };
+            let fit_h = fit_w / ratio.max(0.05);
+            image(ImageSrc::rgba(width, height, pixels))
+                .w(px(fit_w))
+                .h(px(fit_h))
+                .object_fit(ResizeMode::Contain)
+        }
+    };
+
+    let controls = surface::glass_pill(
+        view()
+            .h(px(40.0))
+            .px(px(space::MD))
+            .flex_row()
+            .items_center()
+            .gap(px(space::SM))
+            .child(button::icon_button(
+                Glyph::ChevronLeft,
+                t!("reader.previous_page").to_string(),
+                move || prev.lightbox_step(-1),
+            ))
+            .child(
+                text(format!("{} / {}", index + 1, total))
+                    .font_family(mono_family())
+                    .text_size(px(type_size::CAPTION))
+                    .text_color(palette.ink),
+            )
+            .child(button::icon_button(
+                Glyph::ChevronRight,
+                t!("reader.next_page").to_string(),
+                move || next.lightbox_step(1),
+            ))
+            .child(surface::hairline_v())
+            .child(button::ghost("−".to_string(), move || {
+                zoom_out.lightbox_zoom(0.8)
+            }))
+            .child(button::ghost(format!("{:.0}%", zoom * 100.0), move || {
+                zoom_reset.lightbox_reset_zoom()
+            }))
+            .child(button::ghost("+".to_string(), move || {
+                zoom_in.lightbox_zoom(1.25)
+            }))
+            .child(surface::hairline_v())
+            .child(button::icon_button(
+                Glyph::Xmark,
+                t!("reader.lightbox_close").to_string(),
+                move || close_btn.close_lightbox(),
+            )),
+    );
+
+    let stage = view()
+        .absolute()
+        .inset_0()
+        .z_index(150)
+        .bg(scrim())
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .on_press(move || dismiss.close_lightbox())
+        .child(
+            scroll().flex_1().w_full().child(
+                view()
+                    .w_full()
+                    .min_h(px(520.0))
+                    .p(px(space::XL))
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        view()
+                            .rounded(px(radius::SM))
+                            .overflow_hidden()
+                            .shadow_lg()
+                            .child(picture),
+                    ),
+            ),
+        )
+        .child(
+            view()
+                .w_full()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .pb(px(20.0))
+                .child(controls),
+        );
+    vec![stage]
+}
+
 /// The chapter list: a floating vibrancy drawer over the page, scrolled to
-/// the chapter in front.
+/// the chapter in front, with tabs for Chapters, Bookmarks, and Notes.
 fn contents_overlay(state: AppState) -> Vec<View> {
     if !state.contents_open() {
         return Vec::new();
@@ -719,14 +1645,19 @@ fn contents_overlay(state: AppState) -> Vec<View> {
         .z_index(120)
         .bg(scrim())
         .on_press(move || backdrop_state.close_contents());
+    let body_state = state.clone();
     let drawer = surface::overlay(
         view()
             .w_full()
             .h_full()
             .flex_col()
-            .child(contents_header(state.clone()))
+            .child(contents_header(state))
             .child(surface::hairline_h())
-            .child(contents_rows(state)),
+            .child(dynamic(move || match body_state.contents_tab() {
+                ContentsTab::Chapters => contents_rows(body_state.clone()).into_element(),
+                ContentsTab::Bookmarks => bookmarks_rows(body_state.clone()).into_element(),
+                ContentsTab::Notes => notes_rows(body_state.clone()).into_element(),
+            })),
         14.0,
     );
     let panel = view()
@@ -734,7 +1665,7 @@ fn contents_overlay(state: AppState) -> Vec<View> {
         .top(px(titlebar::inset() + 12.0))
         .left(px(12.0))
         .bottom(px(12.0))
-        .w(px(336.0))
+        .w(px(352.0))
         .z_index(121)
         .child(drawer);
     vec![backdrop, panel]
@@ -745,6 +1676,7 @@ fn contents_header(state: AppState) -> impl IntoElement {
     let palette = palette();
     let close = state.clone();
     let counter = state.clone();
+    let tabs = state.clone();
     let check = state.clone();
     let download = state.clone();
     let remote = state
@@ -795,6 +1727,40 @@ fn contents_header(state: AppState) -> impl IntoElement {
             .text_size(px(type_size::LABEL))
             .text_color(palette.faint),
         )
+        .child(view().pt(px(space::SM)).child(dynamic(move || {
+            let active = tabs.contents_tab();
+            let bm_count = tabs.bookmarks().len();
+            let note_count = tabs.annotations().len();
+            let bm_label = if bm_count > 0 {
+                format!("{} ({bm_count})", t!("reader.bookmarks"))
+            } else {
+                t!("reader.bookmarks").to_string()
+            };
+            let note_label = if note_count > 0 {
+                format!("{} ({note_count})", t!("reader.notes"))
+            } else {
+                t!("reader.notes").to_string()
+            };
+            let t1 = tabs.clone();
+            let t2 = tabs.clone();
+            let t3 = tabs.clone();
+            segmented::group([
+                segmented::text_item(
+                    t!("reader.contents").to_string(),
+                    active == ContentsTab::Chapters,
+                    move || t1.set_contents_tab(ContentsTab::Chapters),
+                )
+                .into_element(),
+                segmented::text_item(bm_label, active == ContentsTab::Bookmarks, move || {
+                    t2.set_contents_tab(ContentsTab::Bookmarks)
+                })
+                .into_element(),
+                segmented::text_item(note_label, active == ContentsTab::Notes, move || {
+                    t3.set_contents_tab(ContentsTab::Notes)
+                })
+                .into_element(),
+            ])
+        })))
         .child(actions)
 }
 
@@ -918,6 +1884,221 @@ fn contents_rows(state: AppState) -> impl IntoElement {
                 .gap(px(2.0))
                 .child(rows),
         )
+}
+
+/// Saved bookmarks list inside the reader drawer.
+fn bookmarks_rows(state: AppState) -> impl IntoElement {
+    let palette = palette();
+    let marks = state.bookmarks();
+    if marks.is_empty() {
+        return view()
+            .flex_1()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .px(px(space::XL))
+            .child(
+                text(move || t!("reader.bookmarks_empty"))
+                    .text_size(px(type_size::BODY))
+                    .line_height(px(20.0))
+                    .text_color(palette.faint),
+            )
+            .into_element();
+    }
+    let opened = state.opened_untracked();
+    let mut rows = Vec::with_capacity(marks.len());
+    for mark in marks {
+        let chapter_title = opened
+            .as_ref()
+            .and_then(|o| o.chapters.get(mark.chapter))
+            .map(|c| c.title.clone())
+            .unwrap_or_else(|| format!("{}", mark.chapter + 1));
+        let subtitle = match mark.position {
+            Position::Page { index } => format!("P.{}", index + 1),
+            Position::Text { .. } => mark.label.clone(),
+        };
+        let jump_state = state.clone();
+        let jump_mark = mark.clone();
+        let del_state = state.clone();
+        let mark_id = mark.id;
+        let row = view()
+            .w_full()
+            .flex_row()
+            .items_center()
+            .gap(px(space::SM))
+            .px(px(space::MD))
+            .py(px(space::SM))
+            .rounded(px(radius::CONTROL))
+            .bg(palette.well)
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        text(chapter_title)
+                            .number_of_lines(1)
+                            .text_size(px(type_size::CAPTION))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.accent),
+                    )
+                    .child(
+                        text(subtitle)
+                            .number_of_lines(2)
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink),
+                    ),
+            )
+            .child(button::icon_button(
+                Glyph::Xmark,
+                t!("reader.delete_item").to_string(),
+                move || del_state.remove_bookmark(mark_id),
+            ));
+        rows.push(
+            button::content(
+                mark.label.clone(),
+                false,
+                move || jump_state.jump_to_bookmark(&jump_mark),
+                row,
+            )
+            .into_element(),
+        );
+    }
+    scroll()
+        .flex_1()
+        .child(
+            view()
+                .flex_col()
+                .w_full()
+                .p(px(space::SM))
+                .gap(px(space::SM))
+                .child(rows),
+        )
+        .into_element()
+}
+
+/// Saved highlights & notes list inside the reader drawer, with Markdown export.
+fn notes_rows(state: AppState) -> impl IntoElement {
+    let palette = palette();
+    let notes = state.annotations();
+    if notes.is_empty() {
+        return view()
+            .flex_1()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .px(px(space::XL))
+            .child(
+                text(move || t!("reader.notes_empty"))
+                    .text_size(px(type_size::BODY))
+                    .line_height(px(20.0))
+                    .text_color(palette.faint),
+            )
+            .into_element();
+    }
+    let opened = state.opened_untracked();
+    let export_state = state.clone();
+    let mut rows = Vec::with_capacity(notes.len());
+    for item in notes {
+        let chapter_title = opened
+            .as_ref()
+            .and_then(|o| o.chapters.get(item.chapter))
+            .map(|c| c.title.clone())
+            .unwrap_or_else(|| format!("{}", item.chapter + 1));
+        let jump_state = state.clone();
+        let jump_item = item.clone();
+        let del_state = state.clone();
+        let note_id = item.id;
+        let has_note = !item.note.trim().is_empty();
+        let mut body = view()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                text(chapter_title)
+                    .number_of_lines(1)
+                    .text_size(px(type_size::CAPTION))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.muted),
+            )
+            .child(
+                text(item.quote.clone())
+                    .number_of_lines(3)
+                    .text_size(px(type_size::BODY))
+                    .line_height(px(19.0))
+                    .text_color(palette.ink),
+            );
+        if has_note {
+            body = body.child(
+                text(item.note.clone())
+                    .number_of_lines(3)
+                    .text_size(px(type_size::LABEL))
+                    .text_color(palette.muted),
+            );
+        }
+        let card = view()
+            .w_full()
+            .flex_row()
+            .items_start()
+            .gap(px(space::SM))
+            .px(px(space::MD))
+            .py(px(space::SM))
+            .rounded(px(radius::CONTROL))
+            .bg(highlight_tint(item.color))
+            .child(
+                view()
+                    .w(px(3.0))
+                    .h(px(36.0))
+                    .rounded(px(2.0))
+                    .bg(highlight_swatch(item.color)),
+            )
+            .child(body)
+            .child(button::icon_button(
+                Glyph::Xmark,
+                t!("reader.delete_item").to_string(),
+                move || del_state.remove_annotation(note_id),
+            ));
+        rows.push(
+            button::content(
+                item.quote.clone(),
+                false,
+                move || jump_state.jump_to_annotation(&jump_item),
+                card,
+            )
+            .into_element(),
+        );
+    }
+    view()
+        .flex_1()
+        .w_full()
+        .flex_col()
+        .child(
+            view()
+                .w_full()
+                .px(px(space::MD))
+                .py(px(space::SM))
+                .flex_row()
+                .justify_end()
+                .child(button::secondary(
+                    t!("reader.export_notes").to_string(),
+                    None,
+                    move || export_state.export_book_notes(),
+                )),
+        )
+        .child(surface::hairline_h())
+        .child(
+            scroll().flex_1().child(
+                view()
+                    .flex_col()
+                    .w_full()
+                    .p(px(space::SM))
+                    .gap(px(space::SM))
+                    .child(rows),
+            ),
+        )
+        .into_element()
 }
 
 /// The bottom floating Liquid Glass HUD pill: turning pages, and the keys or

@@ -15,8 +15,9 @@ use crate::comic::{
 };
 use crate::state::AppState;
 use crate::ui::button;
+use crate::ui::icon::{Glyph, icon};
 use crate::ui::surface;
-use crate::ui::tokens::{mono_family, palette, radius, type_size};
+use crate::ui::tokens::{accent_tint, mono_family, palette, radius, type_size};
 
 /// The gutter between the two pages of a spread.
 const GUTTER: f32 = 8.0;
@@ -69,14 +70,19 @@ fn page_view(state: AppState) -> View {
         available
     };
 
-    let mut pages: Vec<&Page> = pages_view.pages().iter().collect();
+    let mut pages: Vec<(usize, &Page)> = pages_view
+        .pages()
+        .iter()
+        .enumerate()
+        .map(|(i, page)| (comic.page + i, page))
+        .collect();
     if comic.direction == Direction::Rtl {
         pages.reverse();
     }
     let zoom = comic.zoom;
     let sizes: Vec<(f32, f32)> = pages
         .iter()
-        .map(|page| fitted((page.width, page.height), each))
+        .map(|(_, page)| fitted((page.width, page.height), each))
         .collect();
     let content_width =
         sizes.iter().map(|size| size.0).sum::<f32>() + gutter * (count.saturating_sub(1)) as f32;
@@ -89,20 +95,42 @@ fn page_view(state: AppState) -> View {
         .gap(px(gutter * zoom))
         .translate_x(px(pan.0))
         .translate_y(px(pan.1));
-    for (page, size) in pages.iter().zip(&sizes) {
+    for ((page_index, page), size) in pages.iter().zip(&sizes) {
+        let idx = *page_index;
+        let long_press = state.clone();
+        let bm_state = state.clone();
         row = row.child(
             view()
                 .w(px(size.0 * zoom))
                 .h(px(size.1 * zoom))
+                .relative()
                 .rounded(px(radius::SM))
                 .overflow_hidden()
                 .shadow_lg()
+                .on_long_press(move || long_press.open_comic_page_menu(idx))
                 .child(
                     image(ImageSrc::rgba(page.width, page.height, page.pixels.clone()))
                         .w_full()
                         .h_full()
                         .object_fit(ResizeMode::Stretch),
-                ),
+                )
+                .child(dynamic(move || {
+                    if !bm_state.is_comic_page_bookmarked(idx) {
+                        return view();
+                    }
+                    view()
+                        .absolute()
+                        .top(px(10.0))
+                        .right(px(10.0))
+                        .w(px(24.0))
+                        .h(px(24.0))
+                        .rounded(px(6.0))
+                        .bg(accent_tint())
+                        .items_center()
+                        .justify_center()
+                        .pointer_events(PointerEvents::None)
+                        .child(icon(Glyph::Bookmark, 13.0, palette().accent))
+                })),
         );
     }
 
@@ -230,12 +258,16 @@ fn strip_view(state: AppState) -> View {
 /// One page of the strip: its picture once decoded, a numbered placeholder
 /// until then.
 fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
-    let inner = state;
+    let inner = state.clone();
+    let long_press = state.clone();
+    let bm_state = state;
     view()
         .w(px(width))
         .h(px(height))
+        .relative()
         .overflow_hidden()
         .rounded(px(radius::SM))
+        .on_long_press(move || long_press.open_comic_page_menu(index))
         .child(dynamic(move || {
             let _decoded = inner.comic_epoch();
             let mut cell = view().w_full().h_full();
@@ -258,6 +290,23 @@ fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
                 }
             }
             cell
+        }))
+        .child(dynamic(move || {
+            if !bm_state.is_comic_page_bookmarked(index) {
+                return view();
+            }
+            view()
+                .absolute()
+                .top(px(10.0))
+                .right(px(10.0))
+                .w(px(24.0))
+                .h(px(24.0))
+                .rounded(px(6.0))
+                .bg(accent_tint())
+                .items_center()
+                .justify_center()
+                .pointer_events(PointerEvents::None)
+                .child(icon(Glyph::Bookmark, 13.0, palette().accent))
         }))
 }
 

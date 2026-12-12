@@ -997,6 +997,7 @@ fn source_tag_label(book: &Book) -> String {
             BookFormat::Text => "TXT".to_owned(),
             BookFormat::Epub => "EPUB".to_owned(),
             BookFormat::Cbz => "CBZ".to_owned(),
+            BookFormat::Folder => "DIR".to_owned(),
             BookFormat::Web => "WEB".to_owned(),
         }
     }
@@ -1007,7 +1008,7 @@ fn file_code_label(book: &Book, index: usize) -> String {
         BookSource::Remote { .. } => format!("ON-{:05}", index + 1),
         BookSource::Local { .. } => match book.format {
             BookFormat::Epub => format!("EP-{:05}", index + 1),
-            BookFormat::Cbz => format!("CB-{:05}", index + 1),
+            BookFormat::Cbz | BookFormat::Folder => format!("CB-{:05}", index + 1),
             BookFormat::Text | BookFormat::Web => format!("TX-{:05}", index + 1),
         },
     }

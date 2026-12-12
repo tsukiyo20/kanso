@@ -2321,6 +2321,19 @@ fn detail_actions_menu(
         let id = book.id.clone();
         move || {
             let mut entries = Vec::new();
+            {
+                let edit = state.clone();
+                entries.push(
+                    ui_menu::action_item(
+                        t!("library.edit_metadata").to_string(),
+                        false,
+                        move || {
+                            edit.begin_edit_metadata();
+                        },
+                    )
+                    .into_element(),
+                );
+            }
             if !finished {
                 let mark = state.clone();
                 let mark_id = id.clone();
@@ -2367,15 +2380,140 @@ fn detail_actions_menu(
     )
 }
 
+/// Inline metadata editor inside the book detail sheet.
+fn sheet_metadata_editor(state: AppState) -> View {
+    let palette = palette();
+    let t_val = state.clone();
+    let t_chg = state.clone();
+    let a_val = state.clone();
+    let a_chg = state.clone();
+    let s_val = state.clone();
+    let s_chg = state.clone();
+    let v_val = state.clone();
+    let v_chg = state.clone();
+    let v_sub = state.clone();
+    let cancel = state.clone();
+    let save = state;
+
+    let field_box = |label_text: String, field: AnyElement| -> View {
+        view()
+            .w_full()
+            .flex_col()
+            .gap(px(3.0))
+            .child(
+                text(label_text)
+                    .text_size(px(type_size::CAPTION))
+                    .text_color(palette.muted),
+            )
+            .child(field)
+    };
+
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex_col()
+        .gap(px(space::SM))
+        .child(field_box(
+            t!("library.field_title").to_string(),
+            input()
+                .value(move || t_val.edit_title())
+                .auto_focus(true)
+                .text_size(px(type_size::BODY))
+                .text_color(palette.ink)
+                .w_full()
+                .px(px(10.0))
+                .py(px(6.0))
+                .rounded(px(radius::CONTROL))
+                .bg(palette.well)
+                .on_change(move |value: &str| t_chg.set_edit_title(value))
+                .into_element(),
+        ))
+        .child(field_box(
+            t!("library.field_author").to_string(),
+            input()
+                .value(move || a_val.edit_author())
+                .text_size(px(type_size::BODY))
+                .text_color(palette.ink)
+                .w_full()
+                .px(px(10.0))
+                .py(px(6.0))
+                .rounded(px(radius::CONTROL))
+                .bg(palette.well)
+                .on_change(move |value: &str| a_chg.set_edit_author(value))
+                .into_element(),
+        ))
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .gap(px(space::SM))
+                .child(
+                    view().flex_1().min_w(px(0.0)).child(field_box(
+                        t!("library.field_series").to_string(),
+                        input()
+                            .value(move || s_val.edit_series())
+                            .placeholder(t!("library.series_placeholder"))
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink)
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(px(radius::CONTROL))
+                            .bg(palette.well)
+                            .on_change(move |value: &str| s_chg.set_edit_series(value))
+                            .into_element(),
+                    )),
+                )
+                .child(
+                    view().w(px(88.0)).flex_none().child(field_box(
+                        t!("library.field_volume").to_string(),
+                        input()
+                            .value(move || v_val.edit_series_index())
+                            .placeholder("1")
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink)
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(px(radius::CONTROL))
+                            .bg(palette.well)
+                            .on_change(move |value: &str| v_chg.set_edit_series_index(value))
+                            .on_submit(move |_: &str| v_sub.save_edit_metadata())
+                            .into_element(),
+                    )),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .pt(px(space::XS))
+                .flex_row()
+                .justify_end()
+                .gap(px(space::SM))
+                .child(button::ghost(t!("reader.cancel").to_string(), move || {
+                    cancel.cancel_edit_metadata()
+                }))
+                .child(button::primary(
+                    t!("library.save_metadata").to_string(),
+                    None,
+                    move || save.save_edit_metadata(),
+                )),
+        )
+}
+
 fn sheet_body_copy(
     state: AppState,
     book: Book,
     (code, total, source): (usize, usize, String),
 ) -> View {
+    if state.detail_editing() {
+        return sheet_metadata_editor(state);
+    }
     let palette = palette();
     let meta = meta_line(&book);
     let summary = summary_line(&book);
     let author = author_line(&book);
+    let series_badge = book.series.clone().zip(book.series_label());
     let excerpt = state.excerpt(&book);
     let toc = state.catalog_preview(&book, 3);
     let mut copy = view()
@@ -2408,6 +2546,14 @@ fn sheet_body_copy(
                 .text_size(px(type_size::LABEL))
                 .text_color(palette.muted),
         );
+    }
+    if let Some((series_name, label)) = series_badge {
+        let filter_state = state.clone();
+        copy = copy.child(view().mt(px(6.0)).flex_row().child(button::chip(
+            label,
+            true,
+            move || filter_state.filter_by_series(&series_name),
+        )));
     }
     copy = copy
         .child(
@@ -2699,6 +2845,7 @@ fn format_label(book: &Book) -> &'static str {
         BookFormat::Text => "TXT",
         BookFormat::Epub => "EPUB",
         BookFormat::Cbz => "CBZ",
+        BookFormat::Folder => "DIR",
         BookFormat::Web => "WEB",
     }
 }

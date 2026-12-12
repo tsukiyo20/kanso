@@ -4,6 +4,7 @@
 //! fills, Retina separators and focus rings live here so no screen invents raw
 //! colors or shadows of its own.
 
+use kanso_core::HighlightTone;
 use nsh_core::prelude::*;
 
 use crate::preferences::ReaderPaper;
@@ -124,6 +125,14 @@ pub fn accent_tint() -> AdaptiveColor {
     }
 }
 
+/// Subtle 9% `systemBlue` wash for bookmarked passages in the reader.
+pub fn bookmark_tint() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0x007aff17).into(),
+        dark: rgba(0x0a84ff1c).into(),
+    }
+}
+
 /// Apple `systemRed` for destructive actions (remove book).
 pub fn destructive() -> AdaptiveColor {
     AdaptiveColor {
@@ -192,6 +201,50 @@ pub fn reader_paper_swatch(paper: ReaderPaper) -> Hsla {
         ReaderPaper::White => rgb(0xffffff).into(),
         ReaderPaper::Sepia => rgb(0xf4ecd8).into(),
         ReaderPaper::Night => rgb(0x1c1c1e).into(),
+    }
+}
+
+/// Accent swatch color for a highlight/note tint (Apple system palette).
+pub fn highlight_swatch(color: HighlightTone) -> AdaptiveColor {
+    match color {
+        HighlightTone::Yellow => AdaptiveColor {
+            light: rgb(0xf5a623).into(),
+            dark: rgb(0xffd60a).into(),
+        },
+        HighlightTone::Blue => AdaptiveColor {
+            light: rgb(0x007aff).into(),
+            dark: rgb(0x0a84ff).into(),
+        },
+        HighlightTone::Green => AdaptiveColor {
+            light: rgb(0x34c759).into(),
+            dark: rgb(0x30d158).into(),
+        },
+        HighlightTone::Pink => AdaptiveColor {
+            light: rgb(0xff2d55).into(),
+            dark: rgb(0xff375f).into(),
+        },
+    }
+}
+
+/// Subtle translucent background wash for a highlighted quote card.
+pub fn highlight_tint(color: HighlightTone) -> AdaptiveColor {
+    match color {
+        HighlightTone::Yellow => AdaptiveColor {
+            light: rgba(0xf5a6231a).into(),
+            dark: rgba(0xffd60a1f).into(),
+        },
+        HighlightTone::Blue => AdaptiveColor {
+            light: rgba(0x007aff18).into(),
+            dark: rgba(0x0a84ff1f).into(),
+        },
+        HighlightTone::Green => AdaptiveColor {
+            light: rgba(0x34c75918).into(),
+            dark: rgba(0x30d1581f).into(),
+        },
+        HighlightTone::Pink => AdaptiveColor {
+            light: rgba(0xff2d5518).into(),
+            dark: rgba(0xff375f1f).into(),
+        },
     }
 }
 
