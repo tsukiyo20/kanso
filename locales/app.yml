@@ -1359,3 +1359,8 @@ ai.no_history:
   en: No earlier text available. Turn a page in the original text or finish a chapter first.
   zh-CN: 暂无可回顾的正文。请在原文中翻页，或先读完一章。
   zh-Hant: 暫無可回顧的正文。請在原文中翻頁，或先讀完一章。
+
+library.samples:
+  en: Add five offline sample stories
+  zh-CN: 加入 5 本原创短篇，体验实体书架
+  zh-Hant: 加入 5 本原創短篇，體驗實體書架

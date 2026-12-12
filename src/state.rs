@@ -2609,6 +2609,34 @@ impl AppState {
         });
     }
 
+    /// Installs the opt-in sample shelf without opening a network connection.
+    pub fn sample_shelf(&self) {
+        let Some(dir) = self.downloads_dir.clone() else {
+            return;
+        };
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                match blocking(move || crate::samples::install(&dir)).await {
+                    Ok(Ok(books)) => {
+                        let mut library = state.library.get_untracked();
+                        for imported in books {
+                            if library.get(&imported.book.id).is_none() {
+                                state.save_book(&imported.book);
+                                library.upsert(imported.book);
+                            }
+                        }
+                        state.library.set(library);
+                        state.clear_library_filters();
+                        state.set_view_mode(ViewMode::Shelf);
+                    }
+                    Ok(Err(e)) => state.notice.set(Some(e.into())),
+                    Err(e) => state.notice.set(Some(e.to_string().into())),
+                }
+            });
+        });
+    }
+
     /// Asks for files and adds them to the shelf.
     pub fn import(&self) {
         let picked = pick_paths(

@@ -2193,7 +2193,15 @@ fn empty_state(state: AppState, layout: Layout, whole_library: bool) -> View {
                         .text_color(palette.faint)
                         .mt(px(space::SM)),
                 )
-                .child(actions.mt(px(18.0))),
+                .child(actions.mt(px(18.0)))
+                .child(if whole_library {
+                    view().mt(px(space::MD)).child(button::ghost(
+                        t!("library.samples").to_string(),
+                        move || state.sample_shelf(),
+                    ))
+                } else {
+                    view()
+                }),
         )
 }
 
