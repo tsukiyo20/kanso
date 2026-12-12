@@ -3,7 +3,18 @@
   "id": "dev.kanso.reader",
   "version": "0.1.0",
   "build": 1,
-  "icon": "assets/icon.png",
+  "icon": {
+    "macos": "assets/icons/app/macos.png",
+    "ios": "assets/icon.png",
+    "android": {
+      "foreground": "assets/icons/app/android-foreground.png",
+      "background": "#F5F4EF",
+      "monochrome": "assets/icons/app/android-monochrome.png"
+    },
+    "windows": "assets/icons/app/desktop.png",
+    "linux": "assets/icons/app/desktop.png",
+    "web": "assets/icon.png"
+  },
   "nsh": ">=0.8, <0.9",
   "rust": ".",
   "root": "App",
