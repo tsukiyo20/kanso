@@ -131,6 +131,19 @@ impl ShelfMetrics {
         }
     }
 
+    /// Keep the rail pitch fixed while adjusting the binding and cover plane.
+    fn for_volume(mut self, characters: u64, pages: u32) -> Self {
+        let sheets = if pages > 0 {
+            pages as f32
+        } else {
+            characters as f32 / 500.
+        };
+        if sheets > 0. {
+            self.spine *= (0.80 + 0.45 * (sheets / 550.).sqrt().min(1.)).min(1.25);
+        }
+        self
+    }
+
     /// How far a centred volume shifts out of the bank at `weight`.
     fn extraction(&self, weight: &AnimatedNode) -> (AnimatedNode, AnimatedNode) {
         let w2 = weight.mul(weight);
@@ -281,7 +294,7 @@ pub fn archive_bank(
 
     for lane in 0..count {
         row = row.child(volume_shadow(
-            metrics,
+            metrics.for_volume(books[lane].character_count, books[lane].page_count),
             lane,
             width,
             &display,
@@ -304,6 +317,7 @@ pub fn archive_bank(
         } else {
             None
         };
+        let metrics = metrics.for_volume(book.character_count, book.page_count);
         row = row.child(bank_book(
             state.clone(),
             book,
@@ -847,13 +861,16 @@ fn bank_book(
                 .pt(px(9.0 * metrics.scale))
                 .pb(px(9.0 * metrics.scale))
                 .child(
-                    text(format!("{:02}", index + 1))
-                        .w_full()
-                        .text_center()
-                        .font_family(mono_family())
-                        .text_size(px(code_size))
-                        .line_height(px(code_size * 1.1))
-                        .bind_color(&spine_sub),
+                    text(format!(
+                        "{:02}",
+                        book.series_index.map_or(index + 1, |n| n as usize)
+                    ))
+                    .w_full()
+                    .text_center()
+                    .font_family(mono_family())
+                    .text_size(px(code_size))
+                    .line_height(px(code_size * 1.1))
+                    .bind_color(&spine_sub),
                 )
                 .child(spine_title(&title, spine_fg, title_size, metrics))
                 .child(if reading_now {
@@ -881,7 +898,19 @@ fn bank_book(
         .h(px(box_height))
         .child(cover)
         .child(top_cap(metrics))
-        .child(spine);
+        .child(spine)
+        .child(if reading_now {
+            view()
+                .absolute()
+                .left(px(metrics.spine * 0.30))
+                .top(px(top_rise - 11. * metrics.scale))
+                .w(px(metrics.spine * 0.4))
+                .h(px(13. * metrics.scale))
+                .bg(palette.accent)
+                .rounded(px(1.))
+        } else {
+            view()
+        });
 
     let label_title = title.clone();
     let label = move || {
@@ -1084,6 +1113,16 @@ fn spine_title(title: &str, color: AnimatedNode, size: f32, metrics: ShelfMetric
 #[cfg(test)]
 mod tests {
     use super::ShelfMetrics;
+
+    #[test]
+    fn binding_weight_tracks_text_or_pages_without_changing_pitch() {
+        let base = ShelfMetrics::for_stage(380.);
+        let thin = base.for_volume(10000, 0);
+        let thick = base.for_volume(0, 600);
+        assert!(thin.spine < thick.spine && thick.spine < base.pitch);
+        assert_eq!(thin.pitch, thick.pitch);
+        assert_eq!(base.for_volume(0, 0).spine, base.spine);
+    }
 
     #[test]
     fn focus_lane_clamps_honestly_to_the_finite_bank() {

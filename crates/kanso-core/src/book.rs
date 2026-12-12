@@ -231,6 +231,9 @@ pub struct Book {
     pub chapter_count: usize,
     /// How many characters of text the book has, for the shelf's weight.
     pub character_count: u64,
+    /// Total fixed-layout image pages, zero for prose or unknown.
+    #[serde(default)]
+    pub page_count: u32,
     /// When the book entered the library, in Unix milliseconds.
     pub added_at: i64,
     /// When the book was last opened, in Unix milliseconds.
@@ -258,6 +261,7 @@ impl Book {
             cover: None,
             chapter_count: 0,
             character_count: 0,
+            page_count: 0,
             added_at,
             last_opened_at: None,
         }

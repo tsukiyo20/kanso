@@ -90,7 +90,7 @@ fn art_cover(path: std::path::PathBuf) -> View {
 /// A book with no cover: one of the six bindings, a title and the small
 /// marks of an edition.
 fn cloth_cover(book: &Book, width: f32) -> View {
-    let style = binding(&book.title);
+    let style = binding(book.series.as_deref().unwrap_or(&book.title));
     let background = style.background();
     let ink = style.ink();
     let title_size = (width / 8.4).clamp(8.0, 28.0);

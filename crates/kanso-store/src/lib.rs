@@ -100,7 +100,7 @@ impl CachedCatalog {
 }
 
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -283,6 +283,14 @@ impl Store {
                 "INTEGER NOT NULL DEFAULT 0",
             )?;
         }
+        if version < 10 {
+            ensure_column(
+                &connection,
+                "books",
+                "page_count",
+                "INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
         if version < SCHEMA_VERSION {
             connection
                 .pragma_update(None, "user_version", SCHEMA_VERSION)
@@ -303,7 +311,7 @@ impl Store {
                 .prepare(
                     "SELECT id, title, author, language, format, source, cover,
                             chapter_count, character_count, added_at, last_opened_at,
-                            series, series_index
+                            series, series_index,page_count
                      FROM books",
                 )
                 .map_err(database)?;
@@ -348,8 +356,8 @@ impl Store {
             .execute(
                 "INSERT INTO books (id, title, author, language, format, source, cover,
                                     chapter_count, character_count, added_at, last_opened_at,
-                                    series, series_index)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                                    series, series_index,page_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
                  ON CONFLICT(id) DO UPDATE SET
                      title = excluded.title,
                      author = excluded.author,
@@ -362,7 +370,7 @@ impl Store {
                      added_at = excluded.added_at,
                      last_opened_at = excluded.last_opened_at,
                      series = excluded.series,
-                     series_index = excluded.series_index",
+                     series_index = excluded.series_index,page_count=excluded.page_count",
                 params![
                     book.id.as_str(),
                     book.title.as_str(),
@@ -377,6 +385,7 @@ impl Store {
                     book.last_opened_at,
                     book.series.as_deref(),
                     book.series_index.map(i64::from),
+                    book.page_count,
                 ],
             )
             .map_err(database)?;
@@ -1091,6 +1100,7 @@ fn read_book(row: &rusqlite::Row<'_>) -> Result<Book> {
     book.chapter_count = usize::try_from(row.get::<_, i64>(7).map_err(database)?).unwrap_or(0);
     book.character_count = u64::try_from(row.get::<_, i64>(8).map_err(database)?).unwrap_or(0);
     book.last_opened_at = row.get::<_, Option<i64>>(10).map_err(database)?;
+    book.page_count = row.get(13).map_err(database)?;
     book.series = row.get::<_, Option<String>>(11).map_err(database)?;
     book.series_index = row
         .get::<_, Option<i64>>(12)
@@ -1149,6 +1159,7 @@ mod tests {
         .with_cover("/tmp/a.jpg");
         book.chapter_count = 12;
         book.character_count = 3456;
+        book.page_count = 92;
         book.last_opened_at = Some(9);
         library.upsert(book);
         library.set_progress(&"a".into(), ReadingProgress::text(2, 300, 4));

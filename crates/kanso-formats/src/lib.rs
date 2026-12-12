@@ -190,6 +190,14 @@ pub fn import(path: &Path) -> Result<ImportedBook> {
     imported.book.format = format;
     imported.book.source = BookSource::Local { path: canonical };
     imported.book.chapter_count = imported.chapters.len();
+    imported.book.page_count = imported
+        .chapters
+        .iter()
+        .filter_map(|chapter| match &chapter.body {
+            ChapterBody::Images(pages) => Some(pages.len() as u32),
+            ChapterBody::Text(_) => None,
+        })
+        .sum();
     imported.book.character_count = imported
         .chapters
         .iter()
