@@ -110,10 +110,32 @@ pub enum LightboxImage {
 pub struct LightboxState {
     /// Images in this chapter's illustration gallery.
     pub items: Vec<LightboxImage>,
+    archive: Rc<Vec<(PathBuf, String)>>,
     /// Currently viewed image index.
     pub index: usize,
     /// Zoom factor (`1.0` = fit to window).
     pub zoom: f32,
+}
+
+impl LightboxState {
+    pub fn len(&self) -> usize {
+        self.items.len().max(self.archive.len())
+    }
+    pub fn current(&self) -> Option<&LightboxImage> {
+        self.items.get(if self.archive.is_empty() {
+            self.index
+        } else {
+            0
+        })
+    }
+}
+
+fn read_art(chapters: &[OpenedChapter], through: usize) -> Vec<String> {
+    chapters
+        .iter()
+        .take(through)
+        .flat_map(|c| c.epub_images.iter().cloned())
+        .collect()
 }
 
 /// One match from an in-book full-text search.
@@ -393,6 +415,7 @@ pub struct AppState {
     reader_search_hits: Signal<Vec<SearchHit>>,
     /// Full-screen illustration lightbox, when open.
     lightbox: Signal<Option<LightboxState>>,
+    art_token: Rc<Cell<u64>>,
     /// Whether the reader's `Aa` typography popover is open.
     typography_open: Signal<bool>,
     /// Whether the reader is hiding chrome bars for distraction-free focus.
@@ -798,6 +821,7 @@ impl AppState {
             reader_search_query: signal(String::new()),
             reader_search_hits: signal(Vec::new()),
             lightbox: signal(None),
+            art_token: Rc::new(Cell::new(0)),
             typography_open: signal(false),
             reader_immersive: signal(false),
             reader_font_size: signal(reader_font_size),
@@ -5488,67 +5512,147 @@ impl AppState {
         let clamped = index.min(items.len().saturating_sub(1));
         self.lightbox.set(Some(LightboxState {
             items,
+            archive: Rc::default(),
             index: clamped,
             zoom: 1.0,
         }));
     }
 
-    /// Decodes the current EPUB chapter's inline illustrations off the UI thread
-    /// and opens the full-screen lightbox at `index`.
+    /// Decode just one image at a time, even for a multi-volume art collection.
     pub fn open_epub_illustrations(&self, index: usize) {
-        let Some(opened) = self.opened.get_untracked() else {
+        let Some(o) = self.opened_untracked() else {
             return;
         };
-        let Some(path) = opened.book.source.path().cloned() else {
+        let Some(path) = o.book.source.path() else {
             return;
         };
-        let entries = opened
-            .current()
-            .map(|chapter| chapter.epub_images.clone())
-            .unwrap_or_default();
-        if entries.is_empty() {
+        let Some(ch) = o.current() else {
             return;
-        }
-        let state = self.clone();
-        spawn(async move {
-            let decoded: Vec<LightboxImage> = blocking(move || {
-                entries
-                    .into_iter()
-                    .filter_map(|entry| {
-                        kanso_formats::page_image(&path, &entry).ok().map(|page| {
-                            LightboxImage::Rgba {
-                                width: page.width,
-                                height: page.height,
-                                pixels: Arc::from(page.pixels),
-                            }
-                        })
-                    })
-                    .collect()
-            })
-            .await
-            .unwrap_or_default();
-            if decoded.is_empty() {
-                state
-                    .notice
-                    .set(Some(t!("reader.illustration_error").into()));
-                return;
+        };
+        let entries = ch
+            .epub_images
+            .iter()
+            .map(|name| (path.clone(), name.clone()))
+            .collect();
+        self.load_art(Rc::new(entries), index);
+    }
+
+    pub fn open_series_art(&self) {
+        let Some(o) = self.opened_untracked() else {
+            return;
+        };
+        let Some(path) = o.book.source.path().cloned() else {
+            return;
+        };
+        let library = self.library.get_untracked();
+        let mut paths = Vec::new();
+        if let (Some(series), Some(n)) = (&o.book.series, o.book.series_index) {
+            for (b, _) in library.volumes(series) {
+                if b.format == BookFormat::Epub
+                    && b.series_index.is_some_and(|i| i < n)
+                    && library.progress(&b.id).is_some_and(|p| p.finished)
+                    && let Some(path) = b.source.path()
+                {
+                    paths.push(path.clone());
+                }
             }
-            let clamped = index.min(decoded.len().saturating_sub(1));
-            state.lightbox.set(Some(LightboxState {
-                items: decoded,
-                index: clamped,
-                zoom: 1.0,
-            }));
+        }
+        let through = if library.progress(&o.book.id).is_some_and(|p| p.finished) {
+            o.chapters.len()
+        } else {
+            o.chapter
+        };
+        let current = read_art(&o.chapters, through);
+        self.close_contents();
+        let state = self.clone();
+        let token = self.open_token.get();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let entries = blocking(move || {
+                    let mut entries = Vec::new();
+                    for archive in paths {
+                        if let Ok(imported) = kanso_formats::import(&archive) {
+                            entries.extend(
+                                imported
+                                    .chapters
+                                    .into_iter()
+                                    .flat_map(|c| c.illustrations)
+                                    .map(|entry| (archive.clone(), entry)),
+                            );
+                        }
+                    }
+                    entries.extend(current.into_iter().map(|entry| (path.clone(), entry)));
+                    let mut seen = HashSet::new();
+                    entries.retain(|item| seen.insert(item.clone()));
+                    entries
+                })
+                .await
+                .unwrap_or_default();
+                if token != state.open_token.get() {
+                    return;
+                }
+                if entries.is_empty() {
+                    state.flash_notice(t!("reader.no_art").into());
+                    return;
+                }
+                state.load_art(Rc::new(entries), 0);
+            })
+        });
+    }
+
+    fn load_art(&self, entries: Rc<Vec<(PathBuf, String)>>, index: usize) {
+        let Some((path, entry)) = entries.get(index).cloned() else {
+            return;
+        };
+        let state = self.clone();
+        let token = self.open_token.get();
+        let request = self.art_token.get().wrapping_add(1);
+        self.art_token.set(request);
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = blocking(move || kanso_formats::page_image(&path, &entry)).await;
+                if token != state.open_token.get() || request != state.art_token.get() {
+                    return;
+                }
+                let Ok(Ok(page)) = result else {
+                    state.flash_notice(t!("reader.illustration_error").into());
+                    return;
+                };
+                let image = LightboxImage::Rgba {
+                    width: page.width,
+                    height: page.height,
+                    pixels: Arc::from(page.pixels),
+                };
+                state.lightbox.set(Some(LightboxState {
+                    items: vec![image],
+                    archive: entries,
+                    index,
+                    zoom: 1.,
+                }));
+            })
         });
     }
 
     /// Closes the full-screen illustration lightbox.
     pub fn close_lightbox(&self) {
+        self.art_token.set(self.art_token.get().wrapping_add(1));
         self.lightbox.set(None);
     }
 
     /// Steps through illustrations in the lightbox (`-1` previous, `+1` next).
     pub fn lightbox_step(&self, delta: isize) {
+        if let Some(lb) = self.lightbox.get_untracked()
+            && !lb.archive.is_empty()
+        {
+            let next = lb
+                .index
+                .saturating_add_signed(delta)
+                .min(lb.archive.len() - 1);
+            if next != lb.index {
+                self.load_art(lb.archive, next);
+            }
+            return;
+        }
         self.lightbox.update(|slot| {
             if let Some(lb) = slot.as_mut() {
                 if lb.items.is_empty() {
@@ -7917,6 +8021,22 @@ mod tests {
         assert_eq!(chapter.title, "Two");
         assert_eq!(chapter.body, None);
         assert_eq!(chapter.url.as_deref(), Some("https://example.test/2.htm"));
+    }
+
+    #[test]
+    fn read_gallery_excludes_current_and_future_chapters() {
+        let chapters: Vec<_> = ["past", "current", "future"]
+            .into_iter()
+            .map(|entry| OpenedChapter {
+                title: entry.into(),
+                body: None,
+                url: None,
+                images: vec![],
+                epub_images: vec![entry.into()],
+            })
+            .collect();
+        assert_eq!(read_art(&chapters, 1), ["past"]);
+        assert!(read_art(&chapters, 0).is_empty());
     }
 
     #[test]

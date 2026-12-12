@@ -1835,11 +1835,11 @@ fn lightbox_overlay(state: AppState) -> Vec<View> {
     let Some(lb) = state.lightbox() else {
         return Vec::new();
     };
-    let Some(current) = lb.items.get(lb.index).cloned() else {
+    let Some(current) = lb.current().cloned() else {
         return Vec::new();
     };
     let palette = palette();
-    let total = lb.items.len();
+    let total = lb.len();
     let index = lb.index;
     let zoom = lb.zoom;
 
@@ -2007,6 +2007,10 @@ fn contents_header(state: AppState) -> impl IntoElement {
     let remote = state
         .opened_untracked()
         .is_some_and(|opened| opened.book.format == BookFormat::Web);
+    let gallery = state.clone();
+    let epub = state
+        .opened_untracked()
+        .is_some_and(|o| o.book.format == BookFormat::Epub);
     let actions = if remote {
         view()
             .flex_row()
@@ -2017,6 +2021,11 @@ fn contents_header(state: AppState) -> impl IntoElement {
                 check.check_updates()
             }))
             .child(dynamic(move || download_control(download.clone())))
+    } else if epub {
+        view().child(button::ghost(
+            t!("reader.series_art").to_string(),
+            move || gallery.open_series_art(),
+        ))
     } else {
         view()
     };

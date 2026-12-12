@@ -1509,3 +1509,12 @@ journal.year:
   en: "This year on this device · %{days} days · %{books} opened · %{finished} finished · ~%{minutes} min"
   zh-CN: "本机今年 · 阅读 %{days} 天 · 翻开 %{books} 本 · 读完 %{finished} 本 · 约 %{minutes} 分钟"
   zh-Hant: "本機今年 · 閱讀 %{days} 天 · 翻開 %{books} 本 · 讀完 %{finished} 本 · 約 %{minutes} 分鐘"
+
+reader.series_art:
+  en: Art from finished chapters and volumes
+  zh-CN: 已读章节与前卷插画集
+  zh-Hant: 已讀章節與前卷插畫集
+reader.no_art:
+  en: No illustrations in completed chapters yet
+  zh-CN: 已读完的章节中暂无插画
+  zh-Hant: 已讀完的章節中暫無插畫
