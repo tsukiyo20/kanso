@@ -2879,6 +2879,7 @@ impl AppState {
                         }
                         state.library.set(library);
                         state.clear_library_filters();
+                        state.choose_sort(Sort::Title);
                         state.set_view_mode(ViewMode::Shelf);
                     }
                     Ok(Err(e)) => state.notice.set(Some(e.into())),
