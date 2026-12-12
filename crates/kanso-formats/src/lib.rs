@@ -16,6 +16,7 @@ mod epub;
 mod folder;
 mod natural;
 mod pdf;
+mod series;
 mod text;
 mod util;
 
@@ -177,6 +178,12 @@ pub fn import(path: &Path) -> Result<ImportedBook> {
     };
 
     let id = BookId::new(format!("local:{}", canonical.display()));
+    if imported.book.series.is_none()
+        && let Some((series, index)) = series::infer(&imported.book.title)
+            .or_else(|| series::infer(canonical.file_stem()?.to_str()?))
+    {
+        imported.book = imported.book.with_series(series, Some(index));
+    }
     imported.book.id = id;
     imported.book.format = format;
     imported.book.source = BookSource::Local { path: canonical };
