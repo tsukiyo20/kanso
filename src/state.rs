@@ -18,8 +18,8 @@ use kanso_core::{
 };
 use kanso_formats::{Chapter, ChapterBody, CoverImage, ImagePage, ImportedBook, image_dimensions};
 use kanso_sources::{
-    CatalogEntry, EntryKind, FeedPage, RemoteBookDetail, RemoteChapterRef, SourceConfig,
-    builtin_presets, extension_for_media, user_source_id,
+    CatalogEntry, EntryKind, FeedPage, RemoteBookDetail, RemoteChapterRef, SourceAuth,
+    SourceConfig, builtin_presets, extension_for_media, user_source_id,
 };
 use kanso_store::{
     CachedCatalog, CachedChapter, CachedImage, ChapterEntry, CoverCache, ImageCache, ImageFile,
@@ -187,6 +187,20 @@ impl Opened {
     }
 }
 
+/// Authentication mode selected in the inline "Add Source" form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SourceAuthMode {
+    /// Anonymous access without credentials.
+    #[default]
+    None,
+    /// HTTP Basic Auth (username + optional password).
+    Basic,
+    /// HTTP Bearer Token (`Authorization: Bearer ...`).
+    Bearer,
+    /// Custom HTTP request header (e.g. `X-API-Key` or `Cookie`).
+    Header,
+}
+
 /// How the book-detail sheet is on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DetailPhase {
@@ -329,6 +343,8 @@ pub struct AppState {
     source_loading: Signal<bool>,
     /// Error message from the last source fetch/search.
     source_error: Signal<Option<SharedString>>,
+    /// Optional browser login/verification URL from a 401/403 source challenge.
+    source_login_url: Signal<Option<String>>,
     /// Whether the inline "Add Source" form is expanded.
     source_adding: Signal<bool>,
     /// Whether probing a custom source URL is in flight.
@@ -337,12 +353,22 @@ pub struct AppState {
     source_url_input: Signal<String>,
     /// Optional custom name field of the "Add Source" form.
     source_name_input: Signal<String>,
+    /// Authentication mode selected in the "Add Source" form.
+    source_auth_mode: Signal<SourceAuthMode>,
     /// Optional HTTP Basic Auth username field of the "Add Source" form.
     source_user_input: Signal<String>,
     /// Optional HTTP Basic Auth password field of the "Add Source" form.
     source_pass_input: Signal<String>,
+    /// Bearer token field of the "Add Source" form.
+    source_token_input: Signal<String>,
+    /// Custom header name field of the "Add Source" form.
+    source_header_name_input: Signal<String>,
+    /// Custom header value field of the "Add Source" form.
+    source_header_value_input: Signal<String>,
     /// Error from probing/adding a custom source URL.
     source_add_error: Signal<Option<SharedString>>,
+    /// Optional browser login/verification URL returned while probing a new source.
+    source_add_login_url: Signal<Option<String>>,
     /// Catalog entry id currently being downloaded or added.
     source_busy_id: Signal<Option<String>>,
     /// Monotonic token so stale source fetches never overwrite a newer selection.
@@ -519,13 +545,19 @@ impl AppState {
             source_searchable: signal(default_searchable),
             source_loading: signal(false),
             source_error: signal(None),
+            source_login_url: signal(None),
             source_adding: signal(false),
             source_probing: signal(false),
             source_url_input: signal(String::new()),
             source_name_input: signal(String::new()),
+            source_auth_mode: signal(SourceAuthMode::None),
             source_user_input: signal(String::new()),
             source_pass_input: signal(String::new()),
+            source_token_input: signal(String::new()),
+            source_header_name_input: signal(String::new()),
+            source_header_value_input: signal(String::new()),
             source_add_error: signal(None),
+            source_add_login_url: signal(None),
             source_busy_id: signal(None),
             source_token: Rc::new(Cell::new(0)),
             downloads_dir,
@@ -789,6 +821,11 @@ impl AppState {
         self.source_error.get()
     }
 
+    /// Optional browser login/verification URL from the last source error.
+    pub fn source_login_url(&self) -> Option<String> {
+        self.source_login_url.get()
+    }
+
     /// Whether the inline "Add Source" form is visible.
     pub fn source_adding(&self) -> bool {
         self.source_adding.get()
@@ -809,6 +846,11 @@ impl AppState {
         self.source_name_input.get()
     }
 
+    /// Authentication mode selected in the "Add Source" form.
+    pub fn source_auth_mode(&self) -> SourceAuthMode {
+        self.source_auth_mode.get()
+    }
+
     /// Current optional username input in the "Add Source" form.
     pub fn source_user_input(&self) -> String {
         self.source_user_input.get()
@@ -819,9 +861,29 @@ impl AppState {
         self.source_pass_input.get()
     }
 
+    /// Current Bearer token input in the "Add Source" form.
+    pub fn source_token_input(&self) -> String {
+        self.source_token_input.get()
+    }
+
+    /// Current custom header name input in the "Add Source" form.
+    pub fn source_header_name_input(&self) -> String {
+        self.source_header_name_input.get()
+    }
+
+    /// Current custom header value input in the "Add Source" form.
+    pub fn source_header_value_input(&self) -> String {
+        self.source_header_value_input.get()
+    }
+
     /// Error message from the "Add Source" form.
     pub fn source_add_error(&self) -> Option<SharedString> {
         self.source_add_error.get()
+    }
+
+    /// Optional browser login/verification URL returned while probing a new source.
+    pub fn source_add_login_url(&self) -> Option<String> {
+        self.source_add_login_url.get()
     }
 
     /// Entry id currently being downloaded or added to the shelf.
@@ -880,11 +942,21 @@ impl AppState {
     pub fn set_source_url_input(&self, url: &str) {
         self.source_url_input.set(url.to_owned());
         self.source_add_error.set(None);
+        self.source_add_login_url.set(None);
     }
 
     /// Updates the optional custom name field of the "Add Source" form.
     pub fn set_source_name_input(&self, name: &str) {
         self.source_name_input.set(name.to_owned());
+    }
+
+    /// Selects the authentication mode in the "Add Source" form.
+    pub fn set_source_auth_mode(&self, mode: SourceAuthMode) {
+        if self.source_auth_mode.get_untracked() != mode {
+            self.source_auth_mode.set(mode);
+            self.source_add_error.set(None);
+            self.source_add_login_url.set(None);
+        }
     }
 
     /// Updates the optional HTTP Basic Auth username field.
@@ -895,6 +967,36 @@ impl AppState {
     /// Updates the optional HTTP Basic Auth password field.
     pub fn set_source_pass_input(&self, password: &str) {
         self.source_pass_input.set(password.to_owned());
+    }
+
+    /// Updates the Bearer token field of the "Add Source" form.
+    pub fn set_source_token_input(&self, token: &str) {
+        self.source_token_input.set(token.to_owned());
+    }
+
+    /// Updates the custom header name field of the "Add Source" form.
+    pub fn set_source_header_name_input(&self, name: &str) {
+        self.source_header_name_input.set(name.to_owned());
+    }
+
+    /// Updates the custom header value field of the "Add Source" form.
+    pub fn set_source_header_value_input(&self, value: &str) {
+        self.source_header_value_input.set(value.to_owned());
+    }
+
+    /// Opens an `http://` or `https://` URL in the user's default system browser
+    /// (for interactive sign-in / CAPTCHA verification on external sources).
+    pub fn open_external_url(&self, url: String) {
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return;
+        }
+        Owner::detached().run(move || {
+            spawn(async move {
+                if !open_url(url.clone()).await {
+                    log::warn!("open_url: could not open {url}");
+                }
+            });
+        });
     }
 
     /// Dismisses the reader's current notice.
@@ -1653,6 +1755,7 @@ impl AppState {
         self.sources_open.set(false);
         self.source_adding.set(false);
         self.source_add_error.set(None);
+        self.source_add_login_url.set(None);
     }
 
     /// Switches to source `id` inside the Sources sheet and loads its root feed.
@@ -1662,6 +1765,7 @@ impl AppState {
         self.source_search.set(String::new());
         self.source_history.set(Vec::new());
         self.source_feed.set(None);
+        self.source_login_url.set(None);
         let can_search = self.source_by_id(&id).is_some_and(|source| {
             source.search_template.is_some() || source.kind == kanso_sources::SourceKind::KansoV1
         });
@@ -1676,11 +1780,56 @@ impl AppState {
         let next = !self.source_adding.get_untracked();
         self.source_adding.set(next);
         self.source_add_error.set(None);
+        self.source_add_login_url.set(None);
         if next {
             self.source_url_input.set(String::new());
             self.source_name_input.set(String::new());
+            self.source_auth_mode.set(SourceAuthMode::None);
             self.source_user_input.set(String::new());
             self.source_pass_input.set(String::new());
+            self.source_token_input.set(String::new());
+            self.source_header_name_input.set(String::new());
+            self.source_header_value_input.set(String::new());
+        }
+    }
+
+    fn build_source_auth(&self) -> SourceAuth {
+        match self.source_auth_mode.get_untracked() {
+            SourceAuthMode::None => SourceAuth::None,
+            SourceAuthMode::Basic => {
+                let username = self.source_user_input.get_untracked().trim().to_owned();
+                let password = self.source_pass_input.get_untracked();
+                if username.is_empty() && password.is_empty() {
+                    SourceAuth::None
+                } else {
+                    SourceAuth::Basic { username, password }
+                }
+            }
+            SourceAuthMode::Bearer => {
+                let token = self.source_token_input.get_untracked().trim().to_owned();
+                if token.is_empty() {
+                    SourceAuth::None
+                } else {
+                    SourceAuth::Bearer { token }
+                }
+            }
+            SourceAuthMode::Header => {
+                let name = self
+                    .source_header_name_input
+                    .get_untracked()
+                    .trim()
+                    .to_owned();
+                let value = self
+                    .source_header_value_input
+                    .get_untracked()
+                    .trim()
+                    .to_owned();
+                if name.is_empty() || value.is_empty() {
+                    SourceAuth::None
+                } else {
+                    SourceAuth::Header { name, value }
+                }
+            }
         }
     }
 
@@ -1692,32 +1841,21 @@ impl AppState {
         {
             self.source_add_error
                 .set(Some(t!("sources.invalid_url").to_string().into()));
+            self.source_add_login_url.set(None);
             return;
         }
         let custom_name = self.source_name_input.get_untracked().trim().to_owned();
-        let username = {
-            let trimmed = self.source_user_input.get_untracked().trim().to_owned();
-            (!trimmed.is_empty()).then_some(trimmed)
-        };
-        let password = {
-            let raw = self.source_pass_input.get_untracked();
-            (!raw.is_empty()).then_some(raw)
-        };
+        let auth = self.build_source_auth();
         self.source_probing.set(true);
         self.source_add_error.set(None);
+        self.source_add_login_url.set(None);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                match crate::source::probe_source(
-                    &raw_url,
-                    username.as_deref(),
-                    password.as_deref(),
-                )
-                .await
-                {
-                    Ok((kind, detected_name, subtitle)) => {
+                match crate::source::probe_source(&raw_url, &auth).await {
+                    Ok(probed) => {
                         let name = if custom_name.is_empty() {
-                            detected_name
+                            probed.name
                         } else {
                             custom_name
                         };
@@ -1725,12 +1863,14 @@ impl AppState {
                         let config = SourceConfig {
                             id: id.clone(),
                             name,
-                            kind,
+                            kind: probed.kind,
                             url: raw_url,
-                            subtitle,
-                            search_template: None,
-                            username,
-                            password,
+                            subtitle: probed.subtitle,
+                            search_template: probed.search_template,
+                            login_url: probed.login_url,
+                            auth,
+                            username: None,
+                            password: None,
                             builtin: false,
                         };
                         let mut list = state.sources.get_untracked();
@@ -1744,7 +1884,8 @@ impl AppState {
                     }
                     Err(error) => {
                         state.source_probing.set(false);
-                        state.source_add_error.set(Some(error.into()));
+                        state.source_add_login_url.set(error.login_url);
+                        state.source_add_error.set(Some(error.message.into()));
                     }
                 }
             });
@@ -1885,6 +2026,7 @@ impl AppState {
         let token = self.next_source_token();
         self.source_loading.set(true);
         self.source_error.set(None);
+        self.source_login_url.set(None);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
@@ -1898,10 +2040,12 @@ impl AppState {
                         if feed.search_template.is_none() {
                             feed.search_template = Some(template);
                         }
+                        state.source_login_url.set(None);
                         state.source_feed.set(Some(feed));
                     }
                     Err(error) => {
-                        state.source_error.set(Some(error.into()));
+                        state.source_login_url.set(error.login_url);
+                        state.source_error.set(Some(error.message.into()));
                     }
                 }
             });
@@ -1916,6 +2060,7 @@ impl AppState {
             .and_then(|feed| feed.search_template);
         self.source_loading.set(true);
         self.source_error.set(None);
+        self.source_login_url.set(None);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
@@ -1934,10 +2079,12 @@ impl AppState {
                         if state.source_searchable.get_untracked() != can_search {
                             state.source_searchable.set(can_search);
                         }
+                        state.source_login_url.set(None);
                         state.source_feed.set(Some(feed));
                     }
                     Err(error) => {
-                        state.source_error.set(Some(error.into()));
+                        state.source_login_url.set(error.login_url);
+                        state.source_error.set(Some(error.message.into()));
                     }
                 }
             });
@@ -1961,7 +2108,7 @@ impl AppState {
         let ext = extension_for_media(&link.media_type).unwrap_or("epub");
         let auth = self
             .source_by_id(&self.active_source.get_untracked())
-            .and_then(|source| source.basic_auth_header());
+            .and_then(|source| source.auth_header());
         let entry_id = entry.id.clone();
         let title = entry.title.clone();
         let author = entry.author.clone();
@@ -1973,7 +2120,8 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let bytes = match crate::source::download_file(&link.href, auth.as_deref()).await {
+                let auth_ref = auth.as_ref().map(|(k, v)| (k.as_str(), v.as_str()));
+                let bytes = match crate::source::download_file(&link.href, auth_ref).await {
                     Ok(bytes) => bytes,
                     Err(error) => {
                         state.source_busy_id.set(None);
@@ -2014,7 +2162,7 @@ impl AppState {
                         if let Some(cover) = imported.cover.as_ref() {
                             imported.book.cover = state.store_cover(&imported.book.id, cover);
                         } else if let Some(url) = cover_url.as_deref()
-                            && let Ok(cover) = crate::source::cover(url, auth.as_deref()).await
+                            && let Ok(cover) = crate::source::cover(url, auth_ref).await
                         {
                             imported.book.cover = state.store_cover(&imported.book.id, &cover);
                         }
@@ -2071,17 +2219,23 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let remote =
-                    match crate::source::remote_book(&source.url, &remote_id, book_url.as_deref())
-                        .await
-                    {
-                        Ok(remote) => remote,
-                        Err(error) => {
-                            state.source_busy_id.set(None);
-                            state.notice.set(Some(error.into()));
-                            return;
-                        }
-                    };
+                let auth = source.auth_header();
+                let auth_ref = auth.as_ref().map(|(k, v)| (k.as_str(), v.as_str()));
+                let remote = match crate::source::remote_book(
+                    &source.url,
+                    &remote_id,
+                    book_url.as_deref(),
+                    auth_ref,
+                )
+                .await
+                {
+                    Ok(remote) => remote,
+                    Err(error) => {
+                        state.source_busy_id.set(None);
+                        state.notice.set(Some(error.into()));
+                        return;
+                    }
+                };
                 let mut book = Book::new(
                     format!("{}:{remote_id}", source.id),
                     remote.title.clone(),
@@ -2103,7 +2257,7 @@ impl AppState {
                     book.cover = existing.cover.clone();
                 }
                 if let Some(url) = remote.cover_url.as_deref()
-                    && let Ok(cover) = crate::source::cover(url, None).await
+                    && let Ok(cover) = crate::source::cover(url, auth_ref).await
                 {
                     book.cover = state.store_cover(&book.id, &cover);
                 }
@@ -2123,12 +2277,14 @@ impl AppState {
         });
     }
 
-    /// Resolves the configured base URL for a `BookSource::Remote` provider.
-    fn provider_base_url(&self, provider: &str) -> Option<String> {
+    /// Resolves the configured base URL and optional auth header for a
+    /// `BookSource::Remote` provider.
+    fn provider_connection(&self, provider: &str) -> Option<(String, Option<(String, String)>)> {
         if provider.is_empty() {
             return None;
         }
-        self.source_by_id(provider).map(|source| source.url)
+        self.source_by_id(provider)
+            .map(|source| (source.url.clone(), source.auth_header()))
     }
 
     /// Opens a remote book from its cached catalog, or fetches one when its
@@ -2157,7 +2313,7 @@ impl AppState {
             );
             return;
         }
-        let Some(base_url) = self.provider_base_url(&provider) else {
+        let Some((base_url, auth)) = self.provider_connection(&provider) else {
             self.notice
                 .set(Some(t!("source.provider_missing").to_string().into()));
             return;
@@ -2166,8 +2322,14 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result =
-                    crate::source::remote_book(&base_url, &remote_id, book_url.as_deref()).await;
+                let auth_ref = auth.as_ref().map(|(k, v)| (k.as_str(), v.as_str()));
+                let result = crate::source::remote_book(
+                    &base_url,
+                    &remote_id,
+                    book_url.as_deref(),
+                    auth_ref,
+                )
+                .await;
                 match result {
                     Ok(remote) => {
                         state.cache_remote_catalog(&book.id, &remote);
@@ -2444,10 +2606,11 @@ impl AppState {
             let BookSource::Remote { provider, .. } = &book.source else {
                 return Err(t!("source.provider_missing").to_string());
             };
-            let base_url = self
-                .provider_base_url(provider)
+            let (base_url, auth) = self
+                .provider_connection(provider)
                 .ok_or_else(|| t!("source.provider_missing").to_string())?;
-            let page = crate::source::remote_chapter(&base_url, &chapter.url).await?;
+            let auth_ref = auth.as_ref().map(|(k, v)| (k.as_str(), v.as_str()));
+            let page = crate::source::remote_chapter(&base_url, &chapter.url, auth_ref).await?;
             let has_text = page
                 .text
                 .as_deref()
@@ -2695,7 +2858,7 @@ impl AppState {
         token: u64,
         manual: bool,
     ) {
-        let Some(base_url) = self.provider_base_url(&provider) else {
+        let Some((base_url, auth)) = self.provider_connection(&provider) else {
             if manual {
                 self.notice
                     .set(Some(t!("source.provider_missing").to_string().into()));
@@ -2712,8 +2875,14 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result =
-                    crate::source::remote_book(&base_url, &remote_id, book_url.as_deref()).await;
+                let auth_ref = auth.as_ref().map(|(k, v)| (k.as_str(), v.as_str()));
+                let result = crate::source::remote_book(
+                    &base_url,
+                    &remote_id,
+                    book_url.as_deref(),
+                    auth_ref,
+                )
+                .await;
                 state.refresh_inflight.set(false);
                 match result {
                     Ok(remote) => {
@@ -2822,7 +2991,7 @@ impl AppState {
         let BookSource::Remote { provider, .. } = &opened.book.source else {
             return;
         };
-        let Some(base_url) = self.provider_base_url(provider) else {
+        let Some((base_url, auth)) = self.provider_connection(provider) else {
             self.chapter_notice
                 .set(Some(t!("source.provider_missing").to_string().into()));
             return;
@@ -2834,7 +3003,8 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result = crate::source::remote_chapter(&base_url, &url).await;
+                let auth_ref = auth.as_ref().map(|(k, v)| (k.as_str(), v.as_str()));
+                let result = crate::source::remote_chapter(&base_url, &url, auth_ref).await;
                 state.remote_inflight.borrow_mut().remove(&url);
                 match result {
                     Ok(page) => {

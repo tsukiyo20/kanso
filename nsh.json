@@ -49,6 +49,12 @@
         "*"
       ]
     },
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https"
+      ]
+    },
     "application": true,
     "windows": true,
     "picker": true,

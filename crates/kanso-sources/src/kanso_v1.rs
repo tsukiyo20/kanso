@@ -31,6 +31,10 @@ pub struct SourceManifest {
     /// Optional search endpoint template (defaults to `/search?q={searchTerms}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_template: Option<String>,
+    /// Optional human-facing browser login/setup page (e.g. for sites that
+    /// require manual sign-in or CAPTCHA verification).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_url: Option<String>,
 }
 
 /// One book item returned by `/browse` or `/search`.

@@ -44,6 +44,81 @@ pub enum SourceKind {
     KansoV1,
 }
 
+/// Optional authentication credentials stored locally for a user-added source.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SourceAuth {
+    /// Anonymous access (no authentication headers).
+    #[default]
+    None,
+    /// HTTP Basic Authentication (`Authorization: Basic <base64(user:pass)>`).
+    Basic {
+        /// Account username or email.
+        username: String,
+        /// Account password (may be empty, e.g. Standard Ebooks Patrons).
+        #[serde(default)]
+        password: String,
+    },
+    /// HTTP Bearer token (`Authorization: Bearer <token>`).
+    Bearer {
+        /// API token or personal access token.
+        token: String,
+    },
+    /// Arbitrary single HTTP request header (e.g. `X-API-Key` or `Cookie`).
+    Header {
+        /// HTTP header name.
+        name: String,
+        /// HTTP header value.
+        value: String,
+    },
+}
+
+impl SourceAuth {
+    /// Returns `true` when no authentication credentials are configured.
+    pub fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    /// Converts configured credentials into a validated `(header_name, header_value)` pair.
+    pub fn header_pair(&self) -> Option<(String, String)> {
+        match self {
+            Self::None => None,
+            Self::Basic { username, password } => {
+                let value = basic_auth_header(Some(username), Some(password))?;
+                Some(("Authorization".to_owned(), value))
+            }
+            Self::Bearer { token } => {
+                let trimmed = token.trim();
+                if trimmed.is_empty() || contains_header_control(trimmed) {
+                    return None;
+                }
+                Some(("Authorization".to_owned(), format!("Bearer {trimmed}")))
+            }
+            Self::Header { name, value } => {
+                let clean_name = name.trim();
+                let clean_value = value.trim();
+                if !is_valid_header_name(clean_name)
+                    || clean_value.is_empty()
+                    || contains_header_control(clean_value)
+                {
+                    return None;
+                }
+                Some((clean_name.to_owned(), clean_value.to_owned()))
+            }
+        }
+    }
+}
+
+/// Interactive authentication challenge returned by an external source (HTTP 401/403)
+/// when the user must manually sign in or complete human verification in a browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthChallenge {
+    /// Human-readable explanation from the server, if provided.
+    pub message: Option<String>,
+    /// Safe `http://` or `https://` browser URL where the user can complete login/setup.
+    pub login_url: Option<String>,
+}
+
 /// A saved source configuration (either built-in public domain or user-added).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceConfig {
@@ -63,10 +138,16 @@ pub struct SourceConfig {
     /// when a catalog's OpenSearch link is absent or broken).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_template: Option<String>,
-    /// Optional HTTP Basic Auth username (for private OPDS / Patrons servers).
+    /// Optional browser login/configuration page advertised by the source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_url: Option<String>,
+    /// Authentication credentials for this source.
+    #[serde(default, skip_serializing_if = "SourceAuth::is_none")]
+    pub auth: SourceAuth,
+    /// Legacy HTTP Basic Auth username (kept for backwards compatibility).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
-    /// Optional HTTP Basic Auth password.
+    /// Legacy HTTP Basic Auth password (kept for backwards compatibility).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
     /// Whether this source is a built-in public-domain preset.
@@ -75,10 +156,22 @@ pub struct SourceConfig {
 }
 
 impl SourceConfig {
-    /// Returns an `Authorization: Basic ...` header value when credentials are
-    /// configured on this source.
-    pub fn basic_auth_header(&self) -> Option<String> {
+    /// Returns the validated `(header_name, header_value)` authentication pair
+    /// for this source, if any.
+    pub fn auth_header(&self) -> Option<(String, String)> {
+        if let Some(pair) = self.auth.header_pair() {
+            return Some(pair);
+        }
         basic_auth_header(self.username.as_deref(), self.password.as_deref())
+            .map(|value| ("Authorization".to_owned(), value))
+    }
+
+    /// Returns a safe `http://` or `https://` fallback login URL configured on
+    /// this source, if any.
+    pub fn safe_login_url(&self) -> Option<String> {
+        self.login_url
+            .as_deref()
+            .and_then(|raw| sanitize_http_url(&self.url, raw))
     }
 }
 
@@ -95,6 +188,8 @@ pub fn builtin_presets() -> Vec<SourceConfig> {
             search_template: Some(
                 "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}".into(),
             ),
+            login_url: None,
+            auth: SourceAuth::None,
             username: None,
             password: None,
             builtin: true,
@@ -109,6 +204,8 @@ pub fn builtin_presets() -> Vec<SourceConfig> {
                 "https://www.ebooksgratuits.com/opds/feed.php?mode=search&query={searchTerms}"
                     .into(),
             ),
+            login_url: None,
+            auth: SourceAuth::None,
             username: None,
             password: None,
             builtin: true,
@@ -122,6 +219,8 @@ pub fn builtin_presets() -> Vec<SourceConfig> {
             search_template: Some(
                 "https://theanarchistlibrary.org/opds/search?query={searchTerms}".into(),
             ),
+            login_url: None,
+            auth: SourceAuth::None,
             username: None,
             password: None,
             builtin: true,
@@ -290,6 +389,104 @@ pub fn expand_search_template(template: &str, query: &str) -> String {
     cleaned
 }
 
+/// Parses a JSON authentication challenge from an HTTP 401/403 response body.
+///
+/// Supports both:
+/// - **Kanso Source Protocol v1** (`{"error":"auth_required","message":"...","login_url":"..."}`),
+/// - **OPDS Authentication 1.0 / RFC 7807** (`{"title":"...","detail":"...","links":[{"rel":"authenticate","href":"..."}]}`).
+pub fn parse_auth_challenge(body: &[u8], base_url: &str) -> Option<AuthChallenge> {
+    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let obj = value.as_object()?;
+
+    let message = obj
+        .get("message")
+        .or_else(|| obj.get("detail"))
+        .or_else(|| obj.get("title"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+
+    let direct_login = obj
+        .get("login_url")
+        .or_else(|| obj.get("auth_url"))
+        .and_then(|v| v.as_str())
+        .and_then(|raw| sanitize_http_url(base_url, raw));
+
+    let opds_auth_link = obj
+        .get("links")
+        .and_then(|v| v.as_array())
+        .and_then(|links| {
+            links.iter().find_map(|link| {
+                let rel = link.get("rel")?;
+                let is_auth_rel = match rel {
+                    serde_json::Value::String(s) => {
+                        matches!(s.as_str(), "authenticate" | "login" | "start")
+                            || s.ends_with("/authenticate")
+                    }
+                    serde_json::Value::Array(arr) => arr.iter().any(|item| {
+                        item.as_str().is_some_and(|s| {
+                            matches!(s, "authenticate" | "login") || s.ends_with("/authenticate")
+                        })
+                    }),
+                    _ => false,
+                };
+                if !is_auth_rel {
+                    return None;
+                }
+                link.get("href")
+                    .and_then(|href| href.as_str())
+                    .and_then(|raw| sanitize_http_url(base_url, raw))
+            })
+        });
+
+    let login_url = direct_login.or(opds_auth_link);
+    if message.is_none() && login_url.is_none() {
+        return None;
+    }
+    Some(AuthChallenge { message, login_url })
+}
+
+/// Resolves `raw` against `base_url` and returns it only if the resulting URL
+/// uses the `http://` or `https://` scheme.
+pub fn sanitize_http_url(base_url: &str, raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Reject explicit non-HTTP schemes before resolving so `javascript:...` or
+    // `file://...` can never be turned into a relative URL.
+    if let Some(colon) = trimmed.find(':') {
+        let prefix = &trimmed[..colon];
+        if !prefix.is_empty()
+            && !prefix.contains('/')
+            && !prefix.eq_ignore_ascii_case("http")
+            && !prefix.eq_ignore_ascii_case("https")
+        {
+            return None;
+        }
+    }
+    let resolved = url::resolve(base_url, trimmed);
+    if resolved.starts_with("http://") || resolved.starts_with("https://") {
+        Some(resolved)
+    } else {
+        None
+    }
+}
+
+fn is_valid_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn contains_header_control(value: &str) -> bool {
+    value
+        .bytes()
+        .any(|byte| byte == b'\r' || byte == b'\n' || byte == 0)
+}
+
 /// Builds an HTTP `Authorization: Basic ...` header value when `username` or
 /// `password` is non-empty.
 pub fn basic_auth_header(username: Option<&str>, password: Option<&str>) -> Option<String> {
@@ -450,6 +647,71 @@ mod tests {
             basic_auth_header(Some("patron@example.org"), None).as_deref(),
             Some("Basic cGF0cm9uQGV4YW1wbGUub3JnOg==")
         );
+    }
+
+    #[test]
+    fn source_auth_formats_basic_bearer_and_custom_headers_safely() {
+        assert_eq!(SourceAuth::None.header_pair(), None);
+        assert_eq!(
+            SourceAuth::Bearer {
+                token: "  tok_123  ".into(),
+            }
+            .header_pair(),
+            Some(("Authorization".into(), "Bearer tok_123".into()))
+        );
+        assert_eq!(
+            SourceAuth::Header {
+                name: "X-API-Key".into(),
+                value: "secret-key".into(),
+            }
+            .header_pair(),
+            Some(("X-API-Key".into(), "secret-key".into()))
+        );
+        // Header injection attempts are rejected.
+        assert_eq!(
+            SourceAuth::Header {
+                name: "X-Bad:Header".into(),
+                value: "ok".into(),
+            }
+            .header_pair(),
+            None
+        );
+        assert_eq!(
+            SourceAuth::Bearer {
+                token: "bad\r\nX-Injected: 1".into(),
+            }
+            .header_pair(),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_kanso_v1_and_opds_auth_challenges_and_blocks_unsafe_schemes() {
+        let v1 = parse_auth_challenge(
+            br#"{"error":"auth_required","message":"Complete login in browser","login_url":"/setup"}"#,
+            "http://127.0.0.1:8787/browse",
+        )
+        .unwrap();
+        assert_eq!(v1.message.as_deref(), Some("Complete login in browser"));
+        assert_eq!(v1.login_url.as_deref(), Some("http://127.0.0.1:8787/setup"));
+
+        let opds = parse_auth_challenge(
+            br#"{"title":"Sign in required","links":[{"rel":"authenticate","href":"https://library.example/login"}]}"#,
+            "https://library.example/opds",
+        )
+        .unwrap();
+        assert_eq!(opds.message.as_deref(), Some("Sign in required"));
+        assert_eq!(
+            opds.login_url.as_deref(),
+            Some("https://library.example/login")
+        );
+
+        let unsafe_scheme = parse_auth_challenge(
+            br#"{"message":"Auth","login_url":"javascript:alert(1)"}"#,
+            "https://library.example/opds",
+        )
+        .unwrap();
+        assert_eq!(unsafe_scheme.login_url, None);
     }
 
     #[test]

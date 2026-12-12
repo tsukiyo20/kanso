@@ -81,3 +81,39 @@ pub fn item(
     }
     segment
 }
+
+/// One text-only segment inside an Apple segmented control.
+pub fn text_item(
+    label: impl Into<SharedString>,
+    active: bool,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let palette = palette();
+    let label = label.into();
+    let label_text = label.clone();
+    toggle()
+        .pressed(active)
+        .accessibility_label(label)
+        .h(px(24.0))
+        .px(px(10.0))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::CONTROL - 2.0))
+        .bg(if active { segment_active() } else { clear() })
+        .transition_colors()
+        .duration(motion::FAST)
+        .focus_visible(|style| style.shadow(focus_ring()))
+        .active(|style| style.opacity(0.78))
+        .on_change(move |_: &bool| on_press())
+        .child(
+            text(label_text)
+                .text_size(px(type_size::LABEL))
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if active { palette.ink } else { palette.muted }),
+        )
+}

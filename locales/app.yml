@@ -236,21 +236,77 @@ sources.name_placeholder:
   zh-CN: 留空则自动识别
   zh-Hant: 留空則自動識別
 sources.username_label:
-  en: Username / Email (optional)
-  zh-CN: 用户名 / 邮箱（可选）
-  zh-Hant: 使用者名稱 / 信箱（選填）
+  en: Username / Email
+  zh-CN: 用户名 / 邮箱
+  zh-Hant: 使用者名稱 / 信箱
 sources.username_placeholder:
   en: Komga, Kavita, Patrons…
   zh-CN: 如 Komga、Kavita、会员邮箱
   zh-Hant: 如 Komga、Kavita、會員信箱
 sources.password_label:
-  en: Password (optional)
-  zh-CN: 密码（可选）
-  zh-Hant: 密碼（選填）
+  en: Password
+  zh-CN: 密码
+  zh-Hant: 密碼
 sources.password_placeholder:
   en: Leave blank if not required
   zh-CN: 无需密码时留空
   zh-Hant: 無需密碼時留空
+sources.auth_label:
+  en: Authentication
+  zh-CN: 认证方式
+  zh-Hant: 驗證方式
+sources.auth_none:
+  en: None
+  zh-CN: 无
+  zh-Hant: 無
+sources.auth_basic:
+  en: Basic
+  zh-CN: 账号密码
+  zh-Hant: 帳號密碼
+sources.auth_bearer:
+  en: Bearer
+  zh-CN: Token
+  zh-Hant: Token
+sources.auth_header:
+  en: Header
+  zh-CN: 请求头
+  zh-Hant: 標頭
+sources.token_label:
+  en: Bearer Token
+  zh-CN: 访问令牌（Bearer Token）
+  zh-Hant: 存取權杖（Bearer Token）
+sources.token_placeholder:
+  en: Paste API token or personal access token
+  zh-CN: 粘贴 API Token 或访问令牌
+  zh-Hant: 貼上 API Token 或存取權杖
+sources.header_name_label:
+  en: Header Name
+  zh-CN: Header 名称
+  zh-Hant: Header 名稱
+sources.header_name_placeholder:
+  en: e.g. X-API-Key, Cookie
+  zh-CN: 如 X-API-Key、Cookie
+  zh-Hant: 如 X-API-Key、Cookie
+sources.header_value_label:
+  en: Header Value
+  zh-CN: Header 值
+  zh-Hant: Header 值
+sources.header_value_placeholder:
+  en: Paste header value
+  zh-CN: 粘贴请求头值
+  zh-Hant: 貼上標頭值
+sources.auth_hint:
+  en: For sites requiring CAPTCHA, sign in via your browser on the source's login page or paste a Bearer token / custom header.
+  zh-CN: 需验证码登录的站点，请通过外部源在浏览器手动完成验证，或填入登录后的 Token / 请求头。
+  zh-Hant: 需驗證碼登入的站點，請透過外部源在瀏覽器手動完成驗證，或填入登入後的 Token / 標頭。
+sources.open_login:
+  en: Open Login Page
+  zh-CN: 打开登录/验证页
+  zh-Hant: 開啟登入/驗證頁
+sources.login_hint:
+  en: Complete sign-in or verification in your browser, then return here and press Retry.
+  zh-CN: 请在浏览器中完成登录或人机验证，完成后返回此处点击「重试」。
+  zh-Hant: 請在瀏覽器中完成登入或人機驗證，完成後返回此處點擊「重試」。
 sources.add_confirm:
   en: Connect Source
   zh-CN: 探测并添加

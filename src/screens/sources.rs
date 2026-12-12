@@ -11,10 +11,11 @@ use kanso_sources::{CatalogEntry, EntryKind, SourceConfig, SourceKind};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 
-use crate::state::AppState;
+use crate::state::{AppState, SourceAuthMode};
 use crate::ui::button;
 use crate::ui::dialog;
 use crate::ui::icon::{Glyph, icon};
+use crate::ui::segmented;
 use crate::ui::surface;
 use crate::ui::tokens::{
     accent_tint, card_shadow, clear, mono_family, palette, radius, size, space, type_size,
@@ -364,8 +365,27 @@ fn feed_body(state: AppState) -> View {
             );
     }
     if let Some(error) = state.source_error() {
-        let retry = state;
-        return view()
+        let login_url = state.source_login_url();
+        let retry = state.clone();
+        let mut actions = view()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap(px(space::SM));
+        if let Some(url) = login_url.clone() {
+            let open_login = state;
+            actions = actions.child(button::primary(
+                t!("sources.open_login").to_string(),
+                Some(Glyph::Globe),
+                move || open_login.open_external_url(url.clone()),
+            ));
+        }
+        actions = actions.child(button::secondary(
+            t!("reader.retry").to_string(),
+            None,
+            move || retry.reload_source_feed(),
+        ));
+        let mut box_view = view()
             .flex_1()
             .w_full()
             .flex_col()
@@ -377,13 +397,18 @@ fn feed_body(state: AppState) -> View {
                 text(error)
                     .number_of_lines(4)
                     .text_size(px(type_size::BODY))
+                    .text_color(palette.ink),
+            );
+        if login_url.is_some() {
+            box_view = box_view.child(
+                text(move || t!("sources.login_hint"))
+                    .number_of_lines(2)
+                    .text_size(px(type_size::CAPTION))
+                    .line_height(px(17.0))
                     .text_color(palette.muted),
-            )
-            .child(button::secondary(
-                t!("reader.retry").to_string(),
-                None,
-                move || retry.reload_source_feed(),
-            ));
+            );
+        }
+        return box_view.child(actions);
     }
     let Some(feed) = state.source_feed() else {
         return view().flex_1();
@@ -599,11 +624,7 @@ fn add_source_form(state: AppState) -> View {
     let url_submit = state.clone();
     let name_val = state.clone();
     let name_change = state.clone();
-    let user_val = state.clone();
-    let user_change = state.clone();
-    let pass_val = state.clone();
-    let pass_change = state.clone();
-    let pass_submit = state.clone();
+    let auth_state = state.clone();
     let error_state = state.clone();
     let cancel = state.clone();
     let submit_state = state;
@@ -657,57 +678,35 @@ fn add_source_form(state: AppState) -> View {
                 .bg(palette.well)
                 .on_change(move |value: &str| name_change.set_source_name_input(value)),
         ))
-        .child(
-            view()
-                .w_full()
-                .flex_row()
-                .gap(px(space::MD))
-                .child(
-                    view().flex_1().min_w(px(0.0)).child(labeled_field(
-                        move || t!("sources.username_label"),
-                        input()
-                            .value(move || user_val.source_user_input())
-                            .placeholder(t!("sources.username_placeholder"))
-                            .text_size(px(type_size::BODY))
-                            .text_color(palette.ink)
-                            .w_full()
-                            .px(px(12.0))
-                            .py(px(space::SM))
-                            .rounded(px(radius::CONTROL))
-                            .bg(palette.well)
-                            .on_change(move |value: &str| user_change.set_source_user_input(value)),
-                    )),
-                )
-                .child(
-                    view().flex_1().min_w(px(0.0)).child(labeled_field(
-                        move || t!("sources.password_label"),
-                        input()
-                            .value(move || pass_val.source_pass_input())
-                            .placeholder(t!("sources.password_placeholder"))
-                            .masked(true)
-                            .text_size(px(type_size::BODY))
-                            .text_color(palette.ink)
-                            .w_full()
-                            .px(px(12.0))
-                            .py(px(space::SM))
-                            .rounded(px(radius::CONTROL))
-                            .bg(palette.well)
-                            .on_change(move |value: &str| pass_change.set_source_pass_input(value))
-                            .on_submit(move |_: &str| pass_submit.submit_add_source()),
-                    )),
-                ),
-        )
+        .child(dynamic(move || auth_section(auth_state.clone())))
         .child(dynamic(move || {
             let error_palette = crate::ui::tokens::palette();
-            if let Some(error) = error_state.source_add_error() {
+            let Some(error) = error_state.source_add_error() else {
+                return view().into_element();
+            };
+            let login_url = error_state.source_add_login_url();
+            let mut banner = view().w_full().flex_col().gap(px(space::XS)).child(
                 text(error)
                     .number_of_lines(3)
                     .text_size(px(type_size::LABEL))
-                    .text_color(error_palette.accent)
-                    .into_element()
-            } else {
-                view().into_element()
+                    .text_color(error_palette.accent),
+            );
+            if let Some(url) = login_url {
+                let open_login = error_state.clone();
+                banner = banner
+                    .child(
+                        text(move || t!("sources.login_hint"))
+                            .number_of_lines(2)
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(error_palette.muted),
+                    )
+                    .child(view().pt(px(2.0)).self_start().child(button::secondary(
+                        t!("sources.open_login").to_string(),
+                        Some(Glyph::Globe),
+                        move || open_login.open_external_url(url.clone()),
+                    )));
             }
+            banner.into_element()
         }))
         .child(
             view()
@@ -744,6 +743,191 @@ fn add_source_form(state: AppState) -> View {
         .w_full()
         .min_h(px(0.0))
         .child(scroll().flex_1().w_full().child(form))
+}
+
+fn auth_section(state: AppState) -> View {
+    let palette = palette();
+    let mode = state.source_auth_mode();
+    let pick_none = state.clone();
+    let pick_basic = state.clone();
+    let pick_bearer = state.clone();
+    let pick_header = state.clone();
+    let switcher = segmented::group([
+        segmented::text_item(
+            t!("sources.auth_none").to_string(),
+            mode == SourceAuthMode::None,
+            move || pick_none.set_source_auth_mode(SourceAuthMode::None),
+        )
+        .into_element(),
+        segmented::text_item(
+            t!("sources.auth_basic").to_string(),
+            mode == SourceAuthMode::Basic,
+            move || pick_basic.set_source_auth_mode(SourceAuthMode::Basic),
+        )
+        .into_element(),
+        segmented::text_item(
+            t!("sources.auth_bearer").to_string(),
+            mode == SourceAuthMode::Bearer,
+            move || pick_bearer.set_source_auth_mode(SourceAuthMode::Bearer),
+        )
+        .into_element(),
+        segmented::text_item(
+            t!("sources.auth_header").to_string(),
+            mode == SourceAuthMode::Header,
+            move || pick_header.set_source_auth_mode(SourceAuthMode::Header),
+        )
+        .into_element(),
+    ]);
+
+    let mut section = view().w_full().flex_col().gap(px(space::SM)).child(
+        view()
+            .w_full()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(space::MD))
+            .child(
+                text(move || t!("sources.auth_label"))
+                    .text_size(px(type_size::CAPTION))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.faint),
+            )
+            .child(switcher),
+    );
+
+    match mode {
+        SourceAuthMode::None => {}
+        SourceAuthMode::Basic => {
+            let user_val = state.clone();
+            let user_change = state.clone();
+            let pass_val = state.clone();
+            let pass_change = state.clone();
+            let pass_submit = state;
+            section = section.child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .gap(px(space::MD))
+                    .child(
+                        view().flex_1().min_w(px(0.0)).child(labeled_field(
+                            move || t!("sources.username_label"),
+                            input()
+                                .value(move || user_val.source_user_input())
+                                .placeholder(t!("sources.username_placeholder"))
+                                .text_size(px(type_size::BODY))
+                                .text_color(palette.ink)
+                                .w_full()
+                                .px(px(12.0))
+                                .py(px(space::SM))
+                                .rounded(px(radius::CONTROL))
+                                .bg(palette.well)
+                                .on_change(move |value: &str| {
+                                    user_change.set_source_user_input(value)
+                                }),
+                        )),
+                    )
+                    .child(
+                        view().flex_1().min_w(px(0.0)).child(labeled_field(
+                            move || t!("sources.password_label"),
+                            input()
+                                .value(move || pass_val.source_pass_input())
+                                .placeholder(t!("sources.password_placeholder"))
+                                .masked(true)
+                                .text_size(px(type_size::BODY))
+                                .text_color(palette.ink)
+                                .w_full()
+                                .px(px(12.0))
+                                .py(px(space::SM))
+                                .rounded(px(radius::CONTROL))
+                                .bg(palette.well)
+                                .on_change(move |value: &str| {
+                                    pass_change.set_source_pass_input(value)
+                                })
+                                .on_submit(move |_: &str| pass_submit.submit_add_source()),
+                        )),
+                    ),
+            );
+        }
+        SourceAuthMode::Bearer => {
+            let token_val = state.clone();
+            let token_change = state.clone();
+            let token_submit = state;
+            section = section.child(labeled_field(
+                move || t!("sources.token_label"),
+                input()
+                    .value(move || token_val.source_token_input())
+                    .placeholder(t!("sources.token_placeholder"))
+                    .masked(true)
+                    .text_size(px(type_size::BODY))
+                    .text_color(palette.ink)
+                    .w_full()
+                    .px(px(12.0))
+                    .py(px(space::SM))
+                    .rounded(px(radius::CONTROL))
+                    .bg(palette.well)
+                    .on_change(move |value: &str| token_change.set_source_token_input(value))
+                    .on_submit(move |_: &str| token_submit.submit_add_source()),
+            ));
+        }
+        SourceAuthMode::Header => {
+            let name_val = state.clone();
+            let name_change = state.clone();
+            let val_get = state.clone();
+            let val_change = state.clone();
+            let val_submit = state;
+            section = section.child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .gap(px(space::MD))
+                    .child(
+                        view().flex_1().min_w(px(0.0)).child(labeled_field(
+                            move || t!("sources.header_name_label"),
+                            input()
+                                .value(move || name_val.source_header_name_input())
+                                .placeholder(t!("sources.header_name_placeholder"))
+                                .text_size(px(type_size::BODY))
+                                .text_color(palette.ink)
+                                .w_full()
+                                .px(px(12.0))
+                                .py(px(space::SM))
+                                .rounded(px(radius::CONTROL))
+                                .bg(palette.well)
+                                .on_change(move |value: &str| {
+                                    name_change.set_source_header_name_input(value)
+                                }),
+                        )),
+                    )
+                    .child(
+                        view().flex_1().min_w(px(0.0)).child(labeled_field(
+                            move || t!("sources.header_value_label"),
+                            input()
+                                .value(move || val_get.source_header_value_input())
+                                .placeholder(t!("sources.header_value_placeholder"))
+                                .masked(true)
+                                .text_size(px(type_size::BODY))
+                                .text_color(palette.ink)
+                                .w_full()
+                                .px(px(12.0))
+                                .py(px(space::SM))
+                                .rounded(px(radius::CONTROL))
+                                .bg(palette.well)
+                                .on_change(move |value: &str| {
+                                    val_change.set_source_header_value_input(value)
+                                })
+                                .on_submit(move |_: &str| val_submit.submit_add_source()),
+                        )),
+                    ),
+            );
+        }
+    }
+
+    section.child(
+        text(move || t!("sources.auth_hint"))
+            .text_size(px(type_size::CAPTION))
+            .line_height(px(16.0))
+            .text_color(palette.faint),
+    )
 }
 
 fn labeled_field(label: impl Fn() -> String + 'static, field: impl IntoElement) -> View {

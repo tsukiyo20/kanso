@@ -17,9 +17,11 @@ Kanso natively parses:
 
 Works out of the box with:
 
-- Public-domain libraries: **Standard Ebooks**, **Project Gutenberg**, **Internet Archive**
-  (shipped as built-in presets).
-- Self-hosted novel & comic servers: **Komga**, **Kavita**, **Calibre-Web**, **LANraragi**.
+- Public-domain libraries: **Project Gutenberg**, **Ebooks libres et gratuits**,
+  **The Anarchist Library** (shipped as built-in zero-auth presets).
+- Self-hosted & authenticated servers: **Komga**, **Kavita**, **Calibre-Web**,
+  **LANraragi**, **Standard Ebooks Patrons** (via Basic Auth, Bearer Token, or
+  Custom HTTP Header).
 
 Books downloaded from OPDS feeds are stored under `${dataDir}/downloads/` and imported
 as ordinary local library entries (`BookSource::Local`).
@@ -38,9 +40,33 @@ Used by Kanso when adding a custom source URL to auto-detect the protocol.
 {
   "version": 1,
   "name": "My External Source",
-  "description": "Optional short description"
+  "description": "Optional short description",
+  "login_url": "/login"
 }
 ```
+
+### Interactive Sign-In & Human Verification (`HTTP 401` / `403`)
+
+External sources whose upstream accounts require manual browser login or CAPTCHA
+verification should **never** attempt automated CAPTCHA solving. Instead, return
+HTTP `401` (or `403`) with a JSON challenge pointing to a local or remote browser
+login/setup page (`http://` or `https://` only):
+
+```json
+{
+  "error": "auth_required",
+  "message": "Please sign in and complete verification in your browser.",
+  "login_url": "http://127.0.0.1:8787/login"
+}
+```
+
+Kanso displays an **Open Login Page** button that launches the user's system
+browser (never an undocumented workaround), and the user clicks **Retry** after
+completing verification. Standard OPDS Authentication 1.0 JSON responses with
+`"links": [{"rel": "authenticate", "href": "..."}]` are also supported.
+
+Kanso also supports storing per-source credentials locally via **HTTP Basic Auth**,
+**Bearer Token**, or a **Custom HTTP Header** (`X-API-Key`, `Cookie`, etc.).
 
 ### `GET {base}/browse` and `GET {base}/search?q={query}`
 
