@@ -633,6 +633,7 @@ pub struct AppState {
     glossary_dst_input: Signal<String>,
     /// Whether the spoiler-free story recap sheet is open.
     ai_recap_open: Signal<bool>,
+    studying: Signal<bool>,
     ending: Signal<bool>,
     journal: Signal<bool>,
     journal_rows: Signal<Rc<Vec<(String, Annotation)>>>,
@@ -917,6 +918,7 @@ impl AppState {
             glossary_src_input: signal(String::new()),
             glossary_dst_input: signal(String::new()),
             ai_recap_open: signal(false),
+            studying: signal(false),
             ending: signal(false),
             journal: signal(false),
             journal_rows: signal(Rc::new(Vec::new())),
@@ -7193,6 +7195,41 @@ impl AppState {
             .update(|list| list.retain(|e| e.source_term != source_term));
     }
 
+    pub fn studying(&self) -> bool {
+        self.studying.get()
+    }
+
+    pub fn explain_selection(&self) {
+        if self.ai_busy.get_untracked()
+            || self.translation_mode.get_untracked() != TranslationDisplayMode::Off
+        {
+            return;
+        }
+        let (Some(sel), Some(opened)) = (
+            self.text_selection.get_untracked(),
+            self.opened.get_untracked(),
+        ) else {
+            return;
+        };
+        if sel.chapter != opened.chapter {
+            return;
+        }
+        let context = recent_text(&opened.chapters, sel.chapter, sel.start, 360);
+        self.run_reading_aid(true, sel.quote, context);
+    }
+
+    pub fn save_explanation(&self) {
+        let Some(note) = self.ai_recap_text.get_untracked() else {
+            return;
+        };
+        if !self.studying.get_untracked() || self.text_selection.get_untracked().is_none() {
+            return;
+        }
+        self.close_ai_recap();
+        self.open_note_composer_from_selection();
+        self.set_note_draft(&note);
+    }
+
     /// Generates a spoiler-free story recap bounded strictly to chapters
     /// already read up to the reader's current chapter.
     pub fn generate_book_recap(&self) {
@@ -7210,9 +7247,12 @@ impl AppState {
             self.ai_error.set(Some(t!("ai.no_history").into()));
             return;
         }
-        let title = opened.book.title.clone();
-        let config = self.ai_config.get_untracked();
+        self.run_reading_aid(false, opened.book.title, read_so_far);
+    }
 
+    fn run_reading_aid(&self, study: bool, title: String, read_so_far: String) {
+        self.studying.set(study);
+        let config = self.ai_config.get_untracked();
         let token = self.ai_token.get().wrapping_add(1);
         self.ai_token.set(token);
         self.ai_panel_open.set(false);
@@ -7223,7 +7263,15 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result = crate::ai::generate_recap(&config, &title, &read_so_far).await;
+                let result = if study {
+                    crate::ai::post_chat(
+                        &config,
+                        kanso_ai::build_study_request(&config, &title, &read_so_far),
+                    )
+                    .await
+                } else {
+                    crate::ai::generate_recap(&config, &title, &read_so_far).await
+                };
                 if state.ai_token.get() != token {
                     return;
                 }

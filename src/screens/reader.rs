@@ -1100,6 +1100,7 @@ fn selection_bar_overlay(state: AppState) -> View {
                 .bg(highlight_swatch(tone)),
         ));
     }
+    let explain = state.clone();
     let history = state.clone();
     let can_recall = state.translation_mode() == TranslationDisplayMode::Off;
     let note_state = state.clone();
@@ -1116,9 +1117,14 @@ fn selection_bar_overlay(state: AppState) -> View {
             .child(swatches)
             .child(surface::hairline_v())
             .child(if can_recall {
-                view().child(button::ghost(t!("reader.recall").to_string(), move || {
-                    history.recall_selection()
-                }))
+                view()
+                    .flex_row()
+                    .child(button::ghost(t!("ai.study").to_string(), move || {
+                        explain.explain_selection()
+                    }))
+                    .child(button::ghost(t!("reader.recall").to_string(), move || {
+                        history.recall_selection()
+                    }))
             } else {
                 view()
             })
@@ -2907,14 +2913,20 @@ fn ai_recap_overlay(state: AppState) -> View {
     let close_bg = state.clone();
     let close_btn = state.clone();
     let busy = state.ai_busy();
+    let study = state.studying();
+    let save = state.clone();
     let recap_text = state.ai_recap_text();
     let error = state.ai_error();
 
     let body = if busy {
         view().w_full().py(px(space::XL)).items_center().child(
-            text(t!("ai.recap_generating").to_string())
-                .text_size(px(type_size::BODY))
-                .text_color(palette.muted),
+            text(if study {
+                t!("ai.studying").to_string()
+            } else {
+                t!("ai.recap_generating").to_string()
+            })
+            .text_size(px(type_size::BODY))
+            .text_color(palette.muted),
         )
     } else if let Some(err) = error {
         view().w_full().py(px(space::MD)).child(
@@ -2967,17 +2979,25 @@ fn ai_recap_overlay(state: AppState) -> View {
                                 .flex_col()
                                 .gap(px(2.0))
                                 .child(
-                                    text(t!("ai.recap_title").to_string())
-                                        .role(AccessibilityRole::Header)
-                                        .accessibility_level(2)
-                                        .text_size(px(type_size::SUBHEAD))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(palette.ink),
+                                    text(if study {
+                                        t!("ai.study").to_string()
+                                    } else {
+                                        t!("ai.recap_title").to_string()
+                                    })
+                                    .role(AccessibilityRole::Header)
+                                    .accessibility_level(2)
+                                    .text_size(px(type_size::SUBHEAD))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.ink),
                                 )
                                 .child(
-                                    text(t!("ai.recap_subtitle").to_string())
-                                        .text_size(px(type_size::CAPTION))
-                                        .text_color(palette.muted),
+                                    text(if study {
+                                        t!("ai.study_hint").to_string()
+                                    } else {
+                                        t!("ai.recap_subtitle").to_string()
+                                    })
+                                    .text_size(px(type_size::CAPTION))
+                                    .text_color(palette.muted),
                                 ),
                         )
                         .child(button::icon_button(
@@ -2987,6 +3007,15 @@ fn ai_recap_overlay(state: AppState) -> View {
                         )),
                 )
                 .child(surface::hairline_h())
+                .child(if study && state.ai_recap_text().is_some() {
+                    view().child(button::secondary(
+                        t!("reader.selection_note").to_string(),
+                        None,
+                        move || save.save_explanation(),
+                    ))
+                } else {
+                    view()
+                })
                 .child(body),
         )
 }

@@ -60,7 +60,7 @@ pub async fn generate_recap(
     post_chat(config, payload).await
 }
 
-async fn post_chat(config: &AiConfig, json_body: String) -> Result<String, String> {
+pub(crate) async fn post_chat(config: &AiConfig, json_body: String) -> Result<String, String> {
     let url = chat_completions_url(&config.base_url);
     let mut req = HttpRequest::post(&url, json_body.into_bytes())
         .header("Content-Type", "application/json")

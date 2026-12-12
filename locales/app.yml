@@ -1487,3 +1487,16 @@ reader.vertical:
   en: Vertical · right to left
   zh-CN: 纵排 · 从右向左
   zh-Hant: 直排 · 從右向左
+
+ai.study:
+  en: AI Explain
+  zh-CN: AI 释义
+  zh-Hant: AI 釋義
+ai.studying:
+  en: Reading this passage…
+  zh-CN: 正在分析选段…
+  zh-Hant: 正在分析選段…
+ai.study_hint:
+  en: Translation, vocabulary and grammar
+  zh-CN: 选段翻译、词义和语法
+  zh-Hant: 選段翻譯、詞義與文法
