@@ -103,26 +103,11 @@ pub fn build_bilingual_text(original: &str, translated: &str) -> String {
         return out;
     }
 
-    // Fallback when paragraph counts differ: pair up to min length then append remainder.
-    let mut out = String::new();
-    let common = orig_paras.len().min(trans_paras.len());
-    for i in 0..common {
-        if i > 0 {
-            out.push_str("\n\n");
-        }
-        out.push_str(orig_paras[i]);
-        out.push('\n');
-        out.push_str(trans_paras[i]);
+    // Never imply a one-to-one correspondence after a model merged or split a paragraph.
+    if trans_paras.is_empty() {
+        return original.to_owned();
     }
-    for extra in &orig_paras[common..] {
-        out.push_str("\n\n");
-        out.push_str(extra);
-    }
-    for extra in &trans_paras[common..] {
-        out.push_str("\n\n");
-        out.push_str(extra);
-    }
-    out
+    format!("{original}\n\n────────\n\n{translated}")
 }
 
 /// Builds a multimodal VLM chat-completions JSON body for detecting comic speech
@@ -317,6 +302,15 @@ mod tests {
         let bubbles = parse_comic_bubbles(raw).unwrap();
         assert_eq!(bubbles.len(), 1);
         assert_eq!(bubbles[0].translated, "早安");
+    }
+
+    #[test]
+    fn bilingual_keeps_unaligned_blocks_separate() {
+        assert_eq!(
+            build_bilingual_text("A\nB", "甲乙"),
+            "A\nB\n\n────────\n\n甲乙"
+        );
+        assert_eq!(build_bilingual_text("A\nB", " "), "A\nB");
     }
 
     #[test]
