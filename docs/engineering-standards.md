@@ -72,7 +72,7 @@ The rules:
   so calling it in a text/style/dynamic binding subscribes that binding. A
   listener uses a named `*_untracked` method, or another action.
 - **Actions name an operation, not a field.** `choose_sort`, `set_filter`,
-  `set_search`, `edit_wenku8_address` and `dismiss_notice` enforce the extra
+  `set_search`, `select_source` and `dismiss_notice` enforce the extra
   state they need (selection reset, menu close, error clear).
 - **One invariant per action.** If two writes must be seen together, keep
   them in one action or wrap them in `batch` when an effect could observe the

@@ -92,7 +92,7 @@ justifies the cost.
 
 Per the guide, these belong to Kanso's crates, not to NSH:
 
-- EPUB, CBZ and TXT parsing; Wenku8's pages.
+- EPUB, CBZ and TXT parsing; OPDS 1.2/2.0 and Kanso Source Protocol v1 catalog parsers.
 - The library file, the import pipeline and reading progress.
 - Cover generation.
 - The shelf's composition of transforms, shadows and shaders.

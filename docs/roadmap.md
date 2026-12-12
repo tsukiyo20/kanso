@@ -38,35 +38,24 @@ Done:
 - Single page, spread and vertical-strip modes; zoom and pan.
 - Right-to-left reading direction.
 
-## M4 — Wenku8 (in progress)
+## M4 — Online Sources (done)
 
 Done:
 
-- Add a book by its page address or number; fetch the book page and catalog over NSH's
-  network stack with Kanso's user agent, decode the page's encoding, and cache the cover.
-- Read chapters lazily with the parsers in `kanso-wenku8`: a chapter is read from the
-  SQLite cache when it is there, else fetched and cached, and the page shows the fetch and
-  its errors.
-- **Download all** fills every missing chapter into SQLite, one request at a time and
-  resumable, so the book can be read offline. Illustration chapters download their JPEGs
-  into `illustrations/` as well.
-- Illustration chapters are shown as a vertical gallery; images are cached as files with
-  their URLs, paths and sizes in SQLite, so they work offline too.
-- Update checks: an open book's catalog is rechecked after six hours, or on demand from
-  the contents panel; chapter text is kept by URL across a refresh.
-- `BookFormat::Web` and `BookSource::Wenku8` keep remote books on the same shelf and the
-  same progress as imported ones.
-- A `network` capability for `www.wenku8.net`, `img.wenku8.com` and the illustration host,
-  plus `picker`, window and data-directory grants the app also uses.
-
-Left:
-
-- Login: the native form, captcha, and session cookies; then the official TXT package.
-  Reading and the whole-book download above are anonymous. The site's login page
-  currently shows its closure notice and has not been tested, so this may not be
-  available at all.
-- Exporting a downloaded book to TXT or EPUB, if it is wanted outside Kanso.
-- Discovering books from inside the app (search or lists), not just a known address.
+- Neutral catalog crate (`kanso-sources`) implementing **OPDS 1.2 (Atom/XML)**,
+  **OPDS 2.0 (JSON)**, OpenSearch / RFC 6570 search templates, and **Kanso Source
+  Protocol v1** (`manifest`, `browse`/`search`, `book`, `chapter`) with zero
+  site-specific scrapers in the reader.
+- Built-in public-domain OPDS presets (Project Gutenberg, Ebooks libres et
+  gratuits, The Anarchist Library) with in-app discovery, search, and one-click
+  EPUB/CBZ/TXT download into the local library.
+- User-configurable sources supporting anonymous access, HTTP Basic Auth,
+  Bearer Token, and Custom HTTP Headers, plus `HTTP 401/403` `login_url`
+  handoff to the system browser for manual sign-in and human verification.
+- Lazy chapter streaming and offline SQLite / illustration caching for
+  `BookFormat::Web` (`BookSource::Remote`) books, resumable whole-book download,
+  and periodic catalog refresh.
+- Exporting a downloaded book to TXT or EPUB remains optional future work.
 
 ## M5 — Languages and light (done)
 

@@ -2,6 +2,8 @@
 .nsh/
 # Cargo.
 /target/
+# Local design boards, prototypes, and historical capture dumps.
+docs/design/
 # Editor and OS noise.
 .DS_Store
 .idea/
