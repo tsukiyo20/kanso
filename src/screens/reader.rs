@@ -166,7 +166,55 @@ pub fn reader(state: AppState) -> impl IntoElement {
 
 /// The bar above the page: the way back, left-aligned contents toggle, book
 /// title, and right-aligned `Aa` typography, chapter navigation and focus mode.
-fn top_bar(state: AppState) -> impl IntoElement {
+fn top_bar(state: AppState) -> AnyElement {
+    if window().width.0 < 620. {
+        let back = state.clone();
+        let toc = state.clone();
+        let find = state.clone();
+        let typo = state.clone();
+        let ai = state.clone();
+        let focus = state.clone();
+        return view()
+            .w_full()
+            .pt(px(titlebar::inset()))
+            .px(px(8.))
+            .h(px(46. + titlebar::inset()))
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(button::icon_button(
+                Glyph::ChevronLeft,
+                t!("reader.library").to_string(),
+                move || back.close(),
+            ))
+            .child(button::ghost(
+                t!("reader.contents").to_string(),
+                move || toc.toggle_contents(),
+            ))
+            .child(if state.current_is_comic() {
+                view()
+            } else {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .child(button::icon_button(
+                        Glyph::Search,
+                        t!("reader.search").to_string(),
+                        move || find.open_reader_search(),
+                    ))
+                    .child(button::chip("Aa", state.typography_open(), move || {
+                        typo.toggle_typography()
+                    }))
+            })
+            .child(button::chip("AI", state.ai_panel_open(), move || {
+                ai.toggle_ai_panel()
+            }))
+            .child(button::ghost(
+                t!("reader.focus_mode").to_string(),
+                move || focus.toggle_reader_immersive(),
+            ))
+            .into_element();
+    }
     let palette = palette();
     let back = state.clone();
     let contents = state.clone();
@@ -324,6 +372,7 @@ fn top_bar(state: AppState) -> impl IntoElement {
                         )),
                 ),
         )
+        .into_element()
 }
 
 /// Quiet top-right Liquid Glass pill shown during immersive focus mode so
@@ -2473,7 +2522,8 @@ fn footer(state: AppState) -> impl IntoElement {
     let middle = state.clone();
     let next = state.clone();
     let hint = state;
-    let paging = !hint.current_has_images();
+    let paging =
+        !hint.current_has_images() && (!hint.current_is_comic() || window().width.0 >= 620.);
     let pill = surface::glass_pill(
         view()
             .h(px(40.0))
@@ -2532,6 +2582,9 @@ fn footer_hint(state: AppState) -> View {
                 .text_size(px(type_size::LABEL))
                 .text_color(palette.accent),
         );
+    }
+    if window().width.0 < 620. {
+        return view();
     }
     view().child(
         text(move || t!("reader.keys"))

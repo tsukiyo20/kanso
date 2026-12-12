@@ -47,6 +47,7 @@ pub fn App() -> impl IntoElement {
         let library_state = library.clone();
         let reader_state = reader.clone();
         view()
+            .p_safe_area()
             .flex_1()
             .w_full()
             .h_full()

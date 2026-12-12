@@ -66,7 +66,9 @@ struct Layout {
 impl Layout {
     fn for_viewport(width: f32, height: f32) -> Self {
         let compact = width < 900.0;
-        let rail = if compact {
+        let rail = if width < 620. {
+            0.
+        } else if compact {
             RAIL_COMPACT
         } else if width >= 1280.0 {
             RAIL
@@ -156,21 +158,39 @@ fn library_body(state: AppState, layout: Layout) -> View {
     let detail = state.clone();
     let journal = state.clone();
     let toast = state;
-    view()
+    let phone = layout.width < 620.;
+    let shell = if phone {
+        view().flex_col()
+    } else {
+        view().flex_row()
+    };
+    shell
         .flex_1()
         .w_full()
         .h_full()
-        .flex_row()
         .relative()
-        .child(dynamic(move || {
-            let _lang = rail.language();
-            sidebar(rail.clone(), layout)
-        }))
-        .child(surface::hairline_v())
+        .child(if phone {
+            view().into_element()
+        } else {
+            view()
+                .h_full()
+                .flex_row()
+                .child(dynamic(move || {
+                    let _lang = rail.language();
+                    sidebar(rail.clone(), layout)
+                }))
+                .child(surface::hairline_v())
+                .into_element()
+        })
         .child(dynamic(move || {
             let _lang = main.language();
             main_area(main.clone(), layout)
         }))
+        .child(if phone {
+            phone_bar(journal.clone(), layout)
+        } else {
+            view()
+        })
         .child(dynamic(move || {
             crate::screens::settings::settings_sheet(settings.clone())
         }))
@@ -190,6 +210,43 @@ fn library_body(state: AppState, layout: Layout) -> View {
 
 // ---------------------------------------------------------------------------
 // rail
+
+fn phone_bar(state: AppState, layout: Layout) -> View {
+    let journal = state.clone();
+    let sources = state.clone();
+    let active = state.clone();
+    let mut bar = view()
+        .w_full()
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .px(px(10.))
+        .py(px(6.))
+        .bg(palette().paper);
+    for filter in [
+        ShelfFilter::All,
+        ShelfFilter::Reading,
+        ShelfFilter::Finished,
+    ] {
+        bar = bar.child(nav_item(state.clone(), filter, layout));
+    }
+    bar.child(button::rail_action(
+        t!("nav.journal").to_string(),
+        Glyph::Grid,
+        String::new(),
+        computed(move || active.journal_open()),
+        true,
+        move || journal.show_journal(),
+    ))
+    .child(button::icon_button(
+        Glyph::Globe,
+        t!("library.discover").to_string(),
+        move || sources.open_sources(),
+    ))
+    .child(sync_row(state.clone(), layout))
+    .child(settings_row(state, layout))
+}
 
 fn matches_entry(title: &str, a: &kanso_core::Annotation, query: &str) -> bool {
     let key = query.trim().to_lowercase();
@@ -601,7 +658,9 @@ fn header(state: AppState, layout: Layout) -> View {
                 } else {
                     search_field(search, layout).into_element()
                 })
-                .child(if compact {
+                .child(if layout.width < 620. {
+                    view().into_element()
+                } else if compact {
                     button::icon_button(
                         Glyph::Globe,
                         t!("library.discover").to_string(),
@@ -918,7 +977,9 @@ fn catalog_hero(
 }
 
 fn catalog_cover_width(layout: Layout) -> f32 {
-    if layout.compact {
+    if layout.width < 620. {
+        (layout.content * 0.31).clamp(88., 156.)
+    } else if layout.compact {
         (layout.content * 0.26).clamp(170.0, 200.0)
     } else {
         let ratio = if layout.height >= 900.0 { 0.22 } else { 0.19 };
@@ -3220,6 +3281,16 @@ mod tests {
         );
         book.chapter_count = chapters;
         book
+    }
+
+    #[test]
+    fn phones_move_navigation_below_the_library() {
+        for w in [320., 375., 430.] {
+            let layout = Layout::for_viewport(w, 780.);
+            assert_eq!(layout.rail, 0.);
+            assert!(catalog_cover_width(layout) + 24. + 160. <= layout.content);
+        }
+        assert!(Layout::for_viewport(760., 800.).rail > 0.);
     }
 
     #[test]
