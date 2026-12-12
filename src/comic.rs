@@ -301,11 +301,6 @@ impl Sizes {
     pub fn as_slice(&self) -> &[(u32, u32)] {
         &self.0
     }
-
-    /// How many pages there are.
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
 }
 
 impl PartialEq for Sizes {

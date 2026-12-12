@@ -192,16 +192,11 @@ fn strip_view(state: AppState) -> View {
         .items_center()
         .w_full()
         .py(px(STAGE_MARGIN));
-    for index in 0..sizes.len() {
+    for (index, &height) in layout.heights.iter().enumerate() {
         if index > 0 {
             column = column.child(view().w_full().h(px(STRIP_GAP)));
         }
-        column = column.child(strip_cell(
-            state.clone(),
-            index,
-            width,
-            layout.heights[index],
-        ));
+        column = column.child(strip_cell(state.clone(), index, width, height));
     }
 
     let scroll_ref = state.strip_scroll();
