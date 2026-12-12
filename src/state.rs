@@ -1791,6 +1791,7 @@ impl AppState {
             &self.search.get(),
             self.filter.get(),
             self.sort.get(),
+            self.view_mode.get(),
         )
     }
 
@@ -1802,12 +1803,13 @@ impl AppState {
         query: &str,
         filter: ShelfFilter,
         sort: Sort,
+        mode: ViewMode,
     ) -> Vec<Book> {
         let exact_series = !query.trim().is_empty()
             && library
                 .books()
                 .any(|b| b.series.as_deref() == Some(query.trim()));
-        library
+        let mut books: Vec<_> = library
             .sorted(if exact_series { Sort::Title } else { sort })
             .into_iter()
             .filter(|book| {
@@ -1818,7 +1820,11 @@ impl AppState {
                 }) && visible_in(filter, book, library.progress(&book.id))
             })
             .cloned()
-            .collect()
+            .collect();
+        if mode == ViewMode::Shelf {
+            group_volumes(&mut books);
+        }
+        books
     }
 
     /// The selected place, read for a one-shot layout choice. Changes to the
@@ -1831,6 +1837,7 @@ impl AppState {
             &self.search.get_untracked(),
             self.filter.get_untracked(),
             self.sort.get_untracked(),
+            self.view_mode.get_untracked(),
         );
         let len = books.len();
         if len == 0 {
@@ -2531,7 +2538,11 @@ impl AppState {
         // close that sheet at once, so its key trap cannot outlive the view.
         self.dismiss_detail();
         self.sort_open.set(false);
+        let selected = self.selected_book().map(|(b, _)| b.id);
         self.view_mode.set(mode);
+        if let Some(id) = selected {
+            self.select_book(&id);
+        }
         self.remember("library_view", mode.key());
     }
 
@@ -7464,6 +7475,20 @@ fn matches(book: &Book, query: &str) -> bool {
             .is_some_and(|series| series.to_lowercase().contains(&query))
 }
 
+/// Keep each set together at the rank of its highest-priority volume.
+fn group_volumes(books: &mut [Book]) {
+    let mut ranks = HashMap::new();
+    let mut order = HashMap::new();
+    for (idx, b) in books.iter().enumerate() {
+        let rank = b
+            .series
+            .as_ref()
+            .map_or(idx, |s| *ranks.entry(s.clone()).or_insert(idx));
+        order.insert(b.id.clone(), (rank, b.series_index.unwrap_or(u32::MAX)));
+    }
+    books.sort_by_key(|b| order[&b.id]);
+}
+
 /// Whether a shelf filter shows `book`, given the reader's place in it.
 fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgress>) -> bool {
     let finished = progress.is_some_and(|progress| progress.finished);
@@ -7746,6 +7771,21 @@ mod tests {
         assert!(matches(&book, "纸上"));
         assert!(matches(&book, "kanso"), "authors are searched case aside");
         assert!(!matches(&book, "长夜"));
+    }
+
+    #[test]
+    fn shelf_keeps_recent_series_together_without_reordering_other_books() {
+        let mut books = vec![
+            book("2", None).with_series("Cloud", Some(2)),
+            book("Z", None),
+            book("1", None).with_series("Cloud", Some(1)),
+            book("A", None),
+        ];
+        group_volumes(&mut books);
+        assert_eq!(
+            books.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(),
+            ["1", "2", "Z", "A"]
+        );
     }
 
     #[test]

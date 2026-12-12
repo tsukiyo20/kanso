@@ -292,9 +292,9 @@ pub fn archive_bank(
         .relative()
         .flex_none();
 
-    for lane in 0..count {
+    for (lane, book) in books.iter().enumerate() {
         row = row.child(volume_shadow(
-            metrics.for_volume(books[lane].character_count, books[lane].page_count),
+            metrics.for_volume(book.character_count, book.page_count),
             lane,
             width,
             &display,
