@@ -32,6 +32,14 @@ use crate::ui::tokens::{
 
 /// The book's measure: how wide a page is, in points.
 const MEASURE: f32 = 760.0;
+const FACING_GUTTER: f32 = 40.;
+fn column_count(facing: bool, width: f32) -> usize {
+    if facing && width >= 840. { 2 } else { 1 }
+}
+fn column_window(page: usize, lines: usize, columns: usize, column: usize) -> (usize, usize) {
+    let rows = (lines / columns).max(1);
+    (page * lines + column * rows, rows)
+}
 /// The page's horizontal padding.
 const SHEET_PADDING_X: f32 = 56.0;
 /// The page's vertical padding.
@@ -101,7 +109,10 @@ pub fn reader(state: AppState) -> impl IntoElement {
         let font_size = repage_state.reader_font_size();
         let spacing = repage_state.reader_spacing();
         if height > 0.0 {
-            repage_state.set_per_page(lines_per_page(height, line_height_for(font_size, spacing)));
+            repage_state.set_per_page(
+                column_count(repage_state.facing(), measure.get())
+                    * lines_per_page(height, line_height_for(font_size, spacing)),
+            );
         }
     });
 
@@ -358,14 +369,14 @@ fn body(state: AppState, measure: Signal<f32>, body_height: Signal<f32>) -> impl
             if (height_signal.get_untracked() - next_h).abs() > 0.5 {
                 height_signal.set(next_h);
             }
-            let next = (bounds.size.width.0 - 48.0).clamp(320.0, MEASURE);
+            let next = (bounds.size.width.0 - 48.0).clamp(320.0, 1280.);
             if (sized.get_untracked() - next).abs() > 0.5 {
                 sized.set(next);
             }
         })
         .child(dynamic(move || {
             if page_state.current_has_images() {
-                return illustration(page_state.clone(), width.get());
+                return illustration(page_state.clone(), width.get().min(MEASURE));
             }
             let comic = page_state.opened().is_some_and(|opened| {
                 opened
@@ -376,7 +387,15 @@ fn body(state: AppState, measure: Signal<f32>, body_height: Signal<f32>) -> impl
             if comic {
                 crate::screens::comic::stage(page_state.clone())
             } else {
-                page(page_state.clone(), width.get())
+                let w = width.get();
+                page(
+                    page_state.clone(),
+                    if column_count(page_state.facing(), w) == 2 {
+                        w
+                    } else {
+                        w.min(MEASURE)
+                    },
+                )
             }
         }))
 }
@@ -448,7 +467,32 @@ fn page(state: AppState, measure: f32) -> View {
                 (TranslationDisplayMode::Replace, Some(translated)) => translated,
                 _ => body,
             };
-            text_column(state.clone(), displayed, prose_ink, measure)
+            if column_count(state.facing(), measure) == 2 {
+                let w = (measure - 2. * SHEET_PADDING_X - FACING_GUTTER) * 0.5;
+                let pane = |n| {
+                    view().w(px(w)).flex_none().child(text_column(
+                        state.clone(),
+                        displayed.clone(),
+                        prose_ink,
+                        w,
+                        (n, 2),
+                    ))
+                };
+                view()
+                    .w_full()
+                    .flex_row()
+                    .gap(px(FACING_GUTTER))
+                    .child(pane(0))
+                    .child(pane(1))
+            } else {
+                text_column(
+                    state.clone(),
+                    displayed,
+                    prose_ink,
+                    measure - 2. * SHEET_PADDING_X,
+                    (0, 1),
+                )
+            }
         }
         Some(ChapterBody::Images(_)) => view().flex_1().items_center().justify_center().child(
             text(move || t!("reader.no_text"))
@@ -621,14 +665,21 @@ fn chapter_loading(state: AppState) -> View {
 /// The chapter's text as a tall column behind the page's window, with live
 /// reflowing highlight bands, bookmark margin pins, and pointer drag /
 /// double-click paragraph selection.
-fn text_column(state: AppState, body: String, ink: AdaptiveColor, measure: f32) -> View {
+fn text_column(
+    state: AppState,
+    body: String,
+    ink: AdaptiveColor,
+    measure: f32,
+    (column, columns): (usize, usize),
+) -> View {
     let font_size = state.reader_font_size();
     let line_height = line_height_for(font_size, state.reader_spacing());
     let indent = 2.0 * font_size;
     let pagination = state.pagination();
-    let page_height = (pagination.per_page() as f32) * line_height;
-    let offset = page_height * pagination.page() as f32;
-    let max_badge_x = (measure - 2.0 * SHEET_PADDING_X - 20.0).max(0.0);
+    let (first, rows) = column_window(pagination.page(), pagination.per_page(), columns, column);
+    let page_height = rows as f32 * line_height;
+    let offset = first as f32 * line_height;
+    let max_badge_x = (measure - 20.0).max(0.0);
     let laid_out = state.clone();
     let down = state.clone();
     let moving = state.clone();
@@ -637,7 +688,11 @@ fn text_column(state: AppState, body: String, ink: AdaptiveColor, measure: f32) 
     let badge_state = state;
 
     view()
-        .test_id("reader-prose")
+        .test_id(if column == 0 {
+            "reader-prose"
+        } else {
+            "reader-prose-right"
+        })
         .h(px(page_height))
         .w_full()
         .overflow_hidden()
@@ -734,6 +789,9 @@ fn text_column(state: AppState, body: String, ink: AdaptiveColor, measure: f32) 
                         .text_justify()
                         .text_color(ink)
                         .on_text_layout(move |geometry: &nsh_core::TextGeometry| {
+                            if column != 0 {
+                                return;
+                            }
                             let lines = geometry
                                 .lines()
                                 .iter()
@@ -1130,6 +1188,7 @@ fn typography_overlay(state: AppState) -> Vec<View> {
         ));
     }
 
+    let facing = state.clone();
     let mut profiles = view().w_full().flex_row().justify_between();
     for (label, profile) in [
         (t!("reader.prose"), LayoutProfile::PROSE),
@@ -1159,6 +1218,11 @@ fn typography_overlay(state: AppState) -> Vec<View> {
                     .text_color(palette.ink),
             )
             .child(profiles)
+            .child(button::chip(
+                t!("reader.facing").to_string(),
+                state.facing(),
+                move || facing.toggle_facing(),
+            ))
             .child(surface::hairline_h())
             .child(
                 view()
@@ -2852,4 +2916,18 @@ fn ai_recap_overlay(state: AppState) -> View {
                 .child(surface::hairline_h())
                 .child(body),
         )
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn facing_pages_cover_each_line_once_and_collapse_on_compact_windows() {
+        assert_eq!(column_count(true, 839.), 1);
+        assert_eq!(column_count(true, 1000.), 2);
+        assert_eq!(column_count(false, 1280.), 1);
+        assert_eq!(column_window(0, 32, 2, 1), (16, 16));
+        assert_eq!(column_window(1, 32, 2, 0), (32, 16));
+        assert_eq!(column_window(1, 16, 1, 0), (16, 16));
+    }
 }

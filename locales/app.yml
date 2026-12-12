@@ -1477,3 +1477,8 @@ memory.hint:
   en: Select text and add a tagged note. Cards include this page and earlier finished volumes. Tap one to revisit its source.
   zh-CN: 选中原文写笔记，选择人物、事件、伏笔、设定或关系。档案收录到当前页为止的卡片和已读完的前卷卡片，点击可以回到原文。
   zh-Hant: 選取原文寫筆記，選擇人物、事件、伏筆、設定或關係。檔案收錄至目前頁面的卡片和已讀完的前卷卡片，點選可以回到原文。
+
+reader.facing:
+  en: Two columns on wide screens
+  zh-CN: 宽屏双栏对开
+  zh-Hant: 寬螢幕雙欄對開
