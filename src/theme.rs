@@ -1,9 +1,8 @@
-//! Kanso's look: milk paper, black ink, and one sage mark.
+//! Kanso's look: Apple HIG system surfaces, `systemBlue` accents, and a quiet
+//! warm paper sheet reserved for reading prose.
 //!
-//! The palette is deliberately small. Controls, labels and rules recede;
-//! the books, their covers and the one accent are what the eye should find.
-//! Every color is adaptive, so the platform switches it with the appearance
-//! without a render.
+//! Every color is adaptive, resolved from `theme.json`, so the platform
+//! switches light and dark appearances cleanly across macOS, Windows and Linux.
 
 use nsh_base::theme as theme_source;
 use nsh_core::prelude::*;
@@ -34,12 +33,8 @@ pub fn mono_family() -> &'static str {
 pub struct Palette {
     /// The page behind everything.
     pub paper: AdaptiveColor,
-    /// The navigation rail beside the shelf.
-    pub sidebar: AdaptiveColor,
-    /// A raised surface: the reader's page, a card.
+    /// A raised surface: a card or grouped list.
     pub card: AdaptiveColor,
-    /// A surface above the page: a popover, a menu.
-    pub popover: AdaptiveColor,
     /// A recessed fill: search, segmented controls.
     pub well: AdaptiveColor,
     /// The selected row of a list, or a hovered control.
@@ -56,32 +51,33 @@ pub struct Palette {
     pub line: AdaptiveColor,
     /// A rule that should be seen.
     pub line_strong: AdaptiveColor,
-    /// The one accent: links, the focus ring, the reader's place.
+    /// The one accent: Apple `systemBlue` for links, primary CTAs, focus rings
+    /// and reading progress.
     pub accent: AdaptiveColor,
     /// Text drawn on the accent.
     pub on_accent: AdaptiveColor,
+    /// Warm, eye-friendly paper reserved for the novel reader's page card.
+    pub reading_paper: AdaptiveColor,
     /// The recessed back of a shelf scene, and quiet fills.
     pub shelf: AdaptiveColor,
-    /// The face of the plinth.
+    /// The resting spine fill of the archive shelf.
     pub shelf_mid: AdaptiveColor,
-    /// The shadowed lip of the plinth.
+    /// The shadowed lip / cap edge of the archive shelf.
     pub shelf_edge: AdaptiveColor,
 }
 
 /// The app's palette, resolved from the theme the platform loaded.
 ///
 /// The hex values live in `theme.json`; no screen defines a color of its
-/// own. The custom roles (`sidebar`, `selection`, `faint`, `quiet`,
-/// `line-strong`, `shelf`, `shelf-mid`, `shelf-edge`) are app tokens added
+/// own. The custom roles (`selection`, `faint`, `quiet`, `line-strong`,
+/// `reading-paper`, `shelf`, `shelf-mid`, `shelf-edge`) are app tokens added
 /// to that file, so an embedding host can retheme the whole app.
 pub fn palette() -> Palette {
     let theme = theme_source();
     let color = |name: &str, fallback: AdaptiveColor| theme.color(name).unwrap_or(fallback);
     Palette {
         paper: theme.background,
-        sidebar: color("sidebar", theme.secondary),
         card: theme.card,
-        popover: theme.popover,
         well: theme.secondary,
         selection: color("selection", theme.accent),
         ink: theme.foreground,
@@ -92,6 +88,7 @@ pub fn palette() -> Palette {
         line_strong: color("line-strong", theme.border),
         accent: theme.ring,
         on_accent: theme.primary_foreground,
+        reading_paper: color("reading-paper", theme.card),
         shelf: color("shelf", theme.background),
         shelf_mid: color("shelf-mid", theme.secondary),
         shelf_edge: color("shelf-edge", theme.border),

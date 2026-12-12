@@ -1,5 +1,5 @@
-//! The app's radio choices, built on `nsh/base`'s `RadioGroup` so one Tab
-//! stop, the arrow keys, Space and the checked state are native.
+//! Apple HIG radio choices, built on `nsh/base`'s `RadioGroup` so one Tab
+//! stop, arrow keys, Space and checked semantics stay native.
 
 use nsh_base::{radio, radio_group};
 use nsh_core::element::Memo;
@@ -7,7 +7,9 @@ use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
 use crate::ui::icon::{Glyph, icon};
-use crate::ui::tokens::{clear, focus_ring, palette, radius, space, type_size};
+use crate::ui::tokens::{
+    accent_tint, clear, focus_ring, hover_fill, motion, palette, radius, space, type_size,
+};
 
 /// A radio group with an explicit reading direction.
 pub fn group(
@@ -19,7 +21,11 @@ pub fn group(
     let mut group = radio_group()
         .axis(axis)
         .accessibility_label(Some(label))
-        .gap(px(space::SM))
+        .gap(px(if axis == Axis::Horizontal {
+            space::MD
+        } else {
+            0.0
+        }))
         .w_full();
     group = if axis == Axis::Horizontal {
         group.flex_row()
@@ -32,7 +38,8 @@ pub fn group(
     group
 }
 
-/// A large appearance choice: a small room and its name in one radio.
+/// An Apple System Settings appearance card: miniature window preview with a
+/// `2 px` `systemBlue` ring when selected.
 pub fn card(
     label: impl Into<SharedString>,
     checked: Memo<bool>,
@@ -46,6 +53,8 @@ pub fn card(
         .accessibility_label(label.clone())
         .on_change(move |_: &bool| on_change())
         .flex_1()
+        .flex_col()
+        .items_center()
         .rounded(px(radius::CARD))
         .border_2()
         .border_color(move || {
@@ -57,26 +66,31 @@ pub fn card(
         })
         .bg(move || {
             if checked.get() {
-                palette.selection
+                accent_tint()
             } else {
                 clear()
             }
         })
         .transition_colors()
+        .duration(motion::FAST)
         .hover(|style| style.border_color(palette.accent))
         .focus_visible(|style| style.shadow(focus_ring()))
         .child(
-            view()
-                .m(px(space::XS))
-                .rounded(px(radius::CONTROL))
-                .overflow_hidden()
-                .child(preview),
+            view().w_full().p(px(space::XS + 2.0)).child(
+                view()
+                    .w_full()
+                    .rounded(px(radius::CONTROL))
+                    .overflow_hidden()
+                    .child(preview),
+            ),
         )
         .child(
             text(label)
                 .px(px(space::SM))
                 .pb(px(space::SM))
+                .text_center()
                 .text_size(px(type_size::LABEL))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(move || {
                     if checked.get() {
                         palette.ink
@@ -87,7 +101,7 @@ pub fn card(
         )
 }
 
-/// A full-width language row with a check at its trailing edge.
+/// An Apple InsetGrouped list row with a trailing `systemBlue` checkmark.
 pub fn row(
     label: impl Into<SharedString>,
     checked: Memo<bool>,
@@ -104,27 +118,29 @@ pub fn row(
         .flex_row()
         .items_center()
         .justify_between()
-        .px(px(space::MD))
+        .px(px(space::LG))
         .bg(move || {
             if checked.get() {
-                palette.selection
+                accent_tint()
             } else {
                 clear()
             }
         })
         .transition_colors()
-        .hover(|style| style.bg(palette.selection))
+        .duration(motion::FAST)
+        .hover(|style| style.bg(hover_fill()))
         .focus_visible(|style| style.shadow(focus_ring()))
         .child(
             text(label)
-                .text_size(px(type_size::CONTROL))
+                .text_size(px(type_size::BODY))
+                .font_weight(FontWeight::NORMAL)
                 .text_color(palette.ink),
         )
         .child(dynamic(move || {
             if checked.get() {
-                icon(Glyph::Check, 15.0, palette.accent).into_element()
+                icon(Glyph::Check, 14.0, palette.accent).into_element()
             } else {
-                view().w(px(15.0)).h(px(15.0)).into_element()
+                view().w(px(14.0)).h(px(14.0)).into_element()
             }
         }))
 }

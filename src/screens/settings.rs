@@ -16,7 +16,8 @@ use crate::ui::dialog;
 use crate::ui::icon::Glyph;
 use crate::ui::preview::{self, PreviewTone};
 use crate::ui::radio;
-use crate::ui::tokens::{palette, radius, space, type_size};
+use crate::ui::surface;
+use crate::ui::tokens::{card_shadow, palette, radius, space, type_size};
 
 /// The settings dialog over the library, when it is open.
 pub fn settings_sheet(state: AppState) -> AnyElement {
@@ -29,7 +30,7 @@ pub fn settings_sheet(state: AppState) -> AnyElement {
         .h_full()
         .flex_col()
         .child(header(state.clone()))
-        .child(view().h(px(1.0)).w_full().flex_none().bg(palette().line))
+        .child(surface::hairline_h())
         .child(
             scroll().flex_1().w_full().child(
                 view()
@@ -146,7 +147,13 @@ fn language_section(state: AppState) -> View {
         let pick = state.clone();
         let checked = computed(move || active.language() == language);
         if index > 0 {
-            choices.push(view().h(px(1.0)).w_full().bg(palette.line).into_element());
+            choices.push(
+                view()
+                    .w_full()
+                    .pl(px(space::LG))
+                    .child(surface::hairline_h())
+                    .into_element(),
+            );
         }
         choices.push(
             radio::row(language_name(language), checked, move || {
@@ -162,8 +169,8 @@ fn language_section(state: AppState) -> View {
         .child(
             view()
                 .rounded(px(radius::CARD))
-                .border_1()
-                .border_color(palette.line)
+                .bg(palette.card)
+                .shadow(card_shadow())
                 .overflow_hidden()
                 .child(radio::group(
                     t!("settings.language").to_string(),
@@ -196,29 +203,41 @@ fn about_section() -> View {
         .gap(px(space::SM))
         .child(section_label(t!("settings.about").to_string()))
         .child(
-            text(move || t!("settings.about_body"))
-                .text_size(px(type_size::BODY))
-                .text_color(palette.ink),
-        )
-        .child(
             view()
-                .flex_row()
-                .items_center()
+                .flex_col()
                 .gap(px(space::SM))
+                .p(px(space::LG))
+                .rounded(px(radius::CARD))
+                .bg(palette.card)
+                .shadow(card_shadow())
                 .child(
-                    text(move || t!("settings.version", version = env!("CARGO_PKG_VERSION")))
-                        .text_size(px(type_size::MICRO))
-                        .text_color(palette.faint),
+                    text(move || t!("settings.about_body"))
+                        .text_size(px(type_size::BODY))
+                        .line_height(px(20.0))
+                        .text_color(palette.ink),
                 )
                 .child(
-                    text(move || t!("settings.license"))
-                        .text_size(px(type_size::MICRO))
-                        .text_color(palette.faint),
-                )
-                .child(
-                    text("Kanso")
-                        .text_size(px(type_size::MICRO))
-                        .text_color(palette.faint),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(space::SM))
+                        .child(
+                            text(move || {
+                                t!("settings.version", version = env!("CARGO_PKG_VERSION"))
+                            })
+                            .text_size(px(type_size::MICRO))
+                            .text_color(palette.faint),
+                        )
+                        .child(
+                            text(move || t!("settings.license"))
+                                .text_size(px(type_size::MICRO))
+                                .text_color(palette.faint),
+                        )
+                        .child(
+                            text("Kanso")
+                                .text_size(px(type_size::MICRO))
+                                .text_color(palette.faint),
+                        ),
                 ),
         )
 }

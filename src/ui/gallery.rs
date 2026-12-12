@@ -11,6 +11,7 @@ use crate::ui::dialog;
 use crate::ui::icon::Glyph;
 use crate::ui::radio;
 use crate::ui::segmented;
+use crate::ui::surface;
 use crate::ui::tokens::{palette, radius, space, type_size};
 
 /// The gallery dialog.
@@ -32,8 +33,6 @@ pub fn gallery(close: impl Fn() + 'static) -> AnyElement {
                 .justify_between()
                 .px(px(space::XL))
                 .py(px(space::LG))
-                .border_b_1()
-                .border_color(palette.line)
                 .child(
                     text("UI Gallery")
                         .role(AccessibilityRole::Header)
@@ -48,6 +47,7 @@ pub fn gallery(close: impl Fn() + 'static) -> AnyElement {
                     close_button,
                 )),
         )
+        .child(surface::hairline_h())
         .child(
             scroll().flex_1().w_full().child(
                 view()

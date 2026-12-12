@@ -15,7 +15,8 @@ use crate::comic::{
 };
 use crate::state::AppState;
 use crate::ui::button;
-use crate::ui::tokens::{media_black, media_ink, palette, radius, type_size};
+use crate::ui::surface;
+use crate::ui::tokens::{mono_family, palette, radius, type_size};
 
 /// The gutter between the two pages of a spread.
 const GUTTER: f32 = 8.0;
@@ -31,7 +32,11 @@ pub fn stage(state: AppState) -> View {
         .h_full()
         .relative()
         .overflow_hidden()
-        .bg(palette().shelf)
+        .bg(if dark() {
+            palette().paper
+        } else {
+            palette().shelf
+        })
         .on_layout(move |bounds: &Bounds<Points>| {
             measured.set_comic_viewport((bounds.size.width.0, bounds.size.height.0));
         })
@@ -296,20 +301,21 @@ fn folio(state: AppState) -> View {
     } else {
         format!("{first} / {total}")
     };
+    let palette = palette();
+    let badge = surface::glass_pill(
+        view().px(px(10.0)).py(px(4.0)).child(
+            text(label)
+                .font_family(mono_family())
+                .text_size(px(type_size::CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette.ink),
+        ),
+    );
     view()
         .absolute()
-        .bottom(px(10.0))
-        .right(px(14.0))
-        .px(px(7.0))
-        .py(px(3.0))
-        .rounded(px(4.0))
-        .bg(media_black())
-        .opacity(0.38)
-        .child(
-            text(label)
-                .text_size(px(type_size::LABEL))
-                .text_color(media_ink()),
-        )
+        .bottom(px(12.0))
+        .right(px(16.0))
+        .child(badge)
 }
 
 /// The comic's controls, for the reader's foot: modes, direction and zoom.

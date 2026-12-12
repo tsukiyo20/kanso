@@ -72,13 +72,14 @@ across a trackpad works like a vertical one.
 
 ## The interface layer
 
-`src/ui/` is the app's visual component layer on top of `nsh/base`: the buttons,
-menu, dialog, segmented control, radio choices, appearance preview, icon set,
-title bar and token scales. Screens compose those components; they do not
-import `nsh/base` controls or define colors, radii and type sizes of their
-own. Colors are resolved from the theme tokens in `theme.json`, including the
-app roles for the rail, selection, quiet text, rules and the shelf. The
-component rules and scales are written down in `docs/design-system.md`.
+`src/ui/` is the app's visual component layer on top of `nsh/base`: the Apple
+surface primitives (`surface`), buttons, menu, dialog, segmented control, radio
+choices, appearance preview, icon set, title bar and token scales. Screens
+compose those components; they do not import `nsh/base` controls or define
+colors, radii and type sizes of their own. Colors are resolved from the theme
+tokens in `theme.json`, including the app roles for selection, quiet text,
+rules, reading paper and the shelf. The component rules and scales are written
+down in `docs/design-system.md`.
 
 `src/state.rs` is the store. Its signals are private; screens call tracked
 reads (for bindings) and named actions (for writes), so they cannot write a
@@ -100,15 +101,14 @@ The library has two views over the same sorted and filtered books.
 selected book's title, summary, reading place and actions; a quiet note column carries
 the cached quotation and reading record. The rest of the collection is a flat cover
 index below: five columns on a wide window, three on a compact one, with the selected
-card marked by a top rule rather than a lift or shadow. Covers, cards and controls use
-hard 1 px rules and a paper offset only — no photographic light, halos or shelf plinth.
+card highlighted by an Apple `systemBlue` tint and focus rim.
 
 **Archive shelf** is the second view. It is a slender isometric bank of milk-paper
 volumes: each has a sheared spine, a `0.66`-projected cover face (`atan(-0.27) ≈ -15.11°`
 under NSH's `ScaleX * SkewY` composition) and a top face that meet at exact shared
 vertices along one depth vector. Resting spines stay pure solid paper; as a volume pulls
 out to the centre its spine smoothly transitions to a high-contrast ink binding on the
-UI thread. Books currently being read carry a solid sage registration dot at the foot of
+UI thread. Books currently being read carry a solid `systemBlue` registration dot at the foot of
 the spine. Only the centred volume, its immediate left/right neighbours and any hovered
 volume mount cover art; distant queue volumes stay clean milk paper so no clipped
 half-glyphs or busy art leak through the inter-spine gaps. Each volume draws its own

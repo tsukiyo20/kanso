@@ -1,7 +1,11 @@
 # Kanso's design system
 
-This is the standard every screen and component follows. It is intentionally
-small: paper, ink, one sage accent, a serif display face and a quiet UI scale.
+This is the standard every screen and component follows. Kanso follows Apple HIG
+and macOS 26 Liquid Glass styling across macOS, Windows and Linux: crisp
+monochrome system surfaces, pure Apple `systemBlue` (`#007AFF` / `#0A84FF`)
+accents, translucent vibrancy chrome, and a warm eye-friendly paper tint
+(`#FAF9F5` light / `#1C1C1E` dark) reserved exclusively for the novel reader's
+prose sheet.
 
 ## Targets
 
@@ -11,22 +15,22 @@ are both first-class; there is no touch-only path. The window is resizable from
 
 ## Tokens
 
-Color roles live in `theme.json` and are resolved by `theme()` in
+Color roles live in `theme.json` and are resolved by `palette()` in
 `src/theme.rs`; no screen defines a color. App-only roles are also in
-`theme.json`: `sidebar`, `selection`, `faint`, `quiet`, `line-strong`, `shelf`,
-`shelf-mid`, `shelf-edge`.
+`theme.json`: `sidebar`, `selection`, `faint`, `quiet`, `line-strong`,
+`reading-paper`, `shelf`, `shelf-mid`, `shelf-edge`.
 
-The spacing, type, radius, motion and control-size scales live in
+The spacing, type, radius, motion, spring and control-size scales live in
 `src/ui/tokens.rs`:
 
 | Scale | Steps |
 | --- | --- |
-| Space | 2, 4, 8, 12, 16, 24, 32, 48 |
-| Type | 8.5 (codes), 10 (caption), 11 (label), 12 (body), 13 (control), 14, 16, 17, 21, 34 |
-| Radius | 2 (small), 6 (control), 10 (card), 16 (dialog), full |
-| Motion | 120, 180, 240 ms |
-| Control | 30 (control), 32 (row) |
-| Preview | 54 (appearance sample page) |
+| Space | 4, 8, 12, 16, 24 |
+| Type | 9 (micro), 11 (caption), 12 (label), 13 (body), 13.5 (control), 14 (subhead), 16 (section), 18 (title), 22 (headline), 28 (display) |
+| Radius | 5 (small), 8 (control), 12 (card), 16 (dialog), 999 (full capsule) |
+| Motion | 120 ms (fast), 220 ms (base); springs `snappy` (520 / 0.75) & `smooth` (340 / 0.84) |
+| Control | 28 (control), 30 (row) |
+| Preview | 58 (appearance miniature window) |
 
 Shared-control geometry comes from a scale. A screen's own rail, gutters and
 grid tracks stay in its `Layout`; content geometry follows the classes in
@@ -39,14 +43,22 @@ not spacing steps; do not turn them into tokens or copy a second literal.
 
 `src/ui/` sits on `nsh/base`, never the other way around:
 
-- `button`: `Button` variants primary, secondary, ghost, icon and chip; rail
-  rows and rich-content cards also use the base button for focus and activation.
-- `menu`: the shared `Menu` panel, trigger and checkable row.
-- `dialog`: the modal layer and paper card, built on base `Dialog`.
-- `segmented`: the shared `ToggleGroup` outline and segment.
-- `radio`: `RadioGroup` cards and rows for appearance/language choices.
+- `surface`: the four cross-platform Apple material layers (`chrome` sidebar
+  vibrancy, `overlay` reading-safe frosted panels, `modal` thick sheets with
+  specular rim, and `glass_pill` decorative Liquid Glass capsules) plus `0.5 px`
+  Retina hairlines (`hairline_h`, `hairline_v`). Text-bearing reading sheets
+  never use glass refraction.
+- `button`: `Button` variants primary (`systemBlue` capsule), secondary (soft
+  fill capsule), ghost, icon and chip; rail rows and rich-content cards also
+  use the base button for focus and activation.
+- `menu`: the shared `Menu` frosted panel, trigger and checkable row.
+- `dialog`: the modal layer and Apple vibrancy sheet, built on base `Dialog`.
+- `segmented`: the shared `ToggleGroup` (`NSSegmentedControl` track and crisp
+  active thumb).
+- `radio`: `RadioGroup` System Settings cards and InsetGrouped rows for
+  appearance/language choices.
 - `icon`: the single SVG icon set.
-- `preview`: the appearance picker's miniature page.
+- `preview`: the appearance picker's miniature Apple window.
 - `titlebar`: the hidden native title bar's inset and drag strip.
 
 Screens import these; they do not import `nsh/base` controls directly. A new
@@ -81,10 +93,10 @@ check of each line in the running app. This is the shelf's.
 | Change | Motion | Tool |
 | --- | --- | --- |
 | Stage mounts | Volumes glide gently forward along the isometric depth axis over 560 ms; skipped under reduce motion. | `AnimatedValue::timing` |
-| Pointer enters a resting volume | The volume peeks 14 pt forward and 6 pt up along the depth axis over 160 ms, revealing its cover plate and a quiet spine sheen; clears immediately on leave, select or drag. | Local `AnimatedValue::timing` (`160 ms`, cubic out) |
+| Pointer enters a resting volume | The volume peeks 14 pt forward and 6 pt up along the depth axis on a snappy Apple spring, revealing its cover plate and a quiet spine sheen; clears immediately on leave, select or drag. | Local `AnimatedValue::spring`, `spring::snappy()` (`520 / 0.75`) |
 | Volume pressed | Content dims to 0.94 on the base button; no scale, because the volume is a placed object. | Base `Button` active state |
 | Shelf dragged | The bank follows the pointer 1:1 in the same frame, with no easing. | Native `pan_values` |
-| Drag released | The nearest volume is projected from the release velocity and the bank springs to it; the speed carries into the spring. | `AnimatedValue::spring`, `Spring::new(260).damping_ratio(0.78)` |
+| Drag released | The nearest volume is projected from the release velocity and the bank springs to it; the speed carries into the spring. | `AnimatedValue::spring`, `spring::smooth()` (`340 / 0.84`) |
 | Trackpad or wheel glide | Continuous pixel-coupled scroll along the bank; 120 ms after wheel input stops, the bank springs to the nearest volume. Arrow keys step one volume with the same spring. | Continuous offset + `AnimatedValue::spring` / `set` |
 | Selection crosses a detent | Every volume's extraction weight is continuous over ±1.48 pitches: the centred volume pulls forward, lifts gently (`0.34×` height), transitions its spine to ink contrast and casts a diagonal shadow onto its right neighbour on the UI thread. | `interpolate` + `interpolate_colors` on the UI thread |
 | Selected volume changes | The note below fades up over 220 ms; the bank itself is not rebuilt. | `motion().entering(FadeInUp)` |

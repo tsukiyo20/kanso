@@ -1,119 +1,191 @@
-//! The miniature page the appearance picker draws. It depicts the three
-//! themes, not the theme in use, so its colors are fixed samples; the
-//! geometry is the one `size::PREVIEW` sample page and UI spacing.
-//!
-//! This lives in the UI layer rather than in Settings: it is a shared
-//! visual component, and a preview must stay recognisable across screens.
+//! The miniature Apple desktop window drawn inside the appearance picker.
+//! Depicts System (split light/dark), Light, and Dark using fixed sample
+//! colours so each option stays recognisable regardless of the active theme.
 
 use nsh_core::prelude::*;
 
 use crate::ui::tokens::{radius, size, space};
 
-/// The three samples the appearance picker draws. They depict other themes,
-/// not the theme in use, so their colors are data beside the drawing.
+/// The three samples the appearance picker draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewTone {
-    /// Follow the system.
+    /// Follow the system (split light / dark).
     System,
-    /// The light theme.
+    /// Apple Light appearance.
     Light,
-    /// The dark theme.
+    /// Apple Dark appearance.
     Dark,
 }
 
-/// The colors of a sample page.
 #[derive(Debug, Clone, Copy)]
-struct PreviewColors {
-    /// The sample paper.
-    paper: Rgba,
-    /// The raised sample card.
+struct SamplePalette {
+    bg: Rgba,
+    sidebar: Rgba,
     card: Rgba,
-    /// The sample ink.
     ink: Rgba,
+    accent: Rgba,
 }
 
-/// The colors a preview of `tone` draws.
-fn colors(tone: PreviewTone) -> PreviewColors {
+const LIGHT_SAMPLE: SamplePalette = SamplePalette {
+    bg: rgb(0xffffff),
+    sidebar: rgb(0xf2f2f7),
+    card: rgb(0xf6f6f8),
+    ink: rgb(0x1c1c1e),
+    accent: rgb(0x007aff),
+};
+
+const DARK_SAMPLE: SamplePalette = SamplePalette {
+    bg: rgb(0x000000),
+    sidebar: rgb(0x1c1c1e),
+    card: rgb(0x2c2c2e),
+    ink: rgb(0xffffff),
+    accent: rgb(0x0a84ff),
+};
+
+/// A miniature Apple window in `tone`'s appearance.
+pub fn appearance(tone: PreviewTone) -> View {
     match tone {
-        PreviewTone::System => PreviewColors {
-            paper: rgb(0xf4f3ef),
-            card: rgb(0xf0eee6),
-            ink: rgb(0x181816),
-        },
-        PreviewTone::Light => PreviewColors {
-            paper: rgb(0xf4f3ef),
-            card: rgb(0xfbfaf6),
-            ink: rgb(0x181816),
-        },
-        PreviewTone::Dark => PreviewColors {
-            paper: rgb(0x191919),
-            card: rgb(0x242422),
-            ink: rgb(0xf2f1ec),
-        },
+        PreviewTone::Light => half_window(LIGHT_SAMPLE, true),
+        PreviewTone::Dark => half_window(DARK_SAMPLE, true),
+        PreviewTone::System => view()
+            .h(px(size::PREVIEW))
+            .w_full()
+            .flex_none()
+            .flex_row()
+            .overflow_hidden()
+            .child(
+                view()
+                    .flex_1()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(half_window(LIGHT_SAMPLE, false)),
+            )
+            .child(
+                view()
+                    .flex_1()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(half_window(DARK_SAMPLE, false)),
+            ),
     }
 }
 
-/// The two-rule sample inside the preview's header card.
-const RULE: f32 = 2.0;
-
-/// A miniature page in `tone`'s light.
-pub fn appearance(tone: PreviewTone) -> View {
-    let sample = colors(tone);
-    // The card below carries the sample's own ink, not the app's: the
-    // preview has to show another theme while this one is in use.
-    view()
-        .h(px(size::PREVIEW))
-        .w_full()
-        .flex_none()
-        .p(px(space::XS))
+fn half_window(sample: SamplePalette, show_lights: bool) -> View {
+    let mut sidebar = view()
+        .w(px(30.0))
+        .h_full()
+        .bg(sample.sidebar)
+        .p(px(5.0))
         .flex_col()
-        .gap(px(space::XS))
-        .bg(sample.paper)
-        .child(
+        .gap(px(4.0));
+    if show_lights {
+        sidebar = sidebar.child(
             view()
-                .flex_1()
-                .w_full()
-                .rounded(px(radius::SM))
-                .bg(sample.card)
-                .p(px(space::XS))
-                .flex_col()
-                .justify_center()
-                .gap(px(space::XS))
+                .flex_row()
+                .gap(px(2.5))
                 .child(
                     view()
-                        .w(px(22.0))
-                        .h(px(RULE))
-                        .rounded(px(1.0))
-                        .bg(sample.ink),
+                        .w(px(4.0))
+                        .h(px(4.0))
+                        .rounded_full()
+                        .bg(rgb(0xff5f57)),
+                )
+                .child(
+                    view()
+                        .w(px(4.0))
+                        .h(px(4.0))
+                        .rounded_full()
+                        .bg(rgb(0xfebc2e)),
+                )
+                .child(
+                    view()
+                        .w(px(4.0))
+                        .h(px(4.0))
+                        .rounded_full()
+                        .bg(rgb(0x28c840)),
+                ),
+        );
+    }
+    sidebar = sidebar
+        .child(
+            view()
+                .mt(px(if show_lights { 4.0 } else { 10.0 }))
+                .w_full()
+                .h(px(6.0))
+                .rounded(px(2.0))
+                .bg(sample.accent)
+                .opacity(0.28),
+        )
+        .child(
+            view()
+                .w_full()
+                .h(px(4.0))
+                .rounded(px(2.0))
+                .bg(sample.ink)
+                .opacity(0.14),
+        );
+
+    let main = view()
+        .flex_1()
+        .h_full()
+        .bg(sample.bg)
+        .p(px(space::XS + 2.0))
+        .flex_col()
+        .justify_between()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    view()
+                        .w(px(24.0))
+                        .h(px(4.0))
+                        .rounded(px(2.0))
+                        .bg(sample.ink)
+                        .opacity(0.75),
                 )
                 .child(
                     view()
                         .w(px(14.0))
-                        .h(px(RULE))
-                        .rounded(px(1.0))
-                        .bg(sample.ink)
-                        .opacity(0.42),
+                        .h(px(6.0))
+                        .rounded(px(radius::FULL))
+                        .bg(sample.accent),
                 ),
         )
         .child(
             view()
-                .flex_1()
                 .w_full()
-                .flex_row()
-                .gap(px(space::XS))
+                .h(px(28.0))
+                .rounded(px(radius::SM))
+                .bg(sample.card)
+                .p(px(4.0))
+                .flex_col()
+                .justify_center()
+                .gap(px(3.0))
                 .child(
                     view()
-                        .flex_1()
-                        .rounded(px(radius::SM))
+                        .w(px(28.0))
+                        .h(px(2.5))
+                        .rounded(px(1.5))
                         .bg(sample.ink)
-                        .opacity(0.14),
+                        .opacity(0.55),
                 )
                 .child(
                     view()
-                        .flex_1()
-                        .rounded(px(radius::SM))
+                        .w(px(18.0))
+                        .h(px(2.0))
+                        .rounded(px(1.0))
                         .bg(sample.ink)
-                        .opacity(0.09),
+                        .opacity(0.25),
                 ),
-        )
+        );
+
+    view()
+        .h(px(size::PREVIEW))
+        .w_full()
+        .flex_none()
+        .flex_row()
+        .child(sidebar)
+        .child(main)
 }

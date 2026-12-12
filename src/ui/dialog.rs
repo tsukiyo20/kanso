@@ -1,19 +1,16 @@
-//! The app's modal surfaces. `nsh/base`'s `dialog` owns the layer, the
-//! focus trap, Escape and the screen-reader dialog role; this module owns
-//! the paper card and the scrim.
+//! Apple modal sheets and dialogs. `nsh/base`'s `dialog` owns the layer, focus
+//! trap, Escape and dialog role; this module applies the `modal` thick-vibrancy
+//! surface (`16 px` corners, `xl` elevation, specular rim) and `40%` scrim.
 
-use nsh_base::dialog;
 use std::rc::Rc;
 
+use nsh_base::dialog;
 use nsh_core::prelude::*;
 
-use crate::ui::tokens::{dialog_shadow, motion, palette, radius, scrim};
+use crate::ui::surface;
+use crate::ui::tokens::{motion, scrim};
 
-/// A centered modal with a scrim and a fixed card size.
-///
-/// The content keeps its own scroll and footer. `on_cancel` runs for
-/// Escape, the back button, or a press on the scrim; the caller closes its
-/// own signal.
+/// A centered Apple modal sheet with a scrim and fixed card size.
 pub fn modal(
     label: impl IntoReactive<SharedString>,
     width: f32,
@@ -24,9 +21,8 @@ pub fn modal(
     modal_with_overlay(label, width, height, on_cancel, content, view())
 }
 
-/// [`modal`] with one more layer inside the modal's native window layer,
-/// above the card. The shelf's cover flight uses it: a root-level view cannot
-/// paint over a dialog, which has its own window layer.
+/// [`modal`] with one extra layer inside the modal's native window layer above
+/// the card (used by the shelf's isometric cover unfold flight).
 pub fn modal_with_overlay(
     label: impl IntoReactive<SharedString>,
     width: f32,
@@ -35,7 +31,6 @@ pub fn modal_with_overlay(
     content: impl IntoElement,
     overlay: impl IntoElement,
 ) -> impl IntoElement {
-    let palette = palette();
     let cancel: Rc<dyn Fn()> = Rc::new(on_cancel);
     let backdrop_close = {
         let cancel = cancel.clone();
@@ -49,18 +44,14 @@ pub fn modal_with_overlay(
         .on_press(backdrop_close)
         .transition_opacity()
         .duration(motion::BASE);
-    let card = view()
-        .w(px(width))
-        .h(px(height))
-        .flex_none()
-        .flex_col()
-        .rounded(px(radius::DIALOG))
-        .overflow_hidden()
-        .bg(palette.card)
-        .border_1()
-        .border_color(palette.line)
-        .shadow(dialog_shadow())
-        .child(content);
+    let card = surface::modal(
+        view()
+            .w(px(width))
+            .h(px(height))
+            .flex_none()
+            .flex_col()
+            .child(content),
+    );
     let layer = view()
         .absolute()
         .inset_0()

@@ -30,7 +30,7 @@ use crate::ui::button;
 use crate::ui::tokens::{
     display_family, mono_family, palette, resolve, shelf_cap, shelf_cap_edge, shelf_cast_shadow,
     shelf_ground, shelf_hairline, shelf_hover_sheen, shelf_milk, shelf_spine_focus,
-    shelf_spine_focus_ink, shelf_spine_focus_sub, shelf_spine_rest,
+    shelf_spine_focus_ink, shelf_spine_focus_sub, shelf_spine_rest, spring,
 };
 use crate::widgets::cover::book_face;
 
@@ -529,7 +529,7 @@ fn settle(shift: &AnimatedValue, target: f32) {
     if reduce_motion() {
         shift.set(target);
     } else {
-        shift.spring(target, Spring::new(260.0).damping_ratio(0.78));
+        shift.spring(target, spring::smooth());
     }
 }
 
@@ -957,7 +957,7 @@ fn bank_book(
             if reduce_motion() {
                 enter_peek.set(1.0);
             } else {
-                enter_peek.timing(1.0, 160.0, Easing::Curve(Curve::Cubic, EaseMode::Out));
+                enter_peek.spring(1.0, spring::snappy());
             }
         })
         .on_mouse_leave(move |_event: &MouseEvent| {
@@ -965,7 +965,7 @@ fn bank_book(
             if reduce_motion() {
                 leave_peek.set(0.0);
             } else {
-                leave_peek.timing(0.0, 150.0, Easing::Curve(Curve::Cubic, EaseMode::Out));
+                leave_peek.spring(0.0, spring::snappy());
             }
         })
         .child(target)

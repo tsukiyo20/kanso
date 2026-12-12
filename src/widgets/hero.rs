@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 
 use crate::state::AppState;
 use crate::theme::cover_tint;
-use crate::ui::tokens::{cover_shadow, palette, radius};
+use crate::ui::tokens::{cover_shadow, radius};
 use crate::widgets::cover::book_face;
 use crate::widgets::shelf::{COVER_SKEW_DEG, DEPTH_X};
 
@@ -53,10 +53,8 @@ pub fn flight(state: AppState) -> AnyElement {
             view()
                 .w_full()
                 .h_full()
-                .rounded(px(radius::SM))
+                .rounded(px(radius::CONTROL))
                 .overflow_hidden()
-                .border_1()
-                .border_color(palette().ink)
                 .shadow(cover_shadow())
                 .child(book_face(hero.book, cover_tint(&title), source_w)),
         )

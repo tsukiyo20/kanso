@@ -10,5 +10,6 @@ pub mod menu;
 pub mod preview;
 pub mod radio;
 pub mod segmented;
+pub mod surface;
 pub mod titlebar;
 pub mod tokens;

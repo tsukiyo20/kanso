@@ -1,9 +1,8 @@
-//! The scales and surfaces of Kanso's UI.
+//! The scales, Apple HIG surfaces and motion curves of Kanso's UI.
 //!
-//! Colors are resolved from the theme tokens in `theme.json`; the app-only
-//! roles live there too. The spacing, type, radius and motion scales below
-//! are the only steps screens should use. A literal point value is reserved
-//! for content geometry (a cover, a window minimum) or a physical boundary.
+//! Colors are resolved from `theme.json`; translucent Apple vibrancy/glass
+//! fills, Retina separators and focus rings live here so no screen invents raw
+//! colors or shadows of its own.
 
 use nsh_core::prelude::*;
 
@@ -23,153 +22,318 @@ pub mod space {
     pub const XL: f32 = 24.0;
 }
 
-/// The interface type scale. `MICRO` is for machine codes only; translated
-/// text starts at `CAPTION`.
+/// The interface type scale (aligned to Apple HIG desktop sizes).
 pub mod type_size {
     /// Archive codes, counters and keyboard hints.
-    pub const MICRO: f32 = 8.5;
+    pub const MICRO: f32 = 9.0;
     /// Metadata and captions.
-    pub const CAPTION: f32 = 10.0;
+    pub const CAPTION: f32 = 11.0;
     /// Labels and navigation.
-    pub const LABEL: f32 = 11.0;
+    pub const LABEL: f32 = 12.0;
     /// Body copy and controls.
-    pub const BODY: f32 = 12.0;
+    pub const BODY: f32 = 13.0;
     /// A control with a clear label.
-    pub const CONTROL: f32 = 13.0;
-    /// A section heading.
-    pub const SECTION: f32 = 16.0;
+    pub const CONTROL: f32 = 13.5;
     /// A subhead.
     pub const SUBHEAD: f32 = 14.0;
+    /// A section heading.
+    pub const SECTION: f32 = 16.0;
     /// A page title.
-    pub const TITLE: f32 = 17.0;
+    pub const TITLE: f32 = 18.0;
     /// A compact page title.
-    pub const HEADLINE: f32 = 21.0;
-    /// The library's display title.
-    pub const DISPLAY: f32 = 34.0;
+    pub const HEADLINE: f32 = 22.0;
+    /// The library's Apple large display title.
+    pub const DISPLAY: f32 = 28.0;
 }
 
-/// The radius scale. Segmented controls and menus use `SM`; cards `CARD`;
-/// dialogs `DIALOG`; circles and pills `FULL`.
+/// Continuous Apple corner radii: `SM` (5), `CONTROL` (8), `CARD` (12),
+/// `DIALOG` (16), `FULL` (capsule).
 pub mod radius {
-    /// Hairline-adjacent controls.
-    pub const SM: f32 = 2.0;
-    /// Buttons, menu rows, inputs.
-    pub const CONTROL: f32 = 6.0;
-    /// Cards and panels.
-    pub const CARD: f32 = 10.0;
-    /// Dialogs and sheets.
+    /// Small inset controls and menu rows.
+    pub const SM: f32 = 5.0;
+    /// Buttons, inputs, segmented track and covers.
+    pub const CONTROL: f32 = 8.0;
+    /// Cards, grouped settings panels and popovers.
+    pub const CARD: f32 = 12.0;
+    /// Dialogs and modal sheets.
     pub const DIALOG: f32 = 16.0;
-    /// Circles and pills.
+    /// Capsules, pills and circular icon buttons.
     pub const FULL: f32 = 999.0;
 }
 
 /// The motion scale, in milliseconds.
 pub mod motion {
-    /// Hover and press feedback.
+    /// Hover and press state transitions (Apple 120 ms out-cubic).
     pub const FAST: f32 = 120.0;
-    /// Surface entrances.
-    pub const BASE: f32 = 180.0;
+    /// Surface entrances and popovers.
+    pub const BASE: f32 = 220.0;
 }
 
-/// The reusable control sizes.
+/// Apple desktop control sizes.
 pub mod size {
     /// A small icon.
     pub const ICON: f32 = 14.0;
     /// A toolbar icon.
     pub const ICON_LARGE: f32 = 16.0;
-    /// A compact control.
-    pub const CONTROL: f32 = 30.0;
-    /// A standard row.
-    pub const ROW: f32 = 32.0;
+    /// Standard desktop pointer control height.
+    pub const CONTROL: f32 = 28.0;
+    /// A standard list or menu row.
+    pub const ROW: f32 = 30.0;
     /// The appearance preview's sample page.
-    pub const PREVIEW: f32 = 54.0;
+    pub const PREVIEW: f32 = 58.0;
 }
 
-/// The scrim behind a modal surface.
+/// Apple HIG spring presets (from `shadcn-nsh/themes/apple`).
+pub mod spring {
+    use nsh_core::prelude::Spring;
+
+    /// Snappy spring for presses and segmented indicators (`520 / 34`).
+    pub fn snappy() -> Spring {
+        Spring::new(520.0).damping_ratio(0.75)
+    }
+
+    /// Smooth spring for drawers, popovers and shelf settles (`340 / 34`).
+    pub fn smooth() -> Spring {
+        Spring::new(340.0).damping_ratio(0.84)
+    }
+}
+
+/// Apple HIG translucent separator (`UIColor.separator`: 20% light, 55% dark),
+/// designed for Retina 0.5 px hairlines that lift cleanly off any surface.
+pub fn separator() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0x3c3c4333).into(),
+        dark: rgba(0x5454588c).into(),
+    }
+}
+
+/// Quiet 6% foreground tint for Apple pointer hover states.
+pub fn hover_fill() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0x0000000f).into(),
+        dark: rgba(0xffffff12).into(),
+    }
+}
+
+/// 12% `systemBlue` tint for selected items and active reading rows.
+pub fn accent_tint() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0x007aff1f).into(),
+        dark: rgba(0x0a84ff26).into(),
+    }
+}
+
+/// `NSSegmentedControl` track fill (`tertiarySystemFill`: 12% light, 24% dark).
+pub fn segment_track() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0x7676801f).into(),
+        dark: rgba(0x7676803d).into(),
+    }
+}
+
+/// `NSSegmentedControl` active segment thumb (pure white light, `systemGray` dark).
+pub fn segment_active() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgb(0xffffff).into(),
+        dark: rgb(0x636366).into(),
+    }
+}
+
+/// Translucent fill for `chrome` sidebars (pairs with native vibrancy).
+pub fn chrome_surface() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xf2f2f7d9).into(),
+        dark: rgba(0x1c1c1ed9).into(),
+    }
+}
+
+/// Translucent fill for `overlay` panels (menus, popovers, reader contents).
+pub fn overlay_surface() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xffffffe0).into(),
+        dark: rgba(0x2c2c2ee0).into(),
+    }
+}
+
+/// Translucent fill for `modal` sheets (detail sheet, settings, dialogs).
+pub fn modal_surface() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xffffffeb).into(),
+        dark: rgba(0x242426eb).into(),
+    }
+}
+
+/// Translucent fill for decorative Liquid Glass floating HUD pills.
+pub fn glass_surface() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xffffffb8).into(),
+        dark: rgba(0x2c2c2eb8).into(),
+    }
+}
+
+/// Top 1 px specular rim highlight on Apple glass and vibrancy panels.
+pub fn glass_sheen() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0xffffff8c).into(),
+        dark: rgba(0xffffff29).into(),
+    }
+}
+
+/// Subtle 0.5 px outer rim on floating glass pills.
+pub fn glass_border() -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(0x00000014).into(),
+        dark: rgba(0xffffff22).into(),
+    }
+}
+
+/// The scrim behind a modal surface (`#00000066`, Apple 40% black).
 pub fn scrim() -> Hsla {
-    rgba(0x121215b8).into()
+    rgba(0x00000066).into()
 }
 
-/// The ring the keyboard focus draws.
+/// The 3 px `systemBlue` ring keyboard focus draws.
 pub fn focus_ring() -> Vec<BoxShadow> {
     vec![BoxShadow {
         offset_x: px(0.0),
         offset_y: px(0.0),
         blur: px(0.0),
-        spread: px(2.0),
+        spread: px(3.0),
         color: if dark() {
-            rgba(0xa2b5a7ff).into()
+            rgba(0x0a84ff73).into()
         } else {
-            rgba(0x61766aff).into()
+            rgba(0x007aff73).into()
         },
         inset: false,
     }]
 }
 
-/// The shadow of an anchored popover or menu.
+/// Apple `lg` elevation for menus, popovers and floating TOC drawers.
 pub fn popover_shadow() -> Vec<BoxShadow> {
     vec![
         BoxShadow {
-            offset_y: px(10.0),
-            blur: px(30.0),
-            color: rgba(0x00000055).into(),
+            offset_y: px(8.0),
+            blur: px(24.0),
+            color: if dark() {
+                rgba(0x00000061).into()
+            } else {
+                rgba(0x00000024).into()
+            },
             ..BoxShadow::default()
         },
         BoxShadow {
-            offset_y: px(1.0),
-            blur: px(3.0),
-            color: rgba(0x00000024).into(),
+            spread: px(0.5),
+            color: if dark() {
+                rgba(0xffffff1a).into()
+            } else {
+                rgba(0x00000014).into()
+            },
             ..BoxShadow::default()
         },
     ]
 }
 
-/// The shadow of a dialog or sheet.
+/// Apple `xl` elevation for modal dialogs and sheets.
 pub fn dialog_shadow() -> Vec<BoxShadow> {
     vec![
         BoxShadow {
-            offset_y: px(24.0),
-            blur: px(70.0),
-            color: rgba(0x00000055).into(),
+            offset_y: px(18.0),
+            blur: px(48.0),
+            color: if dark() {
+                rgba(0x00000080).into()
+            } else {
+                rgba(0x00000033).into()
+            },
             ..BoxShadow::default()
         },
         BoxShadow {
-            offset_y: px(2.0),
-            blur: px(8.0),
-            color: rgba(0x00000026).into(),
+            spread: px(0.5),
+            color: if dark() {
+                rgba(0xffffff1a).into()
+            } else {
+                rgba(0x00000014).into()
+            },
             ..BoxShadow::default()
         },
     ]
 }
 
-/// The black behind a page or a strip while its image loads.
-pub fn media_black() -> Hsla {
-    rgb(0x000000).into()
+/// Crisp floating elevation for Liquid Glass HUD pills.
+pub fn glass_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            offset_y: px(6.0),
+            blur: px(20.0),
+            color: if dark() {
+                rgba(0x00000055).into()
+            } else {
+                rgba(0x0000001c).into()
+            },
+            ..BoxShadow::default()
+        },
+        BoxShadow {
+            spread: px(0.5),
+            color: if dark() {
+                rgba(0xffffff24).into()
+            } else {
+                rgba(0x00000012).into()
+            },
+            ..BoxShadow::default()
+        },
+    ]
 }
 
-/// The warm ink the comic folio draws on black.
-pub fn media_ink() -> Hsla {
-    rgb(0xf7f2e7).into()
+/// Subtle `sm` elevation for the reader's paper sheet and catalogue covers.
+pub fn card_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            offset_y: px(2.0),
+            blur: px(12.0),
+            color: if dark() {
+                rgba(0x00000040).into()
+            } else {
+                rgba(0x00000012).into()
+            },
+            ..BoxShadow::default()
+        },
+        BoxShadow {
+            spread: px(0.5),
+            color: if dark() {
+                rgba(0xffffff14).into()
+            } else {
+                rgba(0x0000000f).into()
+            },
+            ..BoxShadow::default()
+        },
+    ]
 }
 
-/// The shadow under the small cover in the detail sheet.
+/// The shadow under a book cover in the catalogue and detail sheet.
 pub fn cover_shadow() -> Vec<BoxShadow> {
     vec![
         BoxShadow {
             offset_y: px(8.0),
             blur: px(22.0),
-            color: rgba(0x0000002e).into(),
+            color: if dark() {
+                rgba(0x00000059).into()
+            } else {
+                rgba(0x00000024).into()
+            },
             ..BoxShadow::default()
         },
         BoxShadow {
-            spread: px(1.0),
-            color: rgba(0x0000001a).into(),
+            spread: px(0.5),
+            color: if dark() {
+                rgba(0xffffff1a).into()
+            } else {
+                rgba(0x00000014).into()
+            },
             ..BoxShadow::default()
         },
     ]
 }
 
-/// The solid milk-paper surface of a resting spine on the archive shelf.
+/// The solid neutral paper surface of a resting spine on the archive shelf.
 pub fn shelf_spine_rest() -> AdaptiveColor {
     palette().shelf_mid
 }
@@ -177,35 +341,41 @@ pub fn shelf_spine_rest() -> AdaptiveColor {
 /// The high-contrast ink binding a centred shelf volume transitions into as it
 /// pulls out of the bank.
 pub fn shelf_spine_focus() -> AdaptiveColor {
-    palette().ink
+    AdaptiveColor {
+        light: rgb(0x1c1c1e).into(),
+        dark: rgb(0xf2f2f7).into(),
+    }
 }
 
 /// Primary title ink on a focused spine.
 pub fn shelf_spine_focus_ink() -> AdaptiveColor {
-    palette().paper
+    AdaptiveColor {
+        light: rgb(0xffffff).into(),
+        dark: rgb(0x000000).into(),
+    }
 }
 
 /// Secondary index ink on a focused spine.
 pub fn shelf_spine_focus_sub() -> AdaptiveColor {
     AdaptiveColor {
-        light: rgba(0xf4f2ecaa).into(),
-        dark: rgba(0x181816aa).into(),
+        light: rgba(0xffffffa8).into(),
+        dark: rgba(0x00000099).into(),
     }
 }
 
-/// The pure milk-paper board of a volume's cover face.
+/// The pure paper board of a volume's cover face.
 pub fn shelf_milk() -> AdaptiveColor {
     AdaptiveColor {
-        light: rgb(0xfefdf8).into(),
-        dark: rgb(0x252523).into(),
+        light: rgb(0xfafafd).into(),
+        dark: rgb(0x222225).into(),
     }
 }
 
 /// Quiet architectural hairline around a shelf spine or cover board.
 pub fn shelf_hairline() -> AdaptiveColor {
     AdaptiveColor {
-        light: rgba(0x827c6e47).into(),
-        dark: rgba(0xf2f1ec24).into(),
+        light: rgba(0x3c3c432e).into(),
+        dark: rgba(0xffffff22).into(),
     }
 }
 
@@ -213,8 +383,8 @@ pub fn shelf_hairline() -> AdaptiveColor {
 /// at it.
 pub fn shelf_hover_sheen() -> AdaptiveColor {
     AdaptiveColor {
-        light: rgba(0xffffff66).into(),
-        dark: rgba(0xffffff12).into(),
+        light: rgba(0xffffff73).into(),
+        dark: rgba(0xffffff14).into(),
     }
 }
 
@@ -233,19 +403,19 @@ pub fn shelf_cap() -> (Hsla, Hsla) {
 /// rather than a drawn box.
 pub fn shelf_cap_edge() -> Hsla {
     if dark() {
-        rgba(0xf2f1ec33).into()
+        rgba(0xffffff2e).into()
     } else {
-        rgba(0x9a927f47).into()
+        rgba(0x3c3c4338).into()
     }
 }
 
-/// The warm-ink floor shadow drawn under each standing volume along its exact
-/// isometric footprint.
+/// The cool-neutral floor shadow drawn under each standing volume along its
+/// exact isometric footprint.
 pub fn shelf_ground() -> Hsla {
     if dark() {
-        rgba(0x0000005c).into()
+        rgba(0x00000066).into()
     } else {
-        rgba(0x8a806b26).into()
+        rgba(0x1c1c1e1c).into()
     }
 }
 
@@ -253,9 +423,9 @@ pub fn shelf_ground() -> Hsla {
 /// neighbour's cover face.
 pub fn shelf_cast_shadow() -> Hsla {
     if dark() {
-        rgba(0x0000006b).into()
+        rgba(0x00000070).into()
     } else {
-        rgba(0x18181629).into()
+        rgba(0x1c1c1e24).into()
     }
 }
 
@@ -263,14 +433,4 @@ pub fn shelf_cast_shadow() -> Hsla {
 /// color per drawing.
 pub fn resolve(color: AdaptiveColor) -> Hsla {
     if dark() { color.dark } else { color.light }
-}
-
-/// The shadow of a toast or notice.
-pub fn toast_shadow() -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        offset_y: px(12.0),
-        blur: px(36.0),
-        color: rgba(0x00000038).into(),
-        ..BoxShadow::default()
-    }]
 }

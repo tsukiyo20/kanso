@@ -1,5 +1,5 @@
-//! The app's buttons, built on `nsh/base`'s [`button`] so presses, disabled
-//! and keyboard activation keep their native behavior.
+//! Apple HIG buttons, built on `nsh/base`'s [`button`] so presses, disabled
+//! states and keyboard activation stay native.
 
 use nsh_base::button;
 use nsh_core::element::IntoProp;
@@ -7,17 +7,18 @@ use nsh_core::prelude::*;
 
 use crate::ui::icon::{Glyph, icon};
 use crate::ui::tokens::{
-    clear, focus_ring, mono_family, motion, palette, radius, size, space, type_size,
+    accent_tint, clear, focus_ring, hover_fill, mono_family, motion, palette, radius, size, space,
+    type_size,
 };
 
 /// What a button means in the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// The one decision in a region.
+    /// The one primary Apple `systemBlue` decision in a region.
     Primary,
-    /// A bordered, secondary action.
+    /// A borderless soft-filled secondary Apple control.
     Secondary,
-    /// A quiet toolbar action.
+    /// A quiet toolbar or chrome action.
     Ghost,
 }
 
@@ -31,21 +32,23 @@ pub fn action(
     let palette = palette();
     let label = label.into();
     let text_color = match kind {
-        Kind::Primary => palette.paper,
-        Kind::Secondary | Kind::Ghost => palette.muted,
+        Kind::Primary => palette.on_accent,
+        Kind::Secondary => palette.ink,
+        Kind::Ghost => palette.muted,
     };
     let mut content = view()
         .flex_row()
         .items_center()
-        .gap(px(space::SM))
+        .gap(px(space::XS + 2.0))
         .flex_none();
     if let Some(glyph) = glyph {
         content = content.child(icon(
             glyph,
             size::ICON,
             match kind {
-                Kind::Primary => palette.paper,
-                Kind::Secondary | Kind::Ghost => palette.faint,
+                Kind::Primary => palette.on_accent,
+                Kind::Secondary => palette.ink,
+                Kind::Ghost => palette.faint,
             },
         ));
     }
@@ -60,36 +63,41 @@ pub fn action(
             .text_color(text_color),
     );
 
+    let corner = match kind {
+        Kind::Primary | Kind::Secondary => radius::FULL,
+        Kind::Ghost => radius::CONTROL,
+    };
     let mut control = button()
         .accessibility_label(label)
         .on_press(on_press)
         .min_h(px(size::CONTROL))
         .flex_row()
         .px(px(match kind {
-            Kind::Primary => 12.0,
-            Kind::Secondary => 10.0,
-            Kind::Ghost => 8.0,
+            Kind::Primary => 14.0,
+            Kind::Secondary => 12.0,
+            Kind::Ghost => 9.0,
         }))
-        .rounded(px(radius::CONTROL))
+        .rounded(px(corner))
         .items_center()
         .justify_center()
         .transition_colors()
         .duration(motion::FAST)
         .focus_visible(|style| style.shadow(focus_ring()))
-        .active(|style| style.opacity(0.78))
+        .active(|style| style.opacity(0.72))
         .disabled_style(|style| style.opacity(0.4));
     control = match kind {
-        Kind::Primary => control.bg(palette.ink).hover(|style| style.opacity(0.92)),
+        Kind::Primary => control
+            .bg(palette.accent)
+            .hover(|style| style.opacity(0.88)),
         Kind::Secondary => control
-            .border_1()
-            .border_color(palette.line_strong)
-            .hover(|style| style.bg(palette.well)),
-        Kind::Ghost => control.hover(|style| style.bg(palette.selection)),
+            .bg(palette.well)
+            .hover(|style| style.bg(palette.selection)),
+        Kind::Ghost => control.hover(|style| style.bg(hover_fill())),
     };
     control.child(content)
 }
 
-/// A primary action.
+/// A primary `systemBlue` capsule action.
 pub fn primary(
     label: impl Into<SharedString>,
     glyph: Option<Glyph>,
@@ -98,7 +106,7 @@ pub fn primary(
     action(label, glyph, Kind::Primary, on_press)
 }
 
-/// A bordered secondary action.
+/// A borderless soft-filled secondary Apple action.
 pub fn secondary(
     label: impl Into<SharedString>,
     glyph: Option<Glyph>,
@@ -125,21 +133,20 @@ pub fn icon_button(
         .on_press(on_press)
         .w(px(size::CONTROL))
         .h(px(size::CONTROL))
-        .rounded(px(radius::CONTROL))
+        .rounded(px(radius::FULL))
         .items_center()
         .justify_center()
         .transition_colors()
         .duration(motion::FAST)
         .focus_visible(|style| style.shadow(focus_ring()))
-        .hover(|style| style.bg(palette.selection))
-        .active(|style| style.opacity(0.78))
+        .hover(|style| style.bg(hover_fill()))
+        .active(|style| style.opacity(0.72))
         .disabled_style(|style| style.opacity(0.4))
         .child(icon(glyph, size::ICON_LARGE, palette.muted))
 }
 
-/// One room of the library rail. The active room is a selected button, so
-/// screen readers hear which filter is current and the keyboard can reach
-/// every room.
+/// One room of the macOS sidebar rail. Selected rows use a soft Apple tint
+/// with a `systemBlue` icon.
 pub fn rail_action(
     label: impl Into<SharedString>,
     glyph: Glyph,
@@ -158,30 +165,24 @@ pub fn rail_action(
         .flex_row()
         .items_center()
         .gap(px(space::SM))
-        .px(px(space::XS))
+        .px(px(space::SM))
         .rounded(px(radius::CONTROL))
         .transition_colors()
         .duration(motion::FAST)
         .focus_visible(|style| style.shadow(focus_ring()))
-        .hover(|style| style.bg(palette.selection))
-        .active(|style| style.opacity(0.78))
-        .bg(move || {
-            if active.get() {
-                palette.selection
-            } else {
-                clear()
-            }
-        });
+        .hover(|style| style.bg(hover_fill()))
+        .active(|style| style.opacity(0.76))
+        .bg(move || if active.get() { accent_tint() } else { clear() });
     if compact {
-        control = control.w(px(32.0)).justify_center();
+        control = control.w(px(34.0)).px(px(0.0)).justify_center();
         return control.child(dynamic(move || {
             icon(
                 glyph,
                 size::ICON_LARGE,
                 if active.get() {
-                    palette.ink
+                    palette.accent
                 } else {
-                    palette.faint
+                    palette.muted
                 },
             )
             .into_element()
@@ -189,22 +190,21 @@ pub fn rail_action(
     }
     control = control
         .w_full()
-        .pr(px(space::XS))
         .child(dynamic(move || {
             icon(
                 glyph,
                 size::ICON,
                 if active.get() {
-                    palette.ink
+                    palette.accent
                 } else {
-                    palette.faint
+                    palette.muted
                 },
             )
             .into_element()
         }))
         .child(
             text(label)
-                .text_size(px(type_size::LABEL))
+                .text_size(px(type_size::BODY))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(move || {
                     if active.get() {
@@ -218,10 +218,10 @@ pub fn rail_action(
         .child(
             text(count)
                 .font_family(mono_family())
-                .text_size(px(type_size::MICRO))
+                .text_size(px(type_size::CAPTION))
                 .text_color(move || {
                     if active.get() {
-                        palette.muted
+                        palette.accent
                     } else {
                         palette.faint
                     }
@@ -230,7 +230,7 @@ pub fn rail_action(
     control
 }
 
-/// A primary icon-only action (the compact Import button).
+/// A primary circular icon-only action (the compact Import button).
 pub fn primary_icon(
     glyph: Glyph,
     label: impl Into<SharedString>,
@@ -246,18 +246,17 @@ pub fn primary_icon(
         .flex_row()
         .items_center()
         .justify_center()
-        .rounded(px(radius::CONTROL))
+        .rounded(px(radius::FULL))
         .focus_visible(|style| style.shadow(focus_ring()))
-        .hover(|style| style.opacity(0.92))
-        .active(|style| style.opacity(0.78))
+        .hover(|style| style.opacity(0.88))
+        .active(|style| style.opacity(0.72))
         .disabled_style(|style| style.opacity(0.4))
-        .bg(palette.ink)
-        .child(icon(glyph, size::ICON, palette.paper))
+        .bg(palette.accent)
+        .child(icon(glyph, size::ICON, palette.on_accent))
 }
 
-/// Wrap rich content (a book card, a cover) in the base button's press,
-/// focus and selected behavior without giving it the look of a toolbar
-/// button.
+/// Wrap rich content (a book card, a cover, a chapter row) in the base
+/// button's press, focus and selected behavior.
 pub fn content(
     label: impl Into<SharedString>,
     selected: bool,
@@ -272,7 +271,7 @@ pub fn content(
         .flex_col()
         .focusable(true)
         .focus_visible(|style| style.shadow(focus_ring()))
-        .active(|style| style.opacity(0.96))
+        .active(|style| style.opacity(0.92))
         .child(content)
 }
 
@@ -312,13 +311,13 @@ pub fn ghost_ref(
         .element_ref(&reference)
         .on_press(on_press)
         .min_h(px(size::ROW))
-        .px(px(space::SM))
-        .rounded(px(radius::CONTROL))
+        .px(px(space::MD))
+        .rounded(px(radius::FULL))
         .focusable(true)
         .focus_visible(|style| style.shadow(focus_ring()))
         .transition_colors()
-        .hover(|style| style.bg(palette.selection))
-        .active(|style| style.opacity(0.78))
+        .hover(|style| style.bg(hover_fill()))
+        .active(|style| style.opacity(0.72))
         .child(
             text(label)
                 .text_size(px(type_size::BODY))
@@ -326,7 +325,7 @@ pub fn ghost_ref(
         )
 }
 
-/// A primary action that a sheet can focus by ref.
+/// A primary `systemBlue` capsule action that a sheet can focus by ref.
 pub fn primary_ref(
     label: impl Into<SharedString>,
     glyph: Option<Glyph>,
@@ -335,35 +334,35 @@ pub fn primary_ref(
 ) -> impl IntoElement {
     let palette = palette();
     let label = label.into();
-    let mut content = view().flex_row().items_center().gap(px(space::SM));
+    let mut content = view().flex_row().items_center().gap(px(space::XS + 2.0));
     if let Some(glyph) = glyph {
-        content = content.child(icon(glyph, size::ICON, palette.paper));
+        content = content.child(icon(glyph, size::ICON, palette.on_accent));
     }
     content = content.child(
         text(label.clone())
             .text_size(px(type_size::BODY))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(palette.paper),
+            .text_color(palette.on_accent),
     );
     button()
         .accessibility_label(label)
         .element_ref(&reference)
         .on_press(on_press)
         .min_h(px(size::ROW))
-        .px(px(space::MD))
+        .px(px(16.0))
         .flex_row()
         .items_center()
         .justify_center()
-        .rounded(px(radius::CONTROL))
-        .bg(palette.ink)
+        .rounded(px(radius::FULL))
+        .bg(palette.accent)
         .focusable(true)
         .focus_visible(|style| style.shadow(focus_ring()))
-        .hover(|style| style.opacity(0.92))
-        .active(|style| style.opacity(0.78))
+        .hover(|style| style.opacity(0.88))
+        .active(|style| style.opacity(0.72))
         .child(content)
 }
 
-/// An icon-only button a sheet can focus by ref.
+/// A circular icon-only button a sheet can focus by ref (macOS sheet close).
 pub fn icon_button_ref(
     glyph: Glyph,
     label: impl Into<SharedString>,
@@ -386,11 +385,11 @@ pub fn icon_button_ref(
         .focusable(true)
         .focus_visible(|style| style.shadow(focus_ring()))
         .hover(|style| style.bg(palette.selection))
-        .active(|style| style.opacity(0.78))
+        .active(|style| style.opacity(0.72))
         .child(icon(glyph, size::ICON, palette.muted))
 }
 
-/// A secondary action a sheet can focus by ref.
+/// A borderless soft-filled secondary capsule action a sheet can focus by ref.
 pub fn secondary_ref(
     label: impl Into<SharedString>,
     reference: ElementRef,
@@ -403,25 +402,24 @@ pub fn secondary_ref(
         .element_ref(&reference)
         .on_press(on_press)
         .min_h(px(size::ROW))
-        .px(px(space::SM))
-        .rounded(px(radius::CONTROL))
-        .border_1()
-        .border_color(palette.line)
+        .px(px(14.0))
+        .rounded(px(radius::FULL))
+        .bg(palette.well)
         .flex_row()
         .items_center()
         .justify_center()
         .focusable(true)
         .focus_visible(|style| style.shadow(focus_ring()))
-        .hover(|style| style.bg(palette.well))
-        .active(|style| style.opacity(0.78))
+        .hover(|style| style.bg(palette.selection))
+        .active(|style| style.opacity(0.72))
         .child(
             text(label)
                 .text_size(px(type_size::BODY))
-                .text_color(palette.muted),
+                .text_color(palette.ink),
         )
 }
 
-/// A small pill toggle for reader and comic modes.
+/// A compact Apple capsule toggle for reader and comic HUD modes.
 pub fn chip(
     label: impl Into<SharedString>,
     active: bool,
@@ -434,28 +432,32 @@ pub fn chip(
         .accessibility_label(label.clone())
         .on_press(on_press)
         .h(px(24.0))
-        .px(px(space::SM))
+        .px(px(10.0))
         .rounded(px(radius::FULL))
-        .border_1()
-        .border_color(if active { palette.accent } else { palette.line })
         .bg(if active { palette.accent } else { clear() })
         .transition_colors()
+        .duration(motion::FAST)
         .focus_visible(|style| style.shadow(focus_ring()))
         .hover(move |style| {
             if active {
-                style.opacity(0.9)
+                style.opacity(0.88)
             } else {
-                style.border_color(palette.accent)
+                style.bg(hover_fill())
             }
         })
-        .active(|style| style.opacity(0.78))
+        .active(|style| style.opacity(0.72))
         .child(
             text(label)
                 .text_size(px(type_size::LABEL))
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
                 .text_color(if active {
                     palette.on_accent
                 } else {
-                    palette.muted
+                    palette.ink
                 }),
         )
 }

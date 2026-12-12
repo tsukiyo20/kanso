@@ -1,25 +1,32 @@
-//! The app's segmented control, built on `nsh/base`'s `ToggleGroup` so
-//! Tab, the arrow keys, Space and Return and the pressed state are native.
+//! Apple `NSSegmentedControl`, built on `nsh/base`'s `ToggleGroup` so Tab,
+//! arrow keys, Space, Return and pressed semantics stay native.
+//!
+//! Uses a borderless translucent `tertiarySystemFill` track (`12%` light /
+//! `24%` dark) and a crisp elevated active thumb (`#FFFFFF` light / `#636366`
+//! dark), following `shadcn-nsh/themes/apple`.
 
 use nsh_base::{toggle, toggle_group};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
 use crate::ui::icon::{Glyph, icon};
-use crate::ui::tokens::{clear, focus_ring, palette, radius, space, type_size};
+use crate::ui::tokens::{
+    clear, focus_ring, motion, palette, radius, segment_active, segment_track, space, type_size,
+};
 
-/// The outline around a set of segments.
+/// The borderless translucent Apple track around a set of segments.
 pub fn group(children: impl IntoIterator<Item = AnyElement>) -> impl IntoElement {
-    let palette = palette();
     let mut group = toggle_group()
         .axis(Axis::Horizontal)
-        .h(px(26.0))
+        .h(px(28.0))
+        .p(px(2.0))
         .flex_none()
         .self_start()
         .flex_row()
+        .items_center()
+        .gap(px(2.0))
+        .bg(segment_track())
         .rounded(px(radius::CONTROL))
-        .border_1()
-        .border_color(palette.line_strong)
         .overflow_hidden();
     for child in children {
         group = group.child(child);
@@ -27,13 +34,13 @@ pub fn group(children: impl IntoIterator<Item = AnyElement>) -> impl IntoElement
     group
 }
 
-/// One segment. `first` keeps the joined outline to one line per edge.
+/// One segment inside the Apple segmented control.
 pub fn item(
     label: impl Into<SharedString>,
     glyph: Glyph,
     active: bool,
     compact: bool,
-    first: bool,
+    _first: bool,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let palette = palette();
@@ -43,33 +50,34 @@ pub fn item(
         .pressed(active)
         .accessibility_label(label)
         .h(px(24.0))
-        .px(px(if compact { 7.0 } else { space::SM }))
+        .px(px(if compact { 8.0 } else { 10.0 }))
         .flex_row()
         .items_center()
         .justify_center()
-        .gap(px(space::XS))
-        .bg(if active { palette.ink } else { clear() })
+        .gap(px(space::XS + 1.0))
+        .rounded(px(radius::CONTROL - 2.0))
+        .bg(if active { segment_active() } else { clear() })
         .transition_colors()
+        .duration(motion::FAST)
         .focus_visible(|style| style.shadow(focus_ring()))
         .active(|style| style.opacity(0.78))
         .on_change(move |_: &bool| on_press())
         .child(icon(
             glyph,
-            10.0,
-            if active { palette.paper } else { palette.muted },
+            12.0,
+            if active { palette.ink } else { palette.muted },
         ));
     if !compact {
         segment = segment.child(
             text(label_text)
-                .text_size(px(type_size::MICRO))
-                .text_color(if active { palette.paper } else { palette.muted }),
+                .text_size(px(type_size::LABEL))
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if active { palette.ink } else { palette.muted }),
         );
-    }
-    if !first {
-        segment =
-            segment
-                .border_l_1()
-                .border_color(if active { palette.ink } else { palette.line });
     }
     segment
 }

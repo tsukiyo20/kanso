@@ -18,8 +18,12 @@ use crate::state::AppState;
 use crate::theme::book_family;
 use crate::ui::button;
 use crate::ui::icon::Glyph;
+use crate::ui::surface;
 use crate::ui::titlebar;
-use crate::ui::tokens::{media_black, palette, radius, space, type_size};
+use crate::ui::tokens::{
+    accent_tint, card_shadow, clear, mono_family, overlay_surface, palette, radius, scrim, space,
+    type_size,
+};
 
 /// The book's measure: how wide a page is, in points.
 const MEASURE: f32 = 760.0;
@@ -55,6 +59,15 @@ fn lines_per_page(height: f32) -> usize {
     }
 }
 
+/// The reader canvas behind the page sheet.
+fn stage_bg() -> AdaptiveColor {
+    if dark() {
+        palette().paper
+    } else {
+        palette().shelf
+    }
+}
+
 /// The reader screen.
 pub fn reader(state: AppState) -> impl IntoElement {
     let back = state.clone();
@@ -68,8 +81,9 @@ pub fn reader(state: AppState) -> impl IntoElement {
         .h_full()
         .flex_col()
         .relative()
-        .pt(px(titlebar::inset()))
+        .bg(stage_bg())
         .child(top_bar(back))
+        .child(surface::hairline_h())
         .child(body(body_state, measure))
         .child(dynamic(move || footer(footer_state.clone())))
         .child(dynamic(move || contents_overlay(overlay_state.clone())))
@@ -85,61 +99,69 @@ fn top_bar(state: AppState) -> impl IntoElement {
     let contents = state.clone();
     let next = state;
     view()
-        .flex_row()
-        .items_center()
-        .gap(px(10.0))
-        .px(px(22.0))
-        .h(px(50.0))
-        .bg(palette.paper)
-        .border_b_1()
-        .border_color(palette.line)
-        .child(button::icon_button(
-            Glyph::ChevronLeft,
-            t!("reader.library").to_string(),
-            move || back.close(),
-        ))
-        .child(
-            view().flex_col().gap(px(1.0)).min_w(px(0.0)).child(
-                text(move || {
-                    title
-                        .opened()
-                        .map_or_else(String::new, |opened| opened.book.title.clone())
-                })
-                .number_of_lines(1)
-                .text_size(px(type_size::BODY))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(palette.ink),
-            ),
-        )
-        .child(view().flex_1())
+        .w_full()
+        .flex_none()
+        .pt(px(titlebar::inset()))
+        .bg(overlay_surface())
+        .backdrop_blur(px(20.0))
+        .backdrop_saturate(1.6)
         .child(
             view()
+                .w_full()
+                .h(px(46.0))
                 .flex_row()
                 .items_center()
-                .gap(px(space::XS))
-                .child(button::ghost(
-                    t!("reader.contents").to_string(),
-                    move || contents.toggle_contents(),
-                ))
+                .gap(px(10.0))
+                .px(px(20.0))
                 .child(button::icon_button(
                     Glyph::ChevronLeft,
-                    t!("reader.previous_chapter").to_string(),
-                    move || previous.turn(-1),
+                    t!("reader.library").to_string(),
+                    move || back.close(),
                 ))
                 .child(
-                    text(move || {
-                        counter.opened().map_or_else(String::new, |opened| {
-                            format!("{} / {}", opened.chapter + 1, opened.chapters.len())
+                    view().flex_col().gap(px(1.0)).min_w(px(0.0)).child(
+                        text(move || {
+                            title
+                                .opened()
+                                .map_or_else(String::new, |opened| opened.book.title.clone())
                         })
-                    })
-                    .text_size(px(type_size::LABEL))
-                    .text_color(palette.faint),
+                        .number_of_lines(1)
+                        .text_size(px(type_size::BODY))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.ink),
+                    ),
                 )
-                .child(button::icon_button(
-                    Glyph::ChevronRight,
-                    t!("reader.next_chapter").to_string(),
-                    move || next.turn(1),
-                )),
+                .child(view().flex_1())
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(space::XS))
+                        .child(button::ghost(
+                            t!("reader.contents").to_string(),
+                            move || contents.toggle_contents(),
+                        ))
+                        .child(button::icon_button(
+                            Glyph::ChevronLeft,
+                            t!("reader.previous_chapter").to_string(),
+                            move || previous.turn(-1),
+                        ))
+                        .child(
+                            text(move || {
+                                counter.opened().map_or_else(String::new, |opened| {
+                                    format!("{} / {}", opened.chapter + 1, opened.chapters.len())
+                                })
+                            })
+                            .font_family(mono_family())
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(palette.faint),
+                        )
+                        .child(button::icon_button(
+                            Glyph::ChevronRight,
+                            t!("reader.next_chapter").to_string(),
+                            move || next.turn(1),
+                        )),
+                ),
         )
 }
 
@@ -156,11 +178,7 @@ fn body(state: AppState, measure: Signal<f32>) -> impl IntoElement {
         .items_center()
         .justify_center()
         .px(px(space::XL))
-        .bg(if dark() {
-            palette().paper
-        } else {
-            palette().shelf
-        })
+        .bg(stage_bg())
         .on_wheel(move |event: &WheelEvent| {
             if !wheeled.current_has_images() {
                 wheeled.wheel(event.delta);
@@ -199,11 +217,9 @@ fn page(state: AppState, measure: f32) -> View {
         .w(px(measure))
         .px(px(SHEET_PADDING_X))
         .py(px(SHEET_PADDING_Y))
-        .rounded(px(radius::CONTROL))
-        .bg(palette.card)
-        .border_1()
-        .border_color(palette.line)
-        .shadow_lg()
+        .rounded(px(radius::CARD))
+        .bg(palette.reading_paper)
+        .shadow(card_shadow())
         .flex_col();
 
     let Some(opened) = opened else {
@@ -436,36 +452,41 @@ fn folio(state: AppState) -> impl IntoElement {
         )
 }
 
-/// The chapter list: a panel over the page, scrolled to the chapter in front.
+/// The chapter list: a floating vibrancy drawer over the page, scrolled to
+/// the chapter in front.
 fn contents_overlay(state: AppState) -> Vec<View> {
     if !state.contents_open() {
         return Vec::new();
     }
-    let palette = palette();
     let backdrop_state = state.clone();
     let backdrop = view()
         .absolute()
         .inset_0()
-        .bg(media_black())
-        .opacity(0.32)
+        .z_index(120)
+        .bg(scrim())
         .on_press(move || backdrop_state.close_contents());
+    let drawer = surface::overlay(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .child(contents_header(state.clone()))
+            .child(surface::hairline_h())
+            .child(contents_rows(state)),
+        14.0,
+    );
     let panel = view()
         .absolute()
-        .top(px(0.0))
-        .left(px(0.0))
-        .bottom(px(0.0))
-        .w(px(330.0))
-        .bg(palette.card)
-        .border_r_1()
-        .border_color(palette.line)
-        .shadow_lg()
-        .flex_col()
-        .child(contents_header(state.clone()))
-        .child(contents_rows(state));
+        .top(px(titlebar::inset() + 12.0))
+        .left(px(12.0))
+        .bottom(px(12.0))
+        .w(px(336.0))
+        .z_index(121)
+        .child(drawer);
     vec![backdrop, panel]
 }
 
-/// The panel's title, how many chapters there are, and the rule below.
+/// The panel's title, how many chapters there are, and remote actions.
 fn contents_header(state: AppState) -> impl IntoElement {
     let palette = palette();
     let close = state.clone();
@@ -480,7 +501,7 @@ fn contents_header(state: AppState) -> impl IntoElement {
             .flex_row()
             .items_center()
             .gap(px(space::XS))
-            .pt(px(7.0))
+            .pt(px(8.0))
             .child(button::ghost(t!("reader.check").to_string(), move || {
                 check.check_updates()
             }))
@@ -489,9 +510,9 @@ fn contents_header(state: AppState) -> impl IntoElement {
         view()
     };
     view()
-        .px(px(26.0))
-        .pt(px(22.0))
-        .pb(px(space::MD))
+        .px(px(20.0))
+        .pt(px(18.0))
+        .pb(px(14.0))
         .flex_col()
         .gap(px(3.0))
         .child(
@@ -502,7 +523,8 @@ fn contents_header(state: AppState) -> impl IntoElement {
                 .child(
                     text(move || t!("reader.contents"))
                         .text_size(px(type_size::SECTION))
-                        .font_weight(FontWeight::MEDIUM),
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.ink),
                 )
                 .child(button::icon_button(
                     Glyph::Xmark,
@@ -520,13 +542,6 @@ fn contents_header(state: AppState) -> impl IntoElement {
             .text_color(palette.faint),
         )
         .child(actions)
-        .child(
-            view()
-                .h(px(1.0))
-                .w_full()
-                .mt(px(space::LG))
-                .bg(palette.line),
-        )
 }
 
 /// A remote book's download action, or how far it has come.
@@ -589,11 +604,13 @@ fn contents_rows(state: AppState) -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap(px(space::MD))
-                        .px(px(26.0))
-                        .bg(if active { palette.shelf } else { palette.card })
+                        .px(px(space::MD))
+                        .rounded(px(radius::CONTROL))
+                        .bg(if active { accent_tint() } else { clear() })
                         .child(
                             text(format!("{}", index + 1))
-                                .text_size(px(type_size::LABEL))
+                                .font_family(mono_family())
+                                .text_size(px(type_size::CAPTION))
                                 .text_color(if active {
                                     palette.accent
                                 } else {
@@ -604,7 +621,12 @@ fn contents_rows(state: AppState) -> impl IntoElement {
                             view().flex_1().child(
                                 text(chapter.title.clone())
                                     .number_of_lines(1)
-                                    .text_size(px(type_size::CONTROL))
+                                    .text_size(px(type_size::BODY))
+                                    .font_weight(if active {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
                                     .text_color(title_color),
                             ),
                         );
@@ -634,45 +656,59 @@ fn contents_rows(state: AppState) -> impl IntoElement {
                 );
             }
         })
-        .child(view().flex_col().w_full().child(rows))
+        .child(
+            view()
+                .flex_col()
+                .w_full()
+                .p(px(space::SM))
+                .gap(px(2.0))
+                .child(rows),
+        )
 }
 
-/// The bottom bar: turning pages, and the keys that do it.
+/// The bottom floating Liquid Glass HUD pill: turning pages, and the keys or
+/// comic controls that go with them.
 fn footer(state: AppState) -> impl IntoElement {
-    let palette = palette();
     let previous = state.clone();
     let middle = state.clone();
     let next = state.clone();
     let hint = state;
     let paging = !hint.current_has_images();
-    view()
-        .flex_col()
-        .child(view().h(px(1.0)).w_full().bg(palette.line))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px(px(28.0))
-                .py(px(space::SM))
-                .child(if paging {
-                    button::ghost(t!("reader.previous_page").to_string(), move || {
-                        previous.turn_page(-1)
-                    })
-                    .into_element()
-                } else {
-                    view().into_element()
+    let pill = surface::glass_pill(
+        view()
+            .h(px(40.0))
+            .flex_row()
+            .items_center()
+            .gap(px(space::MD))
+            .px(px(12.0))
+            .child(if paging {
+                button::ghost(t!("reader.previous_page").to_string(), move || {
+                    previous.turn_page(-1)
                 })
-                .child(dynamic(move || footer_hint(middle.clone())))
-                .child(if paging {
-                    button::ghost(t!("reader.next_page").to_string(), move || {
-                        next.turn_page(1)
-                    })
-                    .into_element()
-                } else {
-                    view().into_element()
-                }),
-        )
+                .into_element()
+            } else {
+                view().into_element()
+            })
+            .child(dynamic(move || footer_hint(middle.clone())))
+            .child(if paging {
+                button::ghost(t!("reader.next_page").to_string(), move || {
+                    next.turn_page(1)
+                })
+                .into_element()
+            } else {
+                view().into_element()
+            }),
+    );
+    view()
+        .w_full()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .px(px(space::LG))
+        .pt(px(2.0))
+        .pb(px(14.0))
+        .bg(stage_bg())
+        .child(pill)
 }
 
 /// What the foot says: the comic's controls, or the reader's keys.
