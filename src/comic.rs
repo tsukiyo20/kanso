@@ -188,9 +188,15 @@ pub fn white_margins(w: u32, h: u32, pixels: &[u8]) -> [u32; 4] {
     let mut margins = [w, h, w, h];
     for (y, row) in pixels.chunks_exact(w as usize * 4).enumerate() {
         let y = y as u32;
-        let ink = |p: &[u8]| p[3] > 24 && p[..3].iter().any(|&c| c < 236);
-        if let Some(left) = row.chunks_exact(4).position(ink) {
-            let right = row.chunks_exact(4).rev().position(ink).unwrap_or(0);
+        let ink = |p: &[u8; 4]| p[3] > 24 && p[..3].iter().any(|&c| c < 236);
+        if let Some(left) = row.as_chunks::<4>().0.iter().position(ink) {
+            let right = row
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .rev()
+                .position(ink)
+                .unwrap_or(0);
             margins[0] = margins[0].min(left as u32);
             margins[1] = margins[1].min(y);
             margins[2] = margins[2].min(right as u32);
