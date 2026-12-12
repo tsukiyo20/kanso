@@ -98,6 +98,32 @@ pub(crate) fn html_to_text(html: &str) -> String {
             .unwrap_or_default()
             .to_ascii_lowercase();
 
+        // Preserve Japanese readings as an inline fallback in plain text.
+        // Ignore <rp> fallback punctuation to avoid duplicate parentheses.
+        if name == "rt" {
+            if !tag.ends_with('/') {
+                out.push(if tag.starts_with('/') { '）' } else { '（' });
+            }
+            continue;
+        }
+        if name == "rp" {
+            if !tag.starts_with('/')
+                && !tag.ends_with('/')
+                && let Some(end) = rest
+                    .as_bytes()
+                    .iter()
+                    .take(96)
+                    .position(|b| *b == b'<')
+                    .filter(|&n| {
+                        rest.get(n..n + 5)
+                            .is_some_and(|v| v.eq_ignore_ascii_case("</rp>"))
+                    })
+            {
+                rest = &rest[end + 5..];
+            }
+            continue;
+        }
+
         if name == "script" || name == "style" || name == "head" {
             if tag.starts_with('/') {
                 continue;
@@ -250,6 +276,18 @@ mod tests {
         );
         assert_eq!(unescape_entities("a &unknown; b"), "a &unknown; b");
         assert_eq!(unescape_entities("no entities"), "no entities");
+    }
+
+    #[test]
+    fn ruby_keeps_readings_and_ignores_fallback_brackets() {
+        assert_eq!(
+            html_to_text("<ruby>東京<rp>(</rp><rt>とうきょう</rt><rp>)</rp></ruby>駅"),
+            "東京（とうきょう）駅"
+        );
+        assert_eq!(
+            html_to_text("<ruby>雪<rt>ゆき</rt>国<rt>ぐに</rt></ruby>"),
+            "雪（ゆき）国（ぐに）"
+        );
     }
 
     #[test]
