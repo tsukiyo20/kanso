@@ -1992,7 +1992,7 @@ impl AppState {
                 .multiple(true)
                 .filter(FileFilter::new(
                     "Books",
-                    ["txt", "epub", "cbz", "zip", "cbr"],
+                    ["txt", "epub", "cbz", "cb7", "cbr", "pdf", "zip", "7z"],
                 ))
                 .button_label("Import"),
         );

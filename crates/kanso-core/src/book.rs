@@ -55,6 +55,12 @@ pub enum BookFormat {
     Epub,
     /// A comic book archive of images, one directory per chapter.
     Cbz,
+    /// A 7z comic book archive of images.
+    Cb7,
+    /// A RAR comic book archive of images (desktop external CLI).
+    Cbr,
+    /// A PDF document rendered page-by-page.
+    Pdf,
     /// A local directory of comic images (one chapter per subdirectory).
     Folder,
     /// A book read from an online source, without a file of its own.
@@ -63,7 +69,14 @@ pub enum BookFormat {
 
 impl BookFormat {
     /// Every format Kanso imports from a file.
-    pub const ALL: [Self; 3] = [Self::Text, Self::Epub, Self::Cbz];
+    pub const ALL: [Self; 6] = [
+        Self::Text,
+        Self::Epub,
+        Self::Cbz,
+        Self::Cb7,
+        Self::Cbr,
+        Self::Pdf,
+    ];
 
     /// The file extension books of this format use.
     pub fn extension(self) -> &'static str {
@@ -71,6 +84,9 @@ impl BookFormat {
             Self::Text => "txt",
             Self::Epub => "epub",
             Self::Cbz => "cbz",
+            Self::Cb7 => "cb7",
+            Self::Cbr => "cbr",
+            Self::Pdf => "pdf",
             Self::Folder => "",
             Self::Web => "htm",
         }
@@ -80,7 +96,7 @@ impl BookFormat {
     pub fn media(self) -> MediaKind {
         match self {
             Self::Text | Self::Epub | Self::Web => MediaKind::Text,
-            Self::Cbz | Self::Folder => MediaKind::Comic,
+            Self::Cbz | Self::Cb7 | Self::Cbr | Self::Pdf | Self::Folder => MediaKind::Comic,
         }
     }
 
@@ -93,6 +109,9 @@ impl BookFormat {
             "txt" | "text" => Some(Self::Text),
             "epub" | "epub3" => Some(Self::Epub),
             "cbz" => Some(Self::Cbz),
+            "cb7" | "7z" => Some(Self::Cb7),
+            "cbr" => Some(Self::Cbr),
+            "pdf" => Some(Self::Pdf),
             _ => None,
         }
     }
@@ -103,6 +122,9 @@ impl BookFormat {
             Self::Text => "TXT",
             Self::Epub => "EPUB",
             Self::Cbz => "CBZ",
+            Self::Cb7 => "CB7",
+            Self::Cbr => "CBR",
+            Self::Pdf => "PDF",
             Self::Folder => "DIR",
             Self::Web => "WEB",
         }

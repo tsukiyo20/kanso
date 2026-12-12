@@ -11,10 +11,12 @@ publish = false
 
 [dependencies]
 encoding_rs = { workspace = true }
+hayro = { workspace = true }
 image = { workspace = true }
 log = { workspace = true }
 quick-xml = { workspace = true }
 kanso-core = { workspace = true }
+sevenz-rust2 = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]

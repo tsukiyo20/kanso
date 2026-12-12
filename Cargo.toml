@@ -34,12 +34,14 @@ kanso-sources = { path = "crates/kanso-sources" }
 kanso-store = { path = "crates/kanso-store" }
 # Third party.
 encoding_rs = "0.8.44"
+hayro = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 log = "0.4"
 quick-xml = "0.42"
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sevenz-rust2 = { version = "0.20", default-features = false, features = ["util"] }
 tempfile = "3"
 thiserror = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }

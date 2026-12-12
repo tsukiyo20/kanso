@@ -9,10 +9,13 @@
 //! entries, and [`page_bytes`] reads one when the reader shows it. A whole
 //! volume of decoded pages would not fit in memory beside the library.
 
+mod cb7;
+mod cbr;
 mod cbz;
 mod epub;
 mod folder;
 mod natural;
+mod pdf;
 mod text;
 mod util;
 
@@ -90,16 +93,21 @@ pub fn detect(path: &Path) -> Option<BookFormat> {
     if path.is_dir() {
         return Some(BookFormat::Folder);
     }
-    if let Some(extension) = path.extension().and_then(|extension| extension.to_str())
-        && let Some(format) = BookFormat::from_extension(extension)
-    {
-        return Some(format);
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        // Many `.cbr` files in the wild are actually ZIP archives; handle those
+        // natively via CBZ for zero-overhead decoding, and fall back to CBR for
+        // true RAR4/RAR5 archives.
+        if extension.eq_ignore_ascii_case("cbr") {
+            return sniff_zip(path).or(Some(BookFormat::Cbr));
+        }
+        if let Some(format) = BookFormat::from_extension(extension) {
+            return Some(format);
+        }
     }
 
-    // `.zip`, `.cbr` (when actually ZIP-packed), and extensionless files are
-    // told apart by what they hold.
+    // `.zip` and extensionless files are told apart by what they hold.
     match path.extension().and_then(|extension| extension.to_str()) {
-        None | Some("zip" | "ZIP" | "cbr" | "CBR") => sniff_zip(path),
+        None | Some("zip" | "ZIP") => sniff_zip(path),
         _ => None,
     }
 }
@@ -144,7 +152,7 @@ pub fn import(path: &Path) -> Result<ImportedBook> {
     })?;
     let format = detect(&canonical).ok_or_else(|| {
         Error::Unsupported(format!(
-            "{} is not TXT, EPUB or CBZ",
+            "{} is not TXT, EPUB, CBZ, CB7, CBR, PDF or an image folder",
             path.file_name().map_or_else(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into()
@@ -157,6 +165,9 @@ pub fn import(path: &Path) -> Result<ImportedBook> {
         BookFormat::Text => text::import(&canonical, now)?,
         BookFormat::Epub => epub::import(&canonical, now)?,
         BookFormat::Cbz => cbz::import(&canonical, now)?,
+        BookFormat::Cb7 => cb7::import(&canonical, now)?,
+        BookFormat::Cbr => cbr::import(&canonical, now)?,
+        BookFormat::Pdf => pdf::import(&canonical, now)?,
         BookFormat::Folder => folder::import(&canonical, now)?,
         BookFormat::Web => {
             return Err(Error::Unsupported(
@@ -183,6 +194,11 @@ pub fn page_bytes(book_path: &Path, entry: &str) -> Result<Vec<u8>> {
     if book_path.is_dir() {
         let target = safe_folder_entry(book_path, entry)?;
         return Ok(std::fs::read(&target)?);
+    }
+    match detect(book_path) {
+        Some(BookFormat::Cb7) => return cb7::page_bytes(book_path, entry),
+        Some(BookFormat::Cbr) => return cbr::page_bytes(book_path, entry),
+        _ => {}
     }
     let file = File::open(book_path)?;
     let mut archive = zip::ZipArchive::new(file)
@@ -223,6 +239,9 @@ pub struct DecodedPage {
 /// Decoding is slow, so the reader does it off the engine thread; the result
 /// is what `ImageSrc::rgba` shows.
 pub fn page_image(path: &Path, entry: &str) -> Result<DecodedPage> {
+    if entry.starts_with("pdf:") {
+        return pdf::render_page(path, entry);
+    }
     let bytes = page_bytes(path, entry)?;
     let image = image::load_from_memory(&bytes)
         .map_err(|error| Error::Corrupt(format!("{entry}: {error}")))?;
@@ -249,6 +268,9 @@ pub fn image_dimensions(bytes: &[u8]) -> Result<(u32, u32)> {
 
 /// The sizes of `entries` in pixels, reading the archive once.
 pub fn page_sizes(path: &Path, entries: &[String]) -> Result<Vec<(u32, u32)>> {
+    if entries.first().is_some_and(|e| e.starts_with("pdf:")) {
+        return pdf::page_sizes(path, entries);
+    }
     if path.is_dir() {
         let mut sizes = Vec::with_capacity(entries.len());
         for entry in entries {
@@ -257,6 +279,11 @@ pub fn page_sizes(path: &Path, entries: &[String]) -> Result<Vec<(u32, u32)>> {
             sizes.push(dimensions(&bytes, entry)?);
         }
         return Ok(sizes);
+    }
+    match detect(path) {
+        Some(BookFormat::Cb7) => return cb7::page_sizes(path, entries),
+        Some(BookFormat::Cbr) => return cbr::page_sizes(path, entries),
+        _ => {}
     }
     let file = File::open(path)?;
     let mut archive = zip::ZipArchive::new(file)

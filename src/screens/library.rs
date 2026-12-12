@@ -2845,6 +2845,9 @@ fn format_label(book: &Book) -> &'static str {
         BookFormat::Text => "TXT",
         BookFormat::Epub => "EPUB",
         BookFormat::Cbz => "CBZ",
+        BookFormat::Cb7 => "CB7",
+        BookFormat::Cbr => "CBR",
+        BookFormat::Pdf => "PDF",
         BookFormat::Folder => "DIR",
         BookFormat::Web => "WEB",
     }

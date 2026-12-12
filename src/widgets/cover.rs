@@ -150,6 +150,9 @@ fn cloth_cover(book: &Book, width: f32) -> View {
                         BookFormat::Text => "TXT",
                         BookFormat::Epub => "EPUB",
                         BookFormat::Cbz => "CBZ",
+                        BookFormat::Cb7 => "CB7",
+                        BookFormat::Cbr => "CBR",
+                        BookFormat::Pdf => "PDF",
                         BookFormat::Folder => "DIR",
                         BookFormat::Web => "WEB",
                     })
