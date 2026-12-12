@@ -2640,7 +2640,16 @@ impl AppState {
             };
             self.open_note_composer_for_comic_page(page);
         } else {
-            self.open_note_composer();
+            if self.showing_translation() {
+                self.note_range
+                    .set(Some((self.original_anchor(), self.original_anchor())));
+                self.note_quote.set(String::new());
+                self.note_draft.set(String::new());
+                self.note_color.set(HighlightTone::Yellow);
+                self.note_composer_open.set(true);
+            } else {
+                self.open_note_composer();
+            }
         }
     }
 
@@ -4674,6 +4683,9 @@ impl AppState {
 
     /// Returns the bookmark matching the reader's current chapter and page, if any.
     fn current_page_bookmark(&self) -> Option<Bookmark> {
+        if self.showing_translation() {
+            return None;
+        }
         let opened = self.opened.get()?;
         let chapter = opened.chapter;
         let marks = self.bookmarks.get();
@@ -4863,6 +4875,9 @@ impl AppState {
     /// Starts a pointer text selection at `point` (in the prose text's local
     /// coordinates, including the current page's vertical offset).
     pub fn begin_text_select(&self, point: Point<Points>, clicks: u32) {
+        if self.showing_translation() {
+            return;
+        }
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
@@ -5078,6 +5093,9 @@ impl AppState {
     /// Returns reflowed highlight rectangles and end-of-passage badge positions
     /// for every saved annotation in the current chapter.
     pub fn current_note_markers(&self) -> Vec<NoteMarker> {
+        if self.showing_translation() {
+            return vec![];
+        }
         let _epoch = self.text_layout_epoch.get();
         let Some(opened) = self.opened.get() else {
             return Vec::new();
@@ -5116,6 +5134,9 @@ impl AppState {
     /// Returns reflowed paragraph tint rectangles and end-of-passage badge
     /// positions for every saved text bookmark in the current chapter.
     pub fn current_bookmark_markers(&self) -> Vec<BookmarkMarker> {
+        if self.showing_translation() {
+            return vec![];
+        }
         let _epoch = self.text_layout_epoch.get();
         let Some(opened) = self.opened.get() else {
             return Vec::new();
@@ -5207,6 +5228,9 @@ impl AppState {
 
     /// Adds or removes a bookmark at the reader's current place.
     pub fn toggle_current_bookmark(&self) {
+        if !self.require_original() {
+            return;
+        }
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
@@ -5299,6 +5323,9 @@ impl AppState {
     /// Opens the highlight & note composer seeded with the current page's
     /// first non-empty paragraph (so saving highlights it cleanly in prose).
     pub fn open_note_composer(&self) {
+        if !self.require_original() {
+            return;
+        }
         if self.current_is_comic() || self.current_has_images() {
             return;
         }
@@ -5348,7 +5375,7 @@ impl AppState {
             self.note_composer_open.set(false);
             return;
         }
-        let final_quote = if quote.is_empty() {
+        let final_quote = if quote.is_empty() && !self.showing_translation() {
             self.current_page_snippet(80)
         } else {
             quote
@@ -5471,6 +5498,10 @@ impl AppState {
             return;
         }
         let same_chapter = index == opened.chapter;
+        if self.translation_mode.get_untracked() != TranslationDisplayMode::Off {
+            self.translation_mode.set(TranslationDisplayMode::Off);
+            self.reset_text_coordinates(offset);
+        }
         opened.chapter = index;
         self.opened.set(Some(opened));
         self.contents.set(false);
@@ -6638,6 +6669,11 @@ impl AppState {
         let Some(current) = opened.current() else {
             return;
         };
+        if matches!(current.body, Some(ChapterBody::Text(_)))
+            && self.pagination.get_untracked().is_pending()
+        {
+            return;
+        }
         let position = if !current.images.is_empty() {
             Position::Text { utf16_offset: 0 }
         } else {
@@ -6656,7 +6692,11 @@ impl AppState {
                     }
                 }
                 _ => Position::Text {
-                    utf16_offset: self.pagination.get_untracked().start() as usize,
+                    utf16_offset: if self.showing_translation() {
+                        self.original_anchor() as usize
+                    } else {
+                        self.pagination.get_untracked().start() as usize
+                    },
                 },
             }
         };
@@ -7005,8 +7045,62 @@ impl AppState {
     }
 
     /// Sets the novel translation display mode (`Off`, `Bilingual`, `Replace`).
+    fn showing_translation(&self) -> bool {
+        self.translation_mode() != TranslationDisplayMode::Off
+            && self.translated_chapter().is_some()
+    }
+
+    fn require_original(&self) -> bool {
+        if self.showing_translation() {
+            self.flash_notice(t!("ai.require_original").into());
+            return false;
+        }
+        true
+    }
+
+    fn reset_text_coordinates(&self, offset: u32) {
+        self.clear_text_selection();
+        self.active_note_preview.set(None);
+        *self.text_geometry.borrow_mut() = None;
+        self.pagination.update(|p| p.open_at(offset));
+        self.text_layout_epoch
+            .update(|epoch| *epoch = epoch.wrapping_add(1));
+    }
+
+    fn show_translation(&self, text: String) {
+        self.translated_chapter.set(Some(text));
+        if self.translation_mode.get_untracked() == TranslationDisplayMode::Off {
+            self.translation_mode.set(TranslationDisplayMode::Bilingual);
+        }
+        self.reset_text_coordinates(0);
+    }
+
+    fn original_anchor(&self) -> u32 {
+        let Some(o) = self.opened.get_untracked() else {
+            return 0;
+        };
+        let library = self.library.get_untracked();
+        match library.progress(&o.book.id) {
+            Some(ReadingProgress {
+                chapter,
+                position: Position::Text { utf16_offset },
+                ..
+            }) if *chapter == o.chapter => *utf16_offset as u32,
+            _ => 0,
+        }
+    }
+
     pub fn set_translation_mode(&self, mode: TranslationDisplayMode) {
+        let old = self.translation_mode.get_untracked();
         self.translation_mode.set(mode);
+        if old != mode && self.translated_chapter.get_untracked().is_some() {
+            self.reset_text_coordinates(if mode == TranslationDisplayMode::Off {
+                self.original_anchor()
+            } else {
+                0
+            });
+            return;
+        }
         if mode != TranslationDisplayMode::Off && self.translated_chapter.get_untracked().is_none()
         {
             self.translate_current_chapter(false);
@@ -7125,12 +7219,7 @@ impl AppState {
                     .flatten()
             })
         {
-            self.translated_chapter.set(Some(cached));
-            if self.translation_mode.get_untracked() == TranslationDisplayMode::Off {
-                self.translation_mode.set(TranslationDisplayMode::Bilingual);
-            }
-            self.text_layout_epoch
-                .update(|epoch| *epoch = epoch.wrapping_add(1));
+            self.show_translation(cached);
             return;
         }
 
@@ -7160,15 +7249,7 @@ impl AppState {
                                 updated_at: now_ms(),
                             });
                         }
-                        state.translated_chapter.set(Some(translated));
-                        if state.translation_mode.get_untracked() == TranslationDisplayMode::Off {
-                            state
-                                .translation_mode
-                                .set(TranslationDisplayMode::Bilingual);
-                        }
-                        state
-                            .text_layout_epoch
-                            .update(|epoch| *epoch = epoch.wrapping_add(1));
+                        state.show_translation(translated);
                     }
                     Err(error) => {
                         state.ai_error.set(Some(error.into()));

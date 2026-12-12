@@ -1536,3 +1536,8 @@ comic.save:
   en: Save correction
   zh-CN: 保存校正
   zh-Hant: 儲存校正
+
+ai.require_original:
+  en: Switch to the original text to add a bookmark or note.
+  zh-CN: 请先切回原文，再添加书签或笔记。
+  zh-Hant: 請先切回原文，再新增書籤或筆記。
