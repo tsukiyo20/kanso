@@ -1354,3 +1354,8 @@ ai.local_comic_only:
   en: Comic bubble translation is currently available for local comic archives and PDFs.
   zh-CN: 漫画气泡翻译目前支持本地导入的漫画包与 PDF。
   zh-Hant: 漫畫氣泡翻譯目前支援本機匯入的漫畫包與 PDF。
+
+ai.no_history:
+  en: No earlier text available. Turn a page in the original text or finish a chapter first.
+  zh-CN: 暂无可回顾的正文。请在原文中翻页，或先读完一章。
+  zh-Hant: 暫無可回顧的正文。請在原文中翻頁，或先讀完一章。

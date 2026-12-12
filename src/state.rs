@@ -6590,31 +6590,17 @@ impl AppState {
         let Some(opened) = self.opened.get_untracked() else {
             return;
         };
-        let mut chunks: Vec<String> = Vec::new();
-        let mut total_chars = 0usize;
-        const MAX_CHARS: usize = 6000;
-        // Walk backwards from current chapter so the recap prioritizes recent
-        // plot events while never touching any chapter after `opened.chapter`.
-        for idx in (0..=opened.chapter).rev() {
-            let Some(ch) = opened.chapters.get(idx) else {
-                continue;
-            };
-            let Some(ChapterBody::Text(body)) = ch.body.as_ref() else {
-                continue;
-            };
-            let remaining = MAX_CHARS.saturating_sub(total_chars);
-            if remaining == 0 {
-                break;
-            }
-            let slice: String = body.chars().take(remaining).collect();
-            total_chars += slice.chars().count();
-            chunks.push(format!("### {}\n{}", ch.title, slice));
-        }
-        if chunks.is_empty() {
+        // Translated pages have no reliable source offsets.
+        let offset = if self.translation_mode.get_untracked() == TranslationDisplayMode::Off {
+            self.pagination.get_untracked().start()
+        } else {
+            0
+        };
+        let read_so_far = recent_text(&opened.chapters, opened.chapter, offset, 6000);
+        if read_so_far.is_empty() {
+            self.ai_error.set(Some(t!("ai.no_history").into()));
             return;
         }
-        chunks.reverse();
-        let read_so_far = chunks.join("\n\n");
         let title = opened.book.title.clone();
         let config = self.ai_config.get_untracked();
 
@@ -6956,6 +6942,60 @@ fn paragraph_bounds_utf16(text: &str, offset: u32) -> (u32, u32) {
     }
 }
 
+/// Collect the latest text strictly before the current page. Avoid rounding
+/// a partial UTF-16 surrogate pair forward into the unread portion.
+fn recent_text(
+    chapters: &[OpenedChapter],
+    current: usize,
+    offset: u32,
+    mut remaining: usize,
+) -> String {
+    let mut chunks = Vec::new();
+    for (idx, ch) in chapters
+        .iter()
+        .enumerate()
+        .take(current.saturating_add(1))
+        .rev()
+    {
+        if remaining == 0 {
+            break;
+        }
+        let Some(ChapterBody::Text(body)) = &ch.body else {
+            continue;
+        };
+        let prefix = if idx == current {
+            let mut left = offset as usize;
+            let end = body
+                .char_indices()
+                .find_map(|(i, c)| {
+                    if left < c.len_utf16() {
+                        return Some(i);
+                    }
+                    left -= c.len_utf16();
+                    None
+                })
+                .unwrap_or(body.len());
+            &body[..end]
+        } else {
+            body.as_str()
+        };
+        if prefix.trim().is_empty() {
+            continue;
+        }
+        let start = prefix
+            .char_indices()
+            .rev()
+            .take(remaining)
+            .last()
+            .map_or(0, |(i, _)| i);
+        let tail = &prefix[start..];
+        remaining -= tail.chars().count();
+        chunks.push(format!("### {}\n{}", ch.title, tail));
+    }
+    chunks.reverse();
+    chunks.join("\n\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7114,6 +7154,27 @@ mod tests {
         assert_eq!(chapter.title, "Two");
         assert_eq!(chapter.body, None);
         assert_eq!(chapter.url.as_deref(), Some("https://example.test/2.htm"));
+    }
+
+    #[test]
+    fn recap_respects_page_boundary_and_recent_tail() {
+        let chapters: Vec<_> = ["序言过去", "雪🌙秘密", "未来"]
+            .into_iter()
+            .map(|text| OpenedChapter {
+                title: text.chars().next().unwrap().to_string(),
+                body: Some(ChapterBody::Text(text.into())),
+                url: None,
+                images: vec![],
+                epub_images: vec![],
+            })
+            .collect();
+        assert_eq!(recent_text(&chapters, 0, 0, 100), "");
+        assert_eq!(recent_text(&chapters, 1, 0, 2), "### 序\n过去");
+        assert_eq!(recent_text(&chapters, 1, 2, 1), "### 雪\n雪");
+        assert_eq!(
+            recent_text(&chapters, 1, 3, 4),
+            "### 序\n过去\n\n### 雪\n雪🌙"
+        );
     }
 
     #[test]
