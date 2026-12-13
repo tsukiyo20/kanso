@@ -1207,6 +1207,27 @@ mod tests {
     }
 
     #[test]
+    fn monthly_reading_deduplicates_dates_and_ignores_other_years() {
+        let (_dir, store) = store();
+        let mut book = library().get(&"a".into()).unwrap().clone();
+        let now = 1_800_000_000_000;
+        for name in ["a", "b"] {
+            book.id = name.into();
+            store.upsert_book(&book).unwrap();
+            for delta in [0, 1, 40, 366] {
+                store
+                    .record_activity(&book.id, now + delta * 86_400_000, 0, true, false)
+                    .unwrap();
+            }
+        }
+        assert_eq!(
+            store.monthly_days(now).unwrap(),
+            [2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(store.monthly_days(now - 366 * 86_400_000).unwrap(), [0; 12]);
+    }
+
+    #[test]
     fn activity_counts_sessions_not_idle_time_and_resets_by_year() {
         let (_dir, store) = store();
         let id: BookId = "a".into();

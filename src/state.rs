@@ -2782,6 +2782,13 @@ impl AppState {
         Some((book.clone(), *progress))
     }
 
+    pub fn monthly_days(&self) -> [u8; 12] {
+        self.store
+            .as_ref()
+            .and_then(|s| s.monthly_days(now_ms()).ok())
+            .unwrap_or_default()
+    }
+
     pub fn reading_stats(&self, book: Option<&BookId>) -> kanso_store::ReadingStats {
         self.store
             .as_ref()

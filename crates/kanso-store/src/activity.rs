@@ -38,6 +38,26 @@ impl Store {
         Ok(())
     }
 
+    /// Distinct active days per local calendar month. Two books on one day count once.
+    pub fn monthly_days(&self, now: i64) -> Result<[u8; 12]> {
+        let conn = self.connection()?;
+        let mut statement=conn.prepare("SELECT cast(substr(day,6,2) as integer),count(distinct day)
+            FROM reading_days WHERE substr(day,1,4)=strftime('%Y',?1/1000,'unixepoch','localtime') GROUP BY 1").map_err(database)?;
+        let rows = statement
+            .query_map([now], |row| {
+                Ok((row.get::<_, u8>(0)?, row.get::<_, u8>(1)?))
+            })
+            .map_err(database)?;
+        let mut days = [0; 12];
+        for row in rows {
+            let (month, n) = row.map_err(database)?;
+            if (1..=12).contains(&month) {
+                days[usize::from(month - 1)] = n;
+            }
+        }
+        Ok(days)
+    }
+
     /// All years for one book, or the current local year for the shelf.
     pub fn reading_stats(&self, book: Option<&BookId>, now: i64) -> Result<ReadingStats> {
         self.connection()?.query_row(

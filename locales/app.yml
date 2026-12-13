@@ -1620,3 +1620,8 @@ memory.empty:
   en: No matching story cards here.
   zh-CN: 当前位置前没有匹配的档案。
   zh-Hant: 目前位置前沒有符合的檔案。
+
+journal.monthly:
+  en: Reading days by month
+  zh-CN: 每月阅读天数
+  zh-Hant: 每月閱讀天數

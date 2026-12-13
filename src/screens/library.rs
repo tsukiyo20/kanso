@@ -256,6 +256,51 @@ fn matches_entry(title: &str, a: &kanso_core::Annotation, query: &str) -> bool {
             .any(|v| v.to_lowercase().contains(&key))
 }
 
+fn year_chart(months: [u8; 12]) -> View {
+    let p = palette();
+    let mut row = view().flex_row().w_full().items_end().gap(px(3.));
+    let max = months.iter().copied().max().unwrap_or_default().max(1);
+    for (i, days) in months.into_iter().enumerate() {
+        let count = if days > 0 {
+            days.to_string()
+        } else {
+            String::new()
+        };
+        row = row.child(
+            view()
+                .flex_1()
+                .flex_col()
+                .items_center()
+                .gap(px(3.))
+                .child(text(count).text_size(px(10.)).text_color(p.ink))
+                .child(
+                    view()
+                        .w(px(10.))
+                        .h(px(2. + 26. * f32::from(days) / f32::from(max)))
+                        .rounded(px(3.))
+                        .bg(if days > 0 { p.accent } else { p.line }),
+                )
+                .child(
+                    text(format!("{:02}", i + 1))
+                        .text_size(px(10.))
+                        .font_family(mono_family())
+                        .text_color(p.muted),
+                ),
+        );
+    }
+    view()
+        .flex_col()
+        .p(px(space::SM))
+        .rounded(px(radius::CONTROL))
+        .bg(p.well)
+        .child(
+            text(t!("journal.monthly").to_string())
+                .text_size(px(type_size::CAPTION))
+                .text_color(p.muted),
+        )
+        .child(row)
+}
+
 fn journal_sheet(state: AppState) -> AnyElement {
     if !state.journal_open() {
         return view().into_element();
@@ -300,6 +345,7 @@ fn journal_sheet(state: AppState) -> AnyElement {
             .text_size(px(type_size::LABEL))
             .text_color(p.muted),
         )
+        .child(year_chart(state.monthly_days()))
         .child(
             input()
                 .w_full()
