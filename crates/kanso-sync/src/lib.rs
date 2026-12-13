@@ -64,6 +64,38 @@ mod tests {
     }
 
     #[test]
+    fn completion_syncs_without_local_excerpts_and_old_snapshots_still_load() {
+        let sender = seed_store("/sender.epub", 1, 20);
+        let recipient = seed_store("/recipient.epub", 0, 10);
+        let id = "local:/sender.epub".into();
+        let mut p = ReadingProgress::text(1, 20, 30);
+        p.finished = true;
+        sender.set_progress(&id, p).unwrap();
+        sender.set_preview(&id, 30, 1., "private excerpt").unwrap();
+        let snapshot = export_snapshot(&sender, "a", "sender", None).unwrap();
+        let mut json = serde_json::to_value(&snapshot).unwrap();
+        assert!(!json.to_string().contains("private excerpt"));
+        apply_snapshot(&recipient, &snapshot).unwrap();
+        assert_eq!(
+            recipient
+                .load()
+                .unwrap()
+                .progress(&"local:/recipient.epub".into()),
+            Some(&p)
+        );
+        json["progress"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("finished");
+        let old: SyncSnapshot = serde_json::from_value(json).unwrap();
+        assert!(!old.progress[0].finished);
+        assert_eq!(
+            apply_snapshot(&recipient, &old).unwrap().progress_updated,
+            0
+        );
+    }
+
+    #[test]
     fn icloud_folder_sync_merges_progress_bookmarks_and_notes_across_different_paths() {
         let dir = tempfile::tempdir().unwrap();
         let store_a = seed_store("/Users/alice/Books/snow.epub", 5, 2000);
