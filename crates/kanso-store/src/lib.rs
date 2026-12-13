@@ -258,6 +258,8 @@ impl Store {
             .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
             .map_err(database)?;
 
+        // A failed upgrade must leave the previous layout and version together.
+        let migration = connection.unchecked_transaction().map_err(database)?;
         let version: i64 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(database)?;
@@ -312,6 +314,7 @@ impl Store {
                 .map_err(database)?;
         }
 
+        migration.commit().map_err(database)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -1595,6 +1598,65 @@ mod tests {
             store.save_chapter(&"remote:demo:1".into(), &entries()[0], 0, "No catalog.", 20),
             Err(Error::Corrupt(_))
         ));
+    }
+
+    #[test]
+    fn version_eight_preserves_progress_and_notes_through_two_opens() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("legacy.db");
+        let id = BookId::from("a");
+        let progress = ReadingProgress::text(1, 72, 100);
+        {
+            let store = Store::open(&path).unwrap();
+            store.upsert_book(library().get(&id).unwrap()).unwrap();
+            store.set_progress(&id, progress).unwrap();
+            store
+                .add_annotation(&Annotation {
+                    id: 0,
+                    book_id: id.clone(),
+                    chapter: 1,
+                    offset: 6,
+                    end_offset: 9,
+                    quote: "旧书架".into(),
+                    note: "保留".into(),
+                    color: HighlightTone::Green,
+                    created_at: 99,
+                    updated_at: 99,
+                })
+                .unwrap();
+            store.connection().unwrap().execute_batch("DROP TABLE reading_previews;DROP TABLE reading_days;ALTER TABLE progress DROP COLUMN finished;ALTER TABLE books DROP COLUMN page_count;PRAGMA user_version=8;").unwrap();
+        }
+        for _ in 0..2 {
+            let store = Store::open(&path).unwrap();
+            let library = store.load().unwrap();
+            assert_eq!(library.progress(&id), Some(&progress));
+            assert_eq!(library.get(&id).unwrap().page_count, 0);
+            assert_eq!(store.annotations(&id).unwrap()[0].note, "保留");
+            assert_eq!(store.preview(&id).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn failed_schema_upgrade_rolls_back_earlier_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("broken.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE progress(book_id TEXT PRIMARY KEY); CREATE VIEW books AS SELECT 'a' AS id; PRAGMA user_version=8;").unwrap();
+        assert!(Store::open(&path).is_err());
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+                .unwrap(),
+            8
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name='reading_days'",
+                [],
+                |r| r.get::<_, i32>(0)
+            )
+            .unwrap(),
+            0
+        );
     }
 
     #[test]
