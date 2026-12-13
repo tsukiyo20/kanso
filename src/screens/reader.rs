@@ -1395,6 +1395,25 @@ fn typography_overlay(state: AppState) -> Vec<View> {
             false,
             move || reset.set_reader_family(""),
         ));
+    let options = view()
+        .w_full()
+        .flex_col()
+        .gap(px(space::XS))
+        .child(family_row);
+    #[cfg(target_os = "macos")]
+    let options = {
+        let speech = state.clone();
+        options.child(button::chip(
+            if state.speaking() {
+                t!("reader.stop_voice")
+            } else {
+                t!("reader.read_page")
+            }
+            .to_string(),
+            state.speaking(),
+            move || speech.toggle_speech(),
+        ))
+    };
     let card = surface::overlay(
         view()
             .w_full()
@@ -1410,7 +1429,7 @@ fn typography_overlay(state: AppState) -> Vec<View> {
                     .text_color(palette.ink),
             )
             .child(profiles)
-            .child(family_row)
+            .child(options)
             .child(button::chip(
                 t!("reader.vertical").to_string(),
                 state.vertical(),
@@ -2636,6 +2655,14 @@ fn footer_hint(state: AppState) -> View {
     let _ = state.comic();
     if state.current_is_comic() {
         return crate::screens::comic::controls(state);
+    }
+    #[cfg(target_os = "macos")]
+    if state.speaking() {
+        return view().child(button::chip(
+            t!("reader.stop_voice").to_string(),
+            true,
+            move || state.toggle_speech(),
+        ));
     }
     let palette = palette();
     if state.current_has_images() {

@@ -637,6 +637,10 @@ pub struct AppState {
     ai_probing: Signal<bool>,
     /// Model IDs discovered from the configured AI endpoint.
     ai_models: Signal<Vec<String>>,
+    #[cfg(target_os = "macos")]
+    speech_stop: Rc<RefCell<Option<Rc<std::sync::mpsc::Sender<()>>>>>,
+    #[cfg(target_os = "macos")]
+    speaking: Signal<bool>,
     /// Whether an AI translation or recap request is currently in flight.
     ai_busy: Signal<bool>,
     /// Error message from the last AI request, if any.
@@ -936,6 +940,10 @@ impl AppState {
             ai_settings_close: element_ref(),
             ai_probing: signal(false),
             ai_models: signal(Vec::new()),
+            #[cfg(target_os = "macos")]
+            speech_stop: Rc::new(RefCell::new(None)),
+            #[cfg(target_os = "macos")]
+            speaking: signal(false),
             ai_busy: signal(false),
             ai_error: signal(None),
             translation_mode: signal(TranslationDisplayMode::Off),
@@ -2421,6 +2429,77 @@ impl AppState {
         self.save_layout();
     }
 
+    fn stop_speech(&self) {
+        #[cfg(target_os = "macos")]
+        if let Some(stop) = self.speech_stop.borrow_mut().take() {
+            let _ = stop.send(());
+            self.speaking.set(false);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn speaking(&self) -> bool {
+        self.speaking.get()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn toggle_speech(&self) {
+        if self.speaking.get_untracked() {
+            self.stop_speech();
+            return;
+        }
+        let Some(o) = self.opened_untracked() else {
+            return;
+        };
+        let Some(ChapterBody::Text(source)) = o.current().and_then(|c| c.body.as_ref()) else {
+            return;
+        };
+        let displayed = match (
+            self.translation_mode.get_untracked(),
+            self.translated_chapter.get_untracked(),
+        ) {
+            (TranslationDisplayMode::Replace, Some(t)) => t,
+            (TranslationDisplayMode::Bilingual, Some(t)) => {
+                kanso_ai::build_bilingual_text(source, &t)
+            }
+            _ => source.clone(),
+        };
+        let page = self.pagination.get_untracked();
+        if page.is_pending() || page.lines().is_empty() {
+            return;
+        }
+        let text = slice_utf16(
+            &displayed,
+            page.start(),
+            page.next_start().unwrap_or(u32::MAX),
+        );
+        if text.trim().is_empty() {
+            return;
+        }
+        self.close_typography();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Rc::new(tx);
+        *self.speech_stop.borrow_mut() = Some(tx.clone());
+        self.speaking.set(true);
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = blocking(move || crate::speech::read_page(text, rx)).await;
+                if state
+                    .speech_stop
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|active| Rc::ptr_eq(active, &tx))
+                {
+                    state.stop_speech();
+                    if !matches!(result, Ok(Ok(()))) {
+                        state.flash_notice(t!("reader.speech_error").into());
+                    }
+                }
+            })
+        });
+    }
+
     pub fn reader_family(&self) -> String {
         self.reader_family.get()
     }
@@ -2685,6 +2764,7 @@ impl AppState {
 
     /// Shows the shelf.
     pub fn close(&self) {
+        self.stop_speech();
         if !self.ending.get_untracked() {
             self.record_activity(false);
         }
@@ -2807,6 +2887,7 @@ impl AppState {
     }
 
     fn open_at_place(&self, id: BookId, place: Option<ReadingProgress>) {
+        self.stop_speech();
         self.search_focused.set(false);
         let Some(book) = self.library.get_untracked().get(&id).cloned() else {
             return;
@@ -4386,6 +4467,7 @@ impl AppState {
 
     /// Moves `delta` chapters through the open book.
     pub fn turn(&self, delta: isize) {
+        self.stop_speech();
         if self.ending.get_untracked() {
             return;
         }
@@ -4461,6 +4543,7 @@ impl AppState {
 
     /// Turns `delta` pages; at a chapter's edges, turns the chapter.
     pub fn turn_page(&self, delta: isize) {
+        self.stop_speech();
         if self.ending.get_untracked() {
             return;
         }
@@ -5521,6 +5604,7 @@ impl AppState {
 
     /// Opens chapter `index` at a specific UTF-16 `offset` and hides the drawer.
     pub fn open_chapter_at(&self, index: usize, offset: u32) {
+        self.stop_speech();
         let Some(mut opened) = self.opened.get_untracked() else {
             return;
         };
@@ -5874,6 +5958,7 @@ impl AppState {
 
     /// Opens chapter `index` and hides the chapter list.
     pub fn open_chapter(&self, index: usize) {
+        self.stop_speech();
         let Some(mut opened) = self.opened.get_untracked() else {
             return;
         };
@@ -7106,6 +7191,7 @@ impl AppState {
     }
 
     fn reset_text_coordinates(&self, offset: u32) {
+        self.stop_speech();
         self.clear_text_selection();
         self.active_note_preview.set(None);
         *self.text_geometry.borrow_mut() = None;

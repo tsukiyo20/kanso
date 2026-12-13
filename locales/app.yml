@@ -1555,3 +1555,16 @@ reader.family_reset:
   en: Default font
   zh-CN: 默认字体
   zh-Hant: 預設字型
+
+reader.read_page:
+  en: Read this page aloud
+  zh-CN: 朗读本页
+  zh-Hant: 朗讀本頁
+reader.stop_voice:
+  en: Stop
+  zh-CN: 停止朗读
+  zh-Hant: 停止朗讀
+reader.speech_error:
+  en: System speech is unavailable.
+  zh-CN: 系统朗读暂不可用。
+  zh-Hant: 系統朗讀暫不可用。

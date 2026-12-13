@@ -13,6 +13,8 @@ mod preferences;
 mod samples;
 mod screens;
 mod source;
+#[cfg(target_os = "macos")]
+mod speech;
 mod state;
 mod theme;
 mod ui;
