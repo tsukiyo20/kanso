@@ -403,7 +403,7 @@ fn folio(state: AppState) -> View {
     if !state.current_is_comic() {
         return view();
     }
-    let comic = state.comic_untracked();
+    let comic = state.comic();
     if comic.mode == ComicMode::Strip {
         return view();
     }
