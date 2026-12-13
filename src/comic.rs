@@ -69,6 +69,7 @@ impl Direction {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Comic {
     pub crop: bool,
+    pub ink: bool,
     /// How the pages are shown.
     pub mode: ComicMode,
     /// Which way a spread reads.
@@ -85,6 +86,7 @@ impl Default for Comic {
     fn default() -> Self {
         Self {
             crop: false,
+            ink: false,
             mode: ComicMode::Single,
             direction: Direction::Ltr,
             page: 0,
@@ -185,6 +187,33 @@ pub struct Page {
     pub height: u32,
     /// Its pixels: straight RGBA, rows top to bottom.
     pub pixels: Arc<[u8]>,
+}
+
+/// Deepen faded neutral inks without recoloring color plates or transparency.
+pub fn enhance_ink(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let [r, g, b, a] = *pixel;
+        if a == 0 || r.max(g).max(b) - r.min(g).min(b) > 12 {
+            continue;
+        }
+        for c in &mut pixel[..3] {
+            *c = ((i32::from(*c) * 5 - 185) / 4).clamp(0, 255) as u8;
+        }
+    }
+}
+
+#[test]
+fn ink_contrast_protects_color_and_alpha() {
+    let mut page = [
+        90, 90, 90, 255, 230, 230, 230, 170, 200, 10, 24, 255, 10, 10, 10, 0,
+    ];
+    enhance_ink(&mut page);
+    assert_eq!(
+        page,
+        [
+            66, 66, 66, 255, 241, 241, 241, 170, 200, 10, 24, 255, 10, 10, 10, 0
+        ]
+    );
 }
 
 /// Conservative RGBA ink bounds. Leave padding and never trim more than

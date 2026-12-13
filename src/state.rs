@@ -2937,6 +2937,7 @@ impl AppState {
             comic.pan = (0.0, 0.0);
         });
         self.clear_comic();
+        self.comic_cache.borrow_mut().clear();
         self.opened.set(None);
         self.load_book_notes(&id);
         self.restore_layout(&id);
@@ -6505,6 +6506,17 @@ impl AppState {
         self.comic_drag.set(None);
     }
 
+    pub fn toggle_ink(&self) {
+        let current = self.comic_untracked();
+        self.comic.update(|c| {
+            c.ink = !current.ink;
+            c.page = current.page;
+        });
+        self.comic_cache.borrow_mut().clear();
+        self.clear_comic();
+        self.show_comic();
+    }
+
     pub fn toggle_crop(&self) {
         self.comic.update(|comic| comic.crop = !comic.crop);
     }
@@ -6641,6 +6653,8 @@ impl AppState {
         if missing.is_empty() {
             return;
         }
+        let token = self.comic_token.get();
+        let tokens = self.comic_token.clone();
         let cache = self.comic_cache.clone();
         let inflight = self.comic_inflight.clone();
         let pages = self.strip_pages.clone();
@@ -6655,17 +6669,24 @@ impl AppState {
                     }
                     let path = path.clone();
                     let name = entry.clone();
+                    let ink = state.comic_untracked().ink;
                     let decoded = blocking(move || {
-                        kanso_formats::page_image(&path, &name).map(|decoded| {
+                        kanso_formats::page_image(&path, &name).map(|mut decoded| {
                             let margins = crate::comic::white_margins(
                                 decoded.width,
                                 decoded.height,
                                 &decoded.pixels,
                             );
+                            if ink {
+                                crate::comic::enhance_ink(&mut decoded.pixels);
+                            }
                             (decoded, margins)
                         })
                     })
                     .await;
+                    if tokens.get() != token {
+                        return;
+                    }
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
                         Ok(Ok((decoded, margins))) => {
@@ -6749,13 +6770,17 @@ impl AppState {
                     }
                     let path = path.clone();
                     let name = entry.clone();
+                    let ink = state.comic_untracked().ink;
                     let decoded = blocking(move || {
-                        kanso_formats::page_image(&path, &name).map(|decoded| {
+                        kanso_formats::page_image(&path, &name).map(|mut decoded| {
                             let margins = crate::comic::white_margins(
                                 decoded.width,
                                 decoded.height,
                                 &decoded.pixels,
                             );
+                            if ink {
+                                crate::comic::enhance_ink(&mut decoded.pixels);
+                            }
                             (decoded, margins)
                         })
                     })

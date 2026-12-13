@@ -460,6 +460,10 @@ pub fn controls(state: AppState) -> View {
     row = row.child(chip(direction, false, move || {
         flipping.flip_comic_direction()
     }));
+    let ink = state.clone();
+    row = row.child(chip(t!("comic.ink").to_string(), comic.ink, move || {
+        ink.toggle_ink()
+    }));
     if comic.mode != ComicMode::Strip {
         let crop = state.clone();
         row = row.child(chip(t!("comic.crop").to_string(), comic.crop, move || {
@@ -480,6 +484,14 @@ pub fn controls(state: AppState) -> View {
             .child(button::ghost("+".to_string(), move || {
                 input.zoom_comic(1.25)
             }));
+    }
+    let width = window().width.0;
+    if width < 980. {
+        let reserve = if width < 620. { 80. } else { 320. };
+        return view()
+            .w(px((width - reserve).max(160.)))
+            .h(px(36.))
+            .child(scroll().horizontal().w_full().child(row));
     }
     row
 }
