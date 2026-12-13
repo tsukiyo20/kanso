@@ -13,6 +13,15 @@ requests = []
 
 
 class Provider(BaseHTTPRequestHandler):
+    def do_GET(self):
+        assert self.path == "/v1/models"
+        if anthropic:
+            assert self.headers["anthropic-version"] == "2023-06-01"
+            assert self.headers["x-api-key"] == "mock-key" and not self.headers["Authorization"]
+        else:
+            assert self.headers["Authorization"] == "Bearer mock-key" and not self.headers["x-api-key"]
+        self.reply({"data": [{"id": "fixture-model"}]})
+
     def do_POST(self):
 
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -25,10 +34,15 @@ class Provider(BaseHTTPRequestHandler):
             assert self.path == "/v1/chat/completions"
             assert self.headers["Authorization"] == "Bearer mock-key" and not self.headers["x-api-key"]
             system, text = (item["content"] for item in body["messages"])
+        assert body["model"] == "fixture-model"
         recap = "recap" in system
         requests.append((recap, text))
         result = "QA recap" if recap else "QA translation"
-        data = json.dumps({"content": [{"type": "text", "text": result}]} if anthropic else {"choices": [{"message": {"content": result}}]}).encode()
+        self.reply({"content": [{"type": "text", "text": result}]} if anthropic
+                   else {"choices": [{"message": {"content": result}}]})
+
+    def reply(self, obj):
+        data = json.dumps(obj).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -64,6 +78,15 @@ await app.wait(400);
 await app.press("Start Reading");
 await app.waitFor("Chapter 1 The Orchard");
 await app.press("AI");
+await app.press("Models…");
+await app.waitFor("Detect Models");
+await app.press("Detect Models");
+await app.waitFor("fixture-model");
+await app.press("Text");
+await app.press("Vision");
+await app.keyboard.press("Escape");
+await app.wait(250);
+await app.press("AI");
 await app.press("Recap");
 await app.waitUntil(()=>app.texts().some(s=>s.startsWith("No earlier text")));
 await app.press("Pretranslate next chapter");
@@ -78,6 +101,9 @@ await app.waitFor("QA recap");
     """)
         finally:
             api.shutdown()
+        with sqlite3.connect(root / "kanso.db") as db:
+            saved = json.loads(db.execute("SELECT value FROM settings WHERE key='ai_config_v1'").fetchone()[0])
+            assert saved["text_model"] == saved["vision_model"] == "fixture-model"
         translation, history = requests
         assert not translation[0] and "By March" in translation[1]
         assert history[0] and "Every winter" in history[1] and "By March" not in history[1]

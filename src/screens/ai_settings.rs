@@ -1,27 +1,23 @@
-//! Local & OpenAI-compatible AI model configuration modal.
-//!
-//! Shared by both the Library (Settings) and the Reader (`AI` popover), so
-//! readers can switch between Ollama, LM Studio, llama.cpp, or custom
-//! endpoints and detect local models without leaving their current book.
+//! Model configuration shared by the library and reader.
 
 use kanso_ai::AiProviderPreset;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 
 use crate::state::AppState;
-use crate::ui::button;
 use crate::ui::icon::Glyph;
 use crate::ui::segmented;
 use crate::ui::surface;
-use crate::ui::tokens::{card_shadow, mono_family, palette, radius, scrim, space, type_size};
+use crate::ui::tokens::{mono_family, palette, radius, space, type_size};
+use crate::ui::{button, dialog};
 
 const TARGET_LANGUAGES: [&str; 4] = ["简体中文", "繁體中文", "English", "日本語"];
 
 /// Full-screen scrim + Apple-style card for configuring local/remote AI models.
-pub fn ai_settings_overlay(state: AppState) -> View {
+pub fn ai_settings_overlay(state: AppState) -> AnyElement {
     let _ = state.language();
     if !state.ai_settings_open() {
-        return view();
+        return view().into_element();
     }
     let palette = palette();
     let config = state.ai_config();
@@ -54,18 +50,10 @@ pub fn ai_settings_overlay(state: AppState) -> View {
     }
 
     let mut card = view()
-        .w(px(540.0))
-        .max_w(px(580.0))
-        .max_h(px(620.0))
-        .rounded(px(radius::CARD))
-        .bg(palette.card)
-        .border_1()
-        .border_color(palette.line)
-        .shadow(card_shadow())
+        .h_full()
         .p(px(space::LG))
         .flex_col()
         .gap(px(space::MD))
-        .on_press(|| {})
         .child(
             view()
                 .w_full()
@@ -74,6 +62,7 @@ pub fn ai_settings_overlay(state: AppState) -> View {
                 .justify_between()
                 .child(
                     view()
+                        .flex_1()
                         .flex_col()
                         .gap(px(2.0))
                         .child(
@@ -98,64 +87,99 @@ pub fn ai_settings_overlay(state: AppState) -> View {
         )
         .child(surface::hairline_h());
 
-    let mut form = view()
-        .w_full()
-        .flex_col()
-        .gap(px(space::MD))
-        .child(
-            view()
-                .w_full()
-                .flex_col()
-                .gap(px(space::XS))
-                .child(field_label(t!("ai.provider").to_string()))
-                .child(segmented::group(AiProviderPreset::OPENAI.into_iter().map(
-                    |preset| {
-                        let pick = preset_state.clone();
-                        segmented::text_item(preset.label(), config.preset == preset, move || {
-                            pick.set_ai_preset(preset);
-                        })
-                        .into_element()
-                    },
-                ))),
-        )
-        .child(
-            view()
-                .w_full()
-                .flex_col()
-                .gap(px(space::XS))
-                .child(
-                    view()
-                        .w_full()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(field_label(t!("ai.base_url").to_string()))
-                        .child(button::chip(
-                            if probing {
-                                t!("ai.probing_models").to_string()
-                            } else {
-                                t!("ai.probe_models").to_string()
-                            },
-                            probing,
-                            move || probe_state.probe_ai_models(),
-                        )),
-                )
-                .child(
-                    input()
-                        .value(move || url_val.ai_config().base_url)
-                        .placeholder("http://127.0.0.1:11434/v1")
-                        .font_family(mono_family())
-                        .text_size(px(type_size::BODY))
-                        .text_color(palette.ink)
-                        .w_full()
-                        .px(px(10.0))
-                        .py(px(space::SM))
-                        .rounded(px(radius::CONTROL))
-                        .bg(palette.well)
-                        .on_change(move |v: &str| url_chg.set_ai_base_url(v.to_owned())),
-                ),
-        );
+    let openai = state.clone();
+    let anthropic = state.clone();
+    let is_anthropic = config.anthropic();
+    let mut form = view().w_full().flex_col().gap(px(space::MD)).child(
+        view()
+            .flex_col()
+            .gap(px(space::XS))
+            .child(field_label(t!("ai.provider").to_string()))
+            .child(segmented::group([
+                segmented::text_item(t!("ai.openai").to_string(), !is_anthropic, move || {
+                    if is_anthropic {
+                        openai.set_ai_preset(AiProviderPreset::Custom);
+                    }
+                })
+                .into_element(),
+                segmented::text_item("Anthropic", is_anthropic, move || {
+                    anthropic.set_ai_preset(AiProviderPreset::Anthropic)
+                })
+                .into_element(),
+            ])),
+    );
+    if !is_anthropic {
+        let mut presets = view().w_full().flex_row().flex_wrap().gap(px(space::XS));
+        for preset in AiProviderPreset::OPENAI {
+            let pick = preset_state.clone();
+            presets = presets.child(button::chip(
+                preset.label(),
+                config.preset == preset,
+                move || pick.set_ai_preset(preset),
+            ));
+        }
+        form = form.child(presets);
+    }
+    form = form.child(
+        view()
+            .w_full()
+            .flex_col()
+            .gap(px(space::XS))
+            .child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(field_label(t!("ai.base_url").to_string()))
+                    .child(button::chip(
+                        if probing {
+                            t!("ai.probing_models").to_string()
+                        } else {
+                            t!("ai.probe_models").to_string()
+                        },
+                        probing,
+                        move || probe_state.probe_ai_models(),
+                    )),
+            )
+            .child(
+                input()
+                    .value(move || url_val.ai_config().base_url)
+                    .placeholder(config.preset.default_url())
+                    .font_family(mono_family())
+                    .text_size(px(type_size::BODY))
+                    .text_color(palette.ink)
+                    .w_full()
+                    .px(px(10.0))
+                    .py(px(space::SM))
+                    .rounded(px(radius::CONTROL))
+                    .bg(palette.well)
+                    .on_change(move |v: &str| url_chg.set_ai_base_url(v.to_owned())),
+            ),
+    );
 
+    form = form.child(
+        view()
+            .w_full()
+            .flex_col()
+            .gap(px(space::XS))
+            .child(field_label(t!("ai.api_key").to_string()))
+            .child(
+                input()
+                    .masked(true)
+                    .value(move || key_val.ai_config().api_key)
+                    .placeholder(t!("ai.api_key_placeholder"))
+                    .font_family(mono_family())
+                    .text_size(px(type_size::BODY))
+                    .text_color(palette.ink)
+                    .w_full()
+                    .px(px(10.0))
+                    .py(px(space::SM))
+                    .rounded(px(radius::CONTROL))
+                    .bg(palette.well)
+                    .on_change(move |v: &str| key_chg.set_ai_api_key(v.to_owned())),
+            ),
+    );
     if let Some(err) = error {
         form = form.child(
             view()
@@ -172,50 +196,56 @@ pub fn ai_settings_overlay(state: AppState) -> View {
     }
 
     if !models.is_empty() {
-        let mut chips = view().w_full().flex_row().flex_wrap().gap(px(space::XS));
-        for model_id in models.into_iter().take(12) {
+        let mut list = view().w_full().flex_col().gap(px(space::XS));
+        for id in models {
             let pick_text = state.clone();
-            let id_for_text = model_id.clone();
-            let active = config.text_model == model_id || config.vision_model == model_id;
-            chips = chips.child(button::chip(model_id.clone(), active, move || {
-                let lower = id_for_text.to_ascii_lowercase();
-                if lower.contains("vl")
-                    || lower.contains("vision")
-                    || lower.contains("llava")
-                    || lower.contains("minicpm-v")
-                {
-                    pick_text.set_ai_vision_model(id_for_text.clone());
-                } else {
-                    pick_text.set_ai_text_model(id_for_text.clone());
-                }
-            }));
+            let pick_vision = state.clone();
+            let text_id = id.clone();
+            list = list.child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(space::XS))
+                    .child(
+                        view().flex_1().child(
+                            text(id.clone())
+                                .text_size(px(type_size::LABEL))
+                                .text_color(palette.ink),
+                        ),
+                    )
+                    .child(button::chip(
+                        t!("ai.use_text").to_string(),
+                        config.text_model == id,
+                        move || pick_text.set_ai_text_model(text_id.clone()),
+                    ))
+                    .child(button::chip(
+                        t!("ai.use_vision").to_string(),
+                        config.vision_model == id,
+                        move || pick_vision.set_ai_vision_model(id.clone()),
+                    )),
+            );
         }
-        form = form.child(
-            view()
-                .w_full()
-                .flex_col()
-                .gap(px(space::XS))
-                .child(field_label(t!("ai.discovered_models").to_string()))
-                .child(chips),
-        );
+        form = form
+            .child(field_label(t!("ai.discovered_models").to_string()))
+            .child(scroll().w_full().h(px(120.0)).child(list));
     }
-
     form = form
         .child(
             view()
                 .w_full()
-                .flex_row()
+                .flex_col()
                 .gap(px(space::SM))
                 .child(
                     view()
-                        .flex_1()
+                        .w_full()
                         .flex_col()
                         .gap(px(space::XS))
                         .child(field_label(t!("ai.text_model").to_string()))
                         .child(
                             input()
                                 .value(move || text_val.ai_config().text_model)
-                                .placeholder("qwen2.5:7b")
+                                .placeholder(t!("ai.model_id"))
                                 .font_family(mono_family())
                                 .text_size(px(type_size::BODY))
                                 .text_color(palette.ink)
@@ -229,14 +259,14 @@ pub fn ai_settings_overlay(state: AppState) -> View {
                 )
                 .child(
                     view()
-                        .flex_1()
+                        .w_full()
                         .flex_col()
                         .gap(px(space::XS))
                         .child(field_label(t!("ai.vision_model").to_string()))
                         .child(
                             input()
                                 .value(move || vision_val.ai_config().vision_model)
-                                .placeholder("qwen2.5vl:7b")
+                                .placeholder(t!("ai.model_id"))
                                 .font_family(mono_family())
                                 .text_size(px(type_size::BODY))
                                 .text_color(palette.ink)
@@ -256,42 +286,20 @@ pub fn ai_settings_overlay(state: AppState) -> View {
                 .w_full()
                 .flex_col()
                 .gap(px(space::XS))
-                .child(field_label(t!("ai.api_key").to_string()))
-                .child(
-                    input()
-                        .value(move || key_val.ai_config().api_key)
-                        .placeholder(t!("ai.api_key_placeholder"))
-                        .font_family(mono_family())
-                        .text_size(px(type_size::BODY))
-                        .text_color(palette.ink)
-                        .w_full()
-                        .px(px(10.0))
-                        .py(px(space::SM))
-                        .rounded(px(radius::CONTROL))
-                        .bg(palette.well)
-                        .on_change(move |v: &str| key_chg.set_ai_api_key(v.to_owned())),
-                ),
-        )
-        .child(
-            view()
-                .w_full()
-                .flex_col()
-                .gap(px(space::XS))
                 .child(field_label(t!("ai.target_lang").to_string()))
                 .child(lang_row),
         );
 
     card = card.child(scroll().w_full().flex_1().child(form));
 
-    view()
-        .absolute()
-        .inset_0()
-        .z_index(150)
-        .bg(scrim())
-        .items_center()
-        .justify_center()
-        .on_press(move || close_bg.close_ai_settings())
-        .child(card)
+    dialog::modal(
+        t!("ai.settings_title").to_string(),
+        540.0,
+        690.0,
+        move || close_bg.close_ai_settings(),
+        card,
+    )
+    .into_element()
 }
 
 fn field_label(label: String) -> impl IntoElement {

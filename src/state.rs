@@ -7215,33 +7215,62 @@ impl AppState {
         }
     }
 
-    /// Switches the AI provider preset and updates its default base URL.
-    pub fn set_ai_preset(&self, preset: AiProviderPreset) {
-        let mut config = self.ai_config.get_untracked();
-        config.preset = preset;
-        let default_url = preset.default_url();
-        if !default_url.is_empty() {
-            config.base_url = default_url.to_owned();
-        }
+    fn change_ai_connection(&self, config: AiConfig) {
+        self.ai_error.set(None);
+        self.ai_models.set(Vec::new());
         self.persist_ai_config(&config);
         self.ai_config.set(config);
-        self.ai_error.set(None);
     }
 
-    /// Updates the AI endpoint base URL.
+    /// Restore each service independently, including its own credentials.
+    pub fn set_ai_preset(&self, preset: AiProviderPreset) {
+        let current = self.ai_config.get_untracked();
+        if current.preset == preset {
+            return;
+        }
+        let profile = |p: AiProviderPreset| format!("ai_profile_v1_{}", p.label());
+        if let Some(json) = current.to_json() {
+            self.remember(&profile(current.preset), &json);
+        }
+        let mut config = self
+            .store
+            .as_ref()
+            .and_then(|s| s.setting(&profile(preset)).ok().flatten())
+            .map(|raw| AiConfig::from_json(&raw))
+            .filter(|c| c.preset == preset)
+            .unwrap_or_else(|| {
+                let mut c = AiConfig {
+                    preset,
+                    base_url: preset.default_url().to_owned(),
+                    ..Default::default()
+                };
+                if preset != AiProviderPreset::Ollama {
+                    c.text_model.clear();
+                    c.vision_model.clear();
+                }
+                c
+            });
+        config.target_lang = current.target_lang;
+        self.remember(&profile(preset), "");
+        self.change_ai_connection(config);
+    }
+
+    /// Reset credentials when changing the destination.
     pub fn set_ai_base_url(&self, value: String) {
         let mut config = self.ai_config.get_untracked();
+        if config.base_url == value {
+            return;
+        }
         config.base_url = value;
-        self.persist_ai_config(&config);
-        self.ai_config.set(config);
+        config.api_key.clear();
+        self.change_ai_connection(config);
     }
 
     /// Updates the optional AI API key.
     pub fn set_ai_api_key(&self, value: String) {
         let mut config = self.ai_config.get_untracked();
         config.api_key = value;
-        self.persist_ai_config(&config);
-        self.ai_config.set(config);
+        self.change_ai_connection(config);
     }
 
     /// Updates the text model ID used for novel translation and recaps.
@@ -7275,12 +7304,25 @@ impl AppState {
             return;
         }
         let config = self.ai_config.get_untracked();
+        self.ai_models.set(Vec::new());
         self.ai_probing.set(true);
         self.ai_error.set(None);
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                match crate::ai::probe_models(&config).await {
+                let result = crate::ai::probe_models(&config).await;
+                state.ai_probing.set(false);
+                let active = state.ai_config.get_untracked();
+                if active.preset != config.preset
+                    || active.base_url != config.base_url
+                    || active.api_key != config.api_key
+                {
+                    return;
+                }
+                match result {
+                    Ok(models) if models.is_empty() => state
+                        .ai_error
+                        .set(Some(t!("ai.no_models").to_string().into())),
                     Ok(models) => {
                         state.ai_models.set(models);
                     }
@@ -7288,7 +7330,6 @@ impl AppState {
                         state.ai_error.set(Some(error.into()));
                     }
                 }
-                state.ai_probing.set(false);
             });
         });
     }

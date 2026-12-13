@@ -160,13 +160,11 @@ fn ai_section(state: AppState) -> View {
                         .flex_col()
                         .gap(px(2.0))
                         .child(
-                            text(format!(
-                                "{} · {} / {}",
-                                config.preset.label(),
-                                config.text_model,
-                                config.vision_model
-                            ))
-                            .number_of_lines(1)
+                            text(if config.text_model.is_empty() {
+                                config.preset.label().to_owned()
+                            } else {
+                                format!("{} · {}", config.preset.label(), config.text_model)
+                            })
                             .text_size(px(type_size::BODY))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(palette.ink),
