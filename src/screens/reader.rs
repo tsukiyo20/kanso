@@ -1575,11 +1575,18 @@ fn note_composer_overlay(state: AppState) -> Vec<View> {
                 move || pick.set_note_draft(&crate::memory::toggle(&pick.note_draft(), i)),
             ));
         }
-        if crate::memory::split(&draft).0 == Some(5) {
+        if let Some(kind @ (4 | 5)) = crate::memory::split(&draft).0 {
             view().flex_col().gap(px(4.)).child(row).child(
-                text(t!("memory.scene_hint").to_string())
-                    .text_color(crate::ui::tokens::palette().muted)
-                    .text_size(px(type_size::CAPTION)),
+                text(
+                    if kind == 4 {
+                        t!("memory.relation_hint")
+                    } else {
+                        t!("memory.scene_hint")
+                    }
+                    .to_string(),
+                )
+                .text_color(crate::ui::tokens::palette().muted)
+                .text_size(px(type_size::CAPTION)),
             )
         } else {
             row
@@ -2420,81 +2427,154 @@ fn memory_rows(state: AppState) -> View {
         std::collections::HashMap::new()
     };
     let labels = memory_labels();
-    let mut list = view()
-        .w_full()
-        .flex_col()
-        .gap(px(space::MD))
-        .p(px(space::MD));
-    if cards.is_empty() {
-        list = list.child(
-            text(t!("memory.hint").to_string())
-                .text_color(p.muted)
-                .text_size(px(type_size::LABEL)),
-        );
-    }
-    for (i, label) in labels.iter().enumerate() {
-        let mut section = false;
-        for (title, a) in &cards {
-            let (kind, note) = crate::memory::split(&a.note);
-            if kind != Some(i) {
-                continue;
-            }
-            if !section {
-                section = true;
-                list = list.child(
-                    text(label.clone())
-                        .text_color(p.accent)
-                        .font_weight(FontWeight::SEMIBOLD),
-                );
-            }
-            let entry = a.clone();
-            let jump = state.clone();
-            let row = view()
-                .w_full()
-                .p(px(space::SM))
-                .flex_col()
-                .gap(px(4.))
-                .bg(p.well)
-                .rounded(px(radius::CONTROL))
-                .child(
-                    text(a.quote.clone())
-                        .number_of_lines(2)
-                        .text_size(px(type_size::BODY))
-                        .text_color(p.ink),
-                )
-                .child(
-                    text(note.to_owned())
-                        .text_size(px(type_size::LABEL))
-                        .text_color(p.muted),
-                )
-                .child(
-                    text(format!("{}  ·  {}", title, a.chapter + 1))
-                        .number_of_lines(1)
-                        .text_size(px(type_size::CAPTION))
-                        .text_color(p.faint),
-                );
-            list = list.child(button::content(
-                a.quote.clone(),
-                false,
-                move || jump.visit_card(&entry),
-                row,
-            ));
-            if let Some(key) = crate::memory::scene_key(&a.note)
-                && let Some(entries) = linked.get(&key)
-            {
-                for (other, location) in entries {
-                    let open = state.clone();
-                    let target = location.clone();
-                    let label = format!("↗ {} · {}", other, location.chapter + 1);
-                    list = list.child(button::ghost(label, move || open.visit_card(&target)));
-                }
-            }
-        }
-    }
+    let query = signal(String::new());
+    let timeline = signal(false);
     view()
         .flex_1()
         .min_h(px(0.))
-        .child(scroll().w_full().h_full().child(list))
+        .flex_col()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .gap(px(space::XS))
+                .p(px(space::SM))
+                .child(
+                    input()
+                        .flex_1()
+                        .value(move || query.get())
+                        .placeholder(t!("memory.search"))
+                        .bg(p.well)
+                        .text_color(p.ink)
+                        .rounded(px(radius::CONTROL))
+                        .p(px(space::SM))
+                        .on_change(move |v: &str| query.set(v.to_owned())),
+                )
+                .child(dynamic(move || {
+                    let by_time = timeline.get();
+                    button::chip(t!("memory.timeline").to_string(), by_time, move || {
+                        timeline.set(!by_time)
+                    })
+                })),
+        )
+        .child(dynamic(move || {
+            let q = query.get();
+            let mut list = view()
+                .w_full()
+                .flex_col()
+                .gap(px(space::MD))
+                .p(px(space::MD));
+            if !q.is_empty() {
+                list = list.child(button::ghost(t!("memory.clear").to_string(), move || {
+                    query.set(String::new())
+                }));
+            }
+            let mut visible: Vec<_> = cards
+                .iter()
+                .filter(|(_, a)| crate::memory::mentions(&a.note, &a.quote, &q))
+                .collect();
+            if visible.is_empty() {
+                list = list.child(
+                    text(
+                        if cards.is_empty() {
+                            t!("memory.hint")
+                        } else {
+                            t!("memory.empty")
+                        }
+                        .to_string(),
+                    )
+                    .text_color(p.muted)
+                    .text_size(px(type_size::LABEL)),
+                );
+            }
+            let chronological = timeline.get();
+            if !chronological {
+                visible.sort_by_key(|(_, a)| crate::memory::split(&a.note).0);
+            }
+            let mut previous = None;
+            for (title, a) in visible {
+                let (Some(i), note) = crate::memory::split(&a.note) else {
+                    continue;
+                };
+                if !chronological && previous != Some(i) {
+                    previous = Some(i);
+                    list = list.child(
+                        text(labels[i].clone())
+                            .text_color(p.accent)
+                            .font_weight(FontWeight::SEMIBOLD),
+                    );
+                }
+                if let Some((from, to)) = crate::memory::relation(&a.note) {
+                    let person = |name: &str| {
+                        let name = name.to_owned();
+                        button::chip(name.clone(), q == name, move || {
+                            query.set(name.clone());
+                            timeline.set(true);
+                        })
+                    };
+                    list = list.child(
+                        view().w_full().child(
+                            scroll().horizontal().child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(space::XS))
+                                    .child(person(from))
+                                    .child(text("→").text_color(p.muted))
+                                    .child(person(to)),
+                            ),
+                        ),
+                    );
+                }
+                let entry = a.clone();
+                let jump = state.clone();
+                let row = view()
+                    .w_full()
+                    .p(px(space::SM))
+                    .flex_col()
+                    .gap(px(4.))
+                    .bg(p.well)
+                    .rounded(px(radius::CONTROL))
+                    .child(
+                        text(a.quote.clone())
+                            .number_of_lines(2)
+                            .text_size(px(type_size::BODY))
+                            .text_color(p.ink),
+                    )
+                    .child(
+                        text(note.to_owned())
+                            .text_size(px(type_size::LABEL))
+                            .text_color(p.muted),
+                    )
+                    .child(
+                        text(format!("{}  ·  {}  ·  {}", labels[i], title, a.chapter + 1))
+                            .number_of_lines(1)
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(p.faint),
+                    );
+                list = list.child(button::content(
+                    a.quote.clone(),
+                    false,
+                    move || jump.visit_card(&entry),
+                    row,
+                ));
+                if let Some(key) = crate::memory::scene_key(&a.note)
+                    && let Some(entries) = linked.get(&key)
+                {
+                    for (other, location) in entries {
+                        let open = state.clone();
+                        let target = location.clone();
+                        let label = format!("↗ {} · {}", other, location.chapter + 1);
+                        list = list.child(button::ghost(label, move || open.visit_card(&target)));
+                    }
+                }
+            }
+            view()
+                .flex_1()
+                .min_h(px(0.))
+                .child(scroll().w_full().h_full().child(list))
+        }))
 }
 
 fn notes_rows(state: AppState) -> impl IntoElement {

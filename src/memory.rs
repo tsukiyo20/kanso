@@ -37,9 +37,59 @@ pub fn scene_key(note: &str) -> Option<String> {
     (tag == Some(5) && !key.is_empty()).then_some(key)
 }
 
+/// Only explicit edges become navigation. Keep the rest of the note free-form.
+pub fn relation(note: &str) -> Option<(&str, &str)> {
+    let (Some(4), body) = split(note) else {
+        return None;
+    };
+    let pair = body.split(['：', ':', '\n']).next()?;
+    let (a, b) = pair.split_once('→').or_else(|| pair.split_once("->"))?;
+    let (a, b) = (a.trim(), b.trim());
+    if [a, b]
+        .iter()
+        .any(|s| s.is_empty() || s.chars().count() > 32 || s.contains('→') || s.contains("->"))
+        || a == b
+    {
+        return None;
+    }
+    Some((a, b))
+}
+
+pub fn mentions(note: &str, quote: &str, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    q.is_empty() || split(note).1.to_lowercase().contains(&q) || quote.to_lowercase().contains(&q)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn story_relations_only_follow_explicit_names() {
+        assert_eq!(
+            relation("#link 林澈 → 守塔人：借钥匙"),
+            Some(("林澈", "守塔人"))
+        );
+        assert_eq!(
+            relation("#link Ada Lee -> Lin: mail"),
+            Some(("Ada Lee", "Lin"))
+        );
+        for bad in [
+            "#clue A → B",
+            "#link → B",
+            "#link A → B → C",
+            "#link Alice → Alice",
+        ] {
+            assert_eq!(relation(bad), None);
+        }
+        assert!(mentions(
+            "#clue Blue envelope",
+            "Ada Lee came in",
+            "ada lee"
+        ));
+        assert!(mentions("#link 林澈 → 守塔人", "钥匙", "林澈"));
+        assert!(!mentions("#link 林澈 → 守塔人", "钥匙", "link"));
+    }
+
     #[test]
     fn scenes_require_the_same_explicit_nonempty_key() {
         assert_eq!(

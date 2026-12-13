@@ -1599,3 +1599,24 @@ reader.original_script:
   en: As written
   zh-CN: 原字形
   zh-Hant: 原字形
+
+memory.search:
+  en: Person or clue
+  zh-CN: 搜索人物或线索
+  zh-Hant: 搜尋人物或線索
+memory.relation_hint:
+  en: "Try Ada → Lin: lent a key. Tap a name in Story to follow it."
+  zh-CN: "例如 林澈 → 守塔人：借出钥匙。在档案中点击名字可追踪此人。"
+  zh-Hant: "例如 林澈 → 守塔人：借出鑰匙。在檔案中點選名字可追蹤此人。"
+memory.timeline:
+  en: Timeline
+  zh-CN: 时间线
+  zh-Hant: 時間線
+memory.clear:
+  en: Show all
+  zh-CN: 显示全部
+  zh-Hant: 顯示全部
+memory.empty:
+  en: No matching story cards here.
+  zh-CN: 当前位置前没有匹配的档案。
+  zh-Hant: 目前位置前沒有符合的檔案。
