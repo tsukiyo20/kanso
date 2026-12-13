@@ -506,15 +506,6 @@ fn sidebar(state: AppState, layout: Layout) -> View {
                 .gap(px(2.0))
                 .child(sync_row(sync_state, layout))
                 .child(settings_row(state, layout)),
-        )
-        .child(
-            text(move || t!("settings.version", version = env!("CARGO_PKG_VERSION")))
-                .px(px(space::SM))
-                .pt(px(10.0))
-                .font_family(mono_family())
-                .text_size(px(type_size::MICRO))
-                .letter_spacing(px(0.6))
-                .text_color(palette.quiet),
         );
     rail
 }
