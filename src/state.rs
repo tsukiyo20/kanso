@@ -45,6 +45,7 @@ use crate::preferences::{
     AppearanceMode, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, FONT_SIZE_STEP, Language,
     LayoutProfile, LineSpacing, ReaderPaper, ViewMode, parse_font_size,
 };
+use crate::script::Script;
 
 /// How old a cached remote catalog may be before opening checks it again.
 const CATALOG_CHECK_MS: i64 = 6 * 60 * 60 * 1000;
@@ -421,6 +422,8 @@ pub struct AppState {
     /// Whether the reader is hiding chrome bars for distraction-free focus.
     reader_immersive: Signal<bool>,
     /// The novel reader's prose font size, in points.
+    script: Signal<Script>,
+    converted: Signal<Option<Rc<(Script, String, String)>>>,
     reader_family: Signal<String>,
     reader_font_size: Signal<f32>,
     facing: Signal<bool>,
@@ -837,6 +840,8 @@ impl AppState {
             art_token: Rc::new(Cell::new(0)),
             typography_open: signal(false),
             reader_immersive: signal(false),
+            script: signal(Script::Original),
+            converted: signal(None),
             reader_family: signal(String::new()),
             reader_font_size: signal(reader_font_size),
             facing: signal(false),
@@ -976,6 +981,8 @@ impl AppState {
         if let Some((book, _)) = state.continue_reading() {
             state.select_book(&book.id);
         }
+        let convert = state.clone();
+        effect(move || convert.refresh_script());
         state.init_sync_services();
         state
     }
@@ -2479,7 +2486,7 @@ impl AppState {
             (TranslationDisplayMode::Bilingual, Some(t)) => {
                 kanso_ai::build_bilingual_text(source, &t)
             }
-            _ => source.clone(),
+            _ => self.display_source(source.clone()),
         };
         let page = self.pagination.get_untracked();
         if page.is_pending() || page.lines().is_empty() {
@@ -2517,6 +2524,54 @@ impl AppState {
         });
     }
 
+    pub fn script(&self) -> Script {
+        self.script.get()
+    }
+    pub fn set_script(&self, mode: Script) {
+        if let Some(o) = self.opened_untracked() {
+            self.stop_speech();
+            self.remember(&format!("script/{}", o.book.id.as_str()), mode.key());
+            self.script.set(mode);
+        }
+    }
+
+    fn refresh_script(&self) {
+        let mode = self.script.get();
+        let opened = self.opened();
+        self.converted.set(None);
+        if mode == Script::Original {
+            return;
+        }
+        let Some(o) = opened else {
+            return;
+        };
+        let Some(ChapterBody::Text(body)) = o.current().and_then(|c| c.body.as_ref()) else {
+            return;
+        };
+        let source = body.clone();
+        let ready = self.converted;
+        spawn(async move {
+            if let Ok(pair) = blocking(move || {
+                let result = mode.convert(&source);
+                (mode, source, result)
+            })
+            .await
+            {
+                ready.set(Some(Rc::new(pair)));
+            }
+        });
+    }
+
+    pub fn display_source(&self, body: String) -> String {
+        if let Some(pair) = self.converted.get()
+            && pair.0 == self.script()
+            && pair.1 == body
+        {
+            return pair.2.clone();
+        }
+        body
+    }
+
     pub fn reader_family(&self) -> String {
         self.reader_family.get()
     }
@@ -2537,6 +2592,9 @@ impl AppState {
                 .as_ref()
                 .and_then(|s| s.setting(key).ok().flatten())
         };
+        self.script.set(Script::from_key(
+            &setting(&format!("script/{}", id.as_str())).unwrap_or_default(),
+        ));
         self.reader_family
             .set(setting(&format!("family/{}", id.as_str())).unwrap_or_default());
         self.facing

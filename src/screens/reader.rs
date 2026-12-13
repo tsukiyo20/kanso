@@ -620,7 +620,7 @@ fn page(state: AppState, measure: f32, height: f32) -> View {
                     build_bilingual_text(&body, &translated)
                 }
                 (TranslationDisplayMode::Replace, Some(translated)) => translated,
-                _ => body,
+                _ => state.display_source(body),
             };
             if state.vertical() {
                 vertical_page(state.clone(), &displayed, prose_ink, measure, height)
@@ -1395,11 +1395,26 @@ fn typography_overlay(state: AppState) -> Vec<View> {
             false,
             move || reset.set_reader_family(""),
         ));
+    use crate::script::Script;
+    let mut scripts = view().w_full().flex_row().justify_between();
+    for (script, label) in [
+        (Script::Original, t!("reader.original_script")),
+        (Script::Simplified, "简体".into()),
+        (Script::Traditional, "繁體".into()),
+    ] {
+        let set = state.clone();
+        scripts = scripts.child(button::chip(
+            label.to_string(),
+            state.script() == script,
+            move || set.set_script(script),
+        ));
+    }
     let options = view()
         .w_full()
         .flex_col()
         .gap(px(space::XS))
-        .child(family_row);
+        .child(family_row)
+        .child(scripts);
     #[cfg(target_os = "macos")]
     let options = {
         let speech = state.clone();

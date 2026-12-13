@@ -1594,3 +1594,8 @@ comic.ink:
   en: Ink boost
   zh-CN: 墨色增强
   zh-Hant: 墨色增強
+
+reader.original_script:
+  en: As written
+  zh-CN: 原字形
+  zh-Hant: 原字形

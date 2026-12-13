@@ -12,6 +12,7 @@ mod pagination;
 mod preferences;
 mod samples;
 mod screens;
+mod script;
 mod source;
 #[cfg(target_os = "macos")]
 mod speech;
