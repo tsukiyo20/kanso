@@ -108,7 +108,7 @@ pub fn ai_settings_overlay(state: AppState) -> View {
                 .flex_col()
                 .gap(px(space::XS))
                 .child(field_label(t!("ai.provider").to_string()))
-                .child(segmented::group(AiProviderPreset::ALL.into_iter().map(
+                .child(segmented::group(AiProviderPreset::OPENAI.into_iter().map(
                     |preset| {
                         let pick = preset_state.clone();
                         segmented::text_item(preset.label(), config.preset == preset, move || {

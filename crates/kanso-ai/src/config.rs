@@ -1,5 +1,5 @@
 //! Configuration for local (Ollama, LM Studio, llama.cpp, MLX-LM) and custom
-//! OpenAI-compatible AI endpoints.
+//! OpenAI-compatible and Anthropic Messages endpoints.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,11 +16,13 @@ pub enum AiProviderPreset {
     LlamaCpp,
     /// Custom OpenAI-compatible endpoint (local or cloud).
     Custom,
+    /// Anthropic Messages or a compatible gateway.
+    Anthropic,
 }
 
 impl AiProviderPreset {
-    /// All presets in presentation order.
-    pub const ALL: [Self; 4] = [Self::Ollama, Self::LmStudio, Self::LlamaCpp, Self::Custom];
+    /// Presets that speak Chat Completions.
+    pub const OPENAI: [Self; 4] = [Self::Ollama, Self::LmStudio, Self::LlamaCpp, Self::Custom];
 
     /// Default API base URL for this preset.
     pub const fn default_url(self) -> &'static str {
@@ -28,6 +30,7 @@ impl AiProviderPreset {
             Self::Ollama => "http://127.0.0.1:11434/v1",
             Self::LmStudio => "http://127.0.0.1:1234/v1",
             Self::LlamaCpp => "http://127.0.0.1:8080/v1",
+            Self::Anthropic => "https://api.anthropic.com/v1",
             Self::Custom => "https://api.openai.com/v1",
         }
     }
@@ -38,7 +41,8 @@ impl AiProviderPreset {
             Self::Ollama => "Ollama",
             Self::LmStudio => "LM Studio",
             Self::LlamaCpp => "llama.cpp",
-            Self::Custom => "Custom",
+            Self::Custom => "OpenAI",
+            Self::Anthropic => "Anthropic",
         }
     }
 }
@@ -58,7 +62,7 @@ pub enum TranslationDisplayMode {
 
 impl TranslationDisplayMode {
     /// All display modes in segmented-control order.
-    pub const ALL: [Self; 3] = [Self::Off, Self::Bilingual, Self::Replace];
+    pub const OPENAI: [Self; 3] = [Self::Off, Self::Bilingual, Self::Replace];
 }
 
 /// Persisted AI engine settings.
@@ -67,9 +71,9 @@ pub struct AiConfig {
     /// Selected server preset.
     #[serde(default)]
     pub preset: AiProviderPreset,
-    /// OpenAI-compatible base URL (e.g. `http://127.0.0.1:11434/v1`).
+    /// API base URL (e.g. `http://127.0.0.1:11434/v1`).
     pub base_url: String,
-    /// Optional Bearer API key (not needed for local Ollama / LM Studio).
+    /// Optional API key (not needed for local Ollama / LM Studio).
     #[serde(default)]
     pub api_key: String,
     /// Model name used for novel translation & recaps (e.g. `qwen2.5:7b`).
@@ -94,6 +98,48 @@ impl Default for AiConfig {
 }
 
 impl AiConfig {
+    /// Whether this connection uses Messages instead of Chat Completions.
+    pub fn anthropic(&self) -> bool {
+        self.preset == AiProviderPreset::Anthropic
+    }
+
+    /// Accept a server root, a versioned API base, or a pasted completion URL.
+    /// Preserve custom gateway prefixes as supplied.
+    pub fn endpoint(&self, models: bool) -> Result<String, String> {
+        let raw = self.base_url.trim().trim_end_matches('/');
+        let host = raw
+            .strip_prefix("https://")
+            .or_else(|| raw.strip_prefix("http://"))
+            .ok_or("Expected an HTTP or HTTPS API URL")?;
+        if host.is_empty()
+            || host.starts_with('/')
+            || host.contains(['?', '#', '@'])
+            || host.contains(char::is_whitespace)
+        {
+            return Err("Invalid API URL".into());
+        }
+        let mut base = raw;
+        for suffix in ["/chat/completions", "/messages", "/models"] {
+            if let Some(prefix) = raw.strip_suffix(suffix) {
+                base = prefix;
+                break;
+            }
+        }
+        let version = if base[raw.len() - host.len()..].contains('/') {
+            ""
+        } else {
+            "/v1"
+        };
+        let path = if models {
+            "models"
+        } else if self.anthropic() {
+            "messages"
+        } else {
+            "chat/completions"
+        };
+        Ok(format!("{base}{version}/{path}"))
+    }
+
     /// Serializes config to JSON for SQLite settings storage.
     pub fn to_json(&self) -> Option<String> {
         serde_json::to_string(self).ok()

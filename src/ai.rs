@@ -1,23 +1,29 @@
-//! NSH network transport for Kanso's local/OpenAI-compatible AI engine.
-//!
-//! Connects [`kanso_ai`]'s pure request builders and parsers to NSH's native
-//! `fetch` runtime, working seamlessly with Ollama, LM Studio, llama.cpp,
-//! MLX-LM, and custom OpenAI-compatible endpoints across every platform.
+//! Native transport for OpenAI-compatible and Anthropic services.
 
 use kanso_ai::{
     AiConfig, ComicBubble, GlossaryEntry, build_comic_translation_request,
-    build_novel_translation_request, build_recap_request, chat_completions_url, models_url,
-    parse_chat_content, parse_comic_bubbles, parse_models_response,
+    build_novel_translation_request, build_recap_request, parse_chat_content, parse_comic_bubbles,
+    parse_models_response,
 };
 use nsh_core::prelude::*;
 
-/// Probes `GET /models` on the configured endpoint to list available local models.
-pub async fn probe_models(config: &AiConfig) -> Result<Vec<String>, String> {
-    let url = models_url(&config.base_url);
-    let mut req = HttpRequest::get(&url).header("Accept", "application/json");
-    if !config.api_key.trim().is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", config.api_key.trim()));
+fn authenticate(mut req: HttpRequest, config: &AiConfig) -> HttpRequest {
+    let key = config.api_key.trim();
+    if config.anthropic() {
+        req = req.header("anthropic-version", "2023-06-01");
+        if !key.is_empty() {
+            req = req.header("x-api-key", key.to_owned());
+        }
+    } else if !key.is_empty() {
+        req = req.header("Authorization", format!("Bearer {key}"));
     }
+    req.header("Accept", "application/json")
+}
+
+/// Lists models at the selected endpoint.
+pub async fn probe_models(config: &AiConfig) -> Result<Vec<String>, String> {
+    let url = config.endpoint(true)?;
+    let req = authenticate(HttpRequest::get(&url), config);
     let resp = fetch(req).await?;
     if !resp.ok() {
         return Err(format!("HTTP {} from {url}", resp.status()));
@@ -61,13 +67,11 @@ pub async fn generate_recap(
 }
 
 pub(crate) async fn post_chat(config: &AiConfig, json_body: String) -> Result<String, String> {
-    let url = chat_completions_url(&config.base_url);
-    let mut req = HttpRequest::post(&url, json_body.into_bytes())
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json");
-    if !config.api_key.trim().is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", config.api_key.trim()));
-    }
+    let url = config.endpoint(false)?;
+    let req = authenticate(
+        HttpRequest::post(&url, json_body.into_bytes()).header("Content-Type", "application/json"),
+        config,
+    );
     let resp = fetch(req).await?;
     let body = String::from_utf8_lossy(&resp.body);
     if !resp.ok() {
