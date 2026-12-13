@@ -44,6 +44,8 @@ pub fn modal_with_overlay(
         .on_press(backdrop_close)
         .transition_opacity()
         .duration(motion::BASE);
+    let width = width.min((window().width.0 - 24.).max(1.));
+    let height = height.min((window().height.0 - 64.).max(1.));
     let card = surface::modal(
         view()
             .w(px(width))

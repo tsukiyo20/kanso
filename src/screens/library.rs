@@ -2498,7 +2498,7 @@ fn detail_sheet(state: AppState) -> AnyElement {
     dialog::modal_with_overlay(
         t!("library.sheet_title").to_string(),
         660.0,
-        448.0,
+        if window().width.0 < 560. { 580. } else { 448. },
         move || close.close_detail(),
         content,
         crate::widgets::hero::flight(flight),
@@ -2507,6 +2507,45 @@ fn detail_sheet(state: AppState) -> AnyElement {
 }
 
 fn sheet_body_slot(state: AppState) -> View {
+    if window().width.0 < 560. {
+        return view()
+            .flex_1()
+            .min_h(px(0.))
+            .p(px(space::MD))
+            .child(dynamic(move || {
+                let Some((book, _)) = state.selected_book() else {
+                    return view().into_element();
+                };
+                let mut column = view().w_full().flex_col().gap(px(space::LG));
+                if !state.detail_editing() {
+                    column = column.child(
+                        view().w_full().items_center().py(px(space::SM)).child(
+                            view()
+                                .w(px(DETAIL_COVER))
+                                .h(px(cover_height(DETAIL_COVER)))
+                                .element_ref(&state.detail_cover())
+                                .rounded(px(radius::CONTROL))
+                                .shadow(cover_shadow())
+                                .overflow_hidden()
+                                .child(book_face(
+                                    book.clone(),
+                                    cover_tint(&book.title),
+                                    DETAIL_COVER,
+                                )),
+                        ),
+                    );
+                }
+                scroll()
+                    .w_full()
+                    .h_full()
+                    .child(column.child(sheet_body_copy(
+                        state.clone(),
+                        book,
+                        detail_position(&state),
+                    )))
+                    .into_element()
+            }));
+    }
     let cover_ref = state.detail_cover();
     let cover_state = state.clone();
     let copy_state = state;
@@ -3074,6 +3113,38 @@ fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -
                         move || confirm.remove_book(&remove_id),
                     )),
             );
+    }
+    if window().width.0 < 560. {
+        let go = state.clone();
+        let pct = state
+            .resume_fraction(&book.id)
+            .unwrap_or_else(|| progress_fraction(&book, progress));
+        return view()
+            .w_full()
+            .flex_none()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .p(px(space::MD))
+            .child(
+                text(format!("{:.0}%", pct * 100.))
+                    .text_color(palette.muted)
+                    .font_family(mono_family()),
+            )
+            .child(button::primary_ref(
+                if progress.is_some() {
+                    t!("library.continue_reading")
+                } else {
+                    t!("library.start_reading")
+                }
+                .to_string(),
+                None,
+                state.detail_continue(),
+                move || {
+                    go.dismiss_detail();
+                    go.open(book.id.clone());
+                },
+            ));
     }
     let shelf = state.clone();
     let continue_reading = state.clone();

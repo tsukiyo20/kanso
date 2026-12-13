@@ -1170,7 +1170,7 @@ fn note_preview_overlay(state: AppState) -> View {
         .absolute()
         .top(px(titlebar::inset() + 56.0))
         .right(px(24.0))
-        .w(px(320.0))
+        .w(px(320.0_f32.min((window().width.0 - 36.).max(1.))))
         .z_index(116)
         .child(card)
 }
@@ -1250,7 +1250,14 @@ fn selection_bar_overlay(state: AppState) -> View {
         .z_index(115)
         .items_center()
         .pointer_events(PointerEvents::BoxNone)
-        .child(bar)
+        .child(if window().width.0 < 600. {
+            view()
+                .w(px((window().width.0 - 24.).max(1.)))
+                .h(px(46.))
+                .child(scroll().horizontal().w_full().child(bar))
+        } else {
+            view().child(bar)
+        })
 }
 
 /// The page number at the foot of the page.
@@ -1533,7 +1540,7 @@ fn typography_overlay(state: AppState) -> Vec<View> {
         .absolute()
         .top(px(titlebar::inset() + 54.0))
         .right(px(20.0))
-        .w(px(286.0))
+        .w(px(286.0_f32.min((window().width.0 - 36.).max(1.))))
         .z_index(121)
         .bottom(px(14.))
         .child(scroll().w_full().child(card));
@@ -1729,7 +1736,7 @@ fn note_composer_overlay(state: AppState) -> Vec<View> {
         .absolute()
         .top(px(titlebar::inset() + 56.0))
         .right(px(20.0))
-        .w(px(360.0))
+        .w(px(360.0_f32.min((window().width.0 - 36.).max(1.))))
         .z_index(121)
         .child(card);
     vec![backdrop, panel]
@@ -1907,7 +1914,7 @@ fn search_overlay(state: AppState) -> Vec<View> {
         .absolute()
         .top(px(titlebar::inset() + 56.0))
         .right(px(20.0))
-        .w(px(368.0))
+        .w(px(368.0_f32.min((window().width.0 - 36.).max(1.))))
         .z_index(121)
         .child(card);
     vec![backdrop, panel]
@@ -2073,7 +2080,7 @@ fn contents_overlay(state: AppState) -> Vec<View> {
         .top(px(titlebar::inset() + 12.0))
         .left(px(12.0))
         .bottom(px(12.0))
-        .w(px(352.0))
+        .w(px(352.0_f32.min((window().width.0 - 24.).max(1.))))
         .z_index(121)
         .child(drawer);
     vec![backdrop, panel]
@@ -2800,8 +2807,7 @@ fn ai_popover_overlay(state: AppState) -> View {
     let open_settings = state.clone();
 
     let mut card = view()
-        .w(px(340.0))
-        .max_h(px(560.0))
+        .w(px(340.0_f32.min((window().width.0 - 36.).max(1.))))
         .rounded(px(radius::CARD))
         .bg(palette.card)
         .border_1()
@@ -3095,8 +3101,15 @@ fn ai_popover_overlay(state: AppState) -> View {
             view()
                 .absolute()
                 .top(px(titlebar::inset() + 52.0))
-                .right(px(20.0))
-                .child(card),
+                .right(px(16.0))
+                .max_h(px(
+                    (window().height.0 - titlebar::inset() - 76.).clamp(80., 580.)
+                ))
+                .child(
+                    scroll()
+                        .w(px(340.0_f32.min((window().width.0 - 36.).max(1.))))
+                        .child(card),
+                ),
         )
 }
 
@@ -3112,13 +3125,16 @@ fn closing_page(state: AppState) -> View {
     let dismiss = state.clone();
     let home = state.clone();
     let reflect = state.clone();
-    let mut actions = view()
-        .flex_row()
-        .gap(px(space::SM))
-        .items_center()
-        .child(button::ghost(t!("reader.library").to_string(), move || {
-            home.close()
-        }));
+    let mut actions = (if window().width.0 < 460. {
+        view().flex_col()
+    } else {
+        view().flex_row()
+    })
+    .gap(px(space::SM))
+    .items_center()
+    .child(button::ghost(t!("reader.library").to_string(), move || {
+        home.close()
+    }));
     if !state.current_has_images() {
         actions = actions.child(button::secondary(
             t!("reader.reflect").to_string(),
@@ -3147,7 +3163,7 @@ fn closing_page(state: AppState) -> View {
         .child(
             view()
                 .w_full()
-                .max_w(px(440.))
+                .max_w(px(440.0_f32.min((window().width.0 - 24.).max(1.))))
                 .rounded(px(radius::CARD))
                 .bg(p.card)
                 .p(px(space::XL))
@@ -3261,7 +3277,7 @@ fn ai_recap_overlay(state: AppState) -> View {
         .on_press(move || close_bg.close_ai_recap())
         .child(
             view()
-                .w(px(500.0))
+                .w(px(500.0_f32.min((window().width.0 - 24.).max(1.))))
                 .max_w(px(540.0))
                 .rounded(px(radius::CARD))
                 .bg(palette.card)
