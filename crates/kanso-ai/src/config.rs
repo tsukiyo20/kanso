@@ -118,18 +118,15 @@ impl AiConfig {
         {
             return Err("Invalid API URL".into());
         }
-        let mut base = raw;
+        let mut path = host.find('/').map_or("", |i| &host[i..]);
+        let root = &raw[..raw.len() - path.len()];
         for suffix in ["/chat/completions", "/messages", "/models"] {
-            if let Some(prefix) = raw.strip_suffix(suffix) {
-                base = prefix;
+            if let Some(prefix) = path.strip_suffix(suffix) {
+                path = prefix;
                 break;
             }
         }
-        let version = if base[raw.len() - host.len()..].contains('/') {
-            ""
-        } else {
-            "/v1"
-        };
+        let base = if path.is_empty() { "/v1" } else { path };
         let path = if models {
             "models"
         } else if self.anthropic() {
@@ -137,7 +134,7 @@ impl AiConfig {
         } else {
             "chat/completions"
         };
-        Ok(format!("{base}{version}/{path}"))
+        Ok(format!("{root}{base}/{path}"))
     }
 
     /// Serializes config to JSON for SQLite settings storage.

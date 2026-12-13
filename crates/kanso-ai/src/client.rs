@@ -350,6 +350,8 @@ mod protocol_tests {
             );
             assert_eq!(c.endpoint(true).unwrap(), "https://example.org/v1/models");
         }
+        c.base_url = "http://models".into();
+        assert_eq!(c.endpoint(false).unwrap(), "http://models/v1/messages");
         c.base_url = "https://example.org?key=abc".into();
         assert!(c.endpoint(false).is_err());
     }
