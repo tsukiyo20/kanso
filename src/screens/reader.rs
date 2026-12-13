@@ -548,7 +548,7 @@ fn vertical_page(state: AppState, body: &str, ink: AdaptiveColor, width: f32, he
                     .text_size(px(size))
                     .line_height(px(stride))
                     .text_color(ink)
-                    .font_family(book_family()),
+                    .font_family(crate::theme::prose_family(&state.reader_family())),
             ),
         );
     }
@@ -842,6 +842,7 @@ fn text_column(
     let moving = state.clone();
     let up = state.clone();
     let bg_state = state.clone();
+    let family = crate::theme::prose_family(&state.reader_family());
     let badge_state = state;
 
     view()
@@ -939,7 +940,7 @@ fn text_column(
                 }))
                 .child(
                     text(body)
-                        .font_family(book_family())
+                        .font_family(family)
                         .text_size(px(font_size))
                         .line_height(px(line_height))
                         .text_indent(px(indent))
@@ -1367,6 +1368,33 @@ fn typography_overlay(state: AppState) -> Vec<View> {
         ));
     }
 
+    let family = state.clone();
+    let set = state.clone();
+    let reset = state.clone();
+    let family_row = view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .gap(px(space::XS))
+        .child(
+            input()
+                .flex_1()
+                .test_id("reader-family")
+                .value(move || family.reader_family())
+                .placeholder(t!("reader.family_hint"))
+                .text_size(px(type_size::CAPTION))
+                .text_color(palette.ink)
+                .px(px(8.))
+                .py(px(6.))
+                .rounded(px(radius::CONTROL))
+                .bg(palette.well)
+                .on_submit(move |name: &str| set.set_reader_family(name)),
+        )
+        .child(button::chip(
+            t!("reader.family_reset").to_string(),
+            false,
+            move || reset.set_reader_family(""),
+        ));
     let card = surface::overlay(
         view()
             .w_full()
@@ -1382,6 +1410,7 @@ fn typography_overlay(state: AppState) -> Vec<View> {
                     .text_color(palette.ink),
             )
             .child(profiles)
+            .child(family_row)
             .child(button::chip(
                 t!("reader.vertical").to_string(),
                 state.vertical(),
@@ -1472,7 +1501,8 @@ fn typography_overlay(state: AppState) -> Vec<View> {
         .right(px(20.0))
         .w(px(286.0))
         .z_index(121)
-        .child(card);
+        .bottom(px(14.))
+        .child(scroll().w_full().child(card));
     vec![backdrop, panel]
 }
 

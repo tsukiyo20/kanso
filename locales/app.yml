@@ -1546,3 +1546,12 @@ library.last_read_excerpt:
   en: Where you left off
   zh-CN: 上次读到
   zh-Hant: 上次讀到
+
+reader.family_hint:
+  en: Installed font name ↵
+  zh-CN: 输入本机字体名，回车应用
+  zh-Hant: 輸入本機字型名，按返回鍵套用
+reader.family_reset:
+  en: Default font
+  zh-CN: 默认字体
+  zh-Hant: 預設字型

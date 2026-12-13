@@ -421,6 +421,7 @@ pub struct AppState {
     /// Whether the reader is hiding chrome bars for distraction-free focus.
     reader_immersive: Signal<bool>,
     /// The novel reader's prose font size, in points.
+    reader_family: Signal<String>,
     reader_font_size: Signal<f32>,
     facing: Signal<bool>,
     vertical: Signal<bool>,
@@ -825,6 +826,7 @@ impl AppState {
             art_token: Rc::new(Cell::new(0)),
             typography_open: signal(false),
             reader_immersive: signal(false),
+            reader_family: signal(String::new()),
             reader_font_size: signal(reader_font_size),
             facing: signal(false),
             vertical: signal(false),
@@ -2419,12 +2421,28 @@ impl AppState {
         self.save_layout();
     }
 
+    pub fn reader_family(&self) -> String {
+        self.reader_family.get()
+    }
+
+    pub fn set_reader_family(&self, name: &str) {
+        let Some(o) = self.opened.get_untracked() else {
+            return;
+        };
+        let family = crate::theme::clean_family(name);
+        self.remember(&format!("family/{}", o.book.id.as_str()), &family);
+        self.reader_family.set(family);
+        self.text_layout_epoch.update(|v| *v = v.wrapping_add(1));
+    }
+
     fn restore_layout(&self, id: &BookId) {
         let setting = |key: &str| {
             self.store
                 .as_ref()
                 .and_then(|s| s.setting(key).ok().flatten())
         };
+        self.reader_family
+            .set(setting(&format!("family/{}", id.as_str())).unwrap_or_default());
         self.facing
             .set(setting(&format!("facing/{}", id.as_str())).as_deref() == Some("1"));
         self.vertical

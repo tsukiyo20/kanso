@@ -23,6 +23,33 @@ pub fn book_family() -> &'static str {
     FAMILY.get_or_init(|| format!("{}, serif", BOOK.family))
 }
 
+/// Accept a single installed family name, retaining the bundled fallback.
+pub fn clean_family(name: &str) -> String {
+    name.split(',')
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect()
+}
+pub fn prose_family(name: &str) -> String {
+    if name.is_empty() {
+        book_family().to_owned()
+    } else {
+        format!("{name}, {}", book_family())
+    }
+}
+
+#[test]
+fn custom_family_always_keeps_the_book_face() {
+    assert_eq!(clean_family("  Songti  SC, Arial"), "Songti SC");
+    assert_eq!(prose_family(""), book_family());
+    assert!(prose_family("宋体").ends_with(book_family()));
+}
+
 /// Display type: Apple's New York, with Songti for CJK, and the book face
 /// as the last resort.
 pub fn display_family() -> &'static str {
