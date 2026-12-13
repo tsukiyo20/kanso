@@ -10,6 +10,10 @@ use nsh_core::prelude::*;
 /// One icon in the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
+    /// Novel category.
+    Novel,
+    /// Comic category.
+    Comic,
     /// A magnifier.
     Search,
     /// A plus.
@@ -48,6 +52,8 @@ impl Glyph {
     /// The SVG document of the icon.
     fn markup(self) -> &'static str {
         match self {
+            Self::Novel => include_str!("../../assets/icons/novel.svg"),
+            Self::Comic => include_str!("../../assets/icons/comic.svg"),
             Self::Search => include_str!("../../assets/icons/search.svg"),
             Self::Plus => include_str!("../../assets/icons/plus.svg"),
             Self::Globe => include_str!("../../assets/icons/globe.svg"),

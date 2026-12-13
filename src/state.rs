@@ -180,10 +180,10 @@ pub enum ShelfFilter {
     /// Every book.
     #[default]
     All,
-    /// Books the reader has started and not finished.
-    Reading,
-    /// Books whose last chapter the reader reached.
-    Finished,
+    /// Prose, including web novels.
+    Novels,
+    /// Fixed-page books and comics.
+    Comics,
     /// Books imported from this machine.
     Local,
     /// Books read from online sources (or cached from one).
@@ -1877,7 +1877,7 @@ impl AppState {
                     book.series.as_deref() == Some(query.trim())
                 } else {
                     matches(book, query)
-                }) && visible_in(filter, book, library.progress(&book.id))
+                }) && visible_in(filter, book)
             })
             .cloned()
             .collect();
@@ -1912,14 +1912,8 @@ impl AppState {
         self.library
             .get()
             .books()
-            .filter(|book| self.shows(filter, book))
+            .filter(|book| visible_in(filter, book))
             .count()
-    }
-
-    /// Whether `filter` shows `book`.
-    fn shows(&self, filter: ShelfFilter, book: &Book) -> bool {
-        let library = self.library.get();
-        visible_in(filter, book, library.progress(&book.id))
     }
 
     /// The selected book's place in the visible list, clamped when a
@@ -8018,13 +8012,12 @@ fn group_volumes(books: &mut [Book]) {
     books.sort_by_key(|b| order[&b.id]);
 }
 
-/// Whether a shelf filter shows `book`, given the reader's place in it.
-fn visible_in(filter: ShelfFilter, book: &Book, progress: Option<&ReadingProgress>) -> bool {
-    let finished = progress.is_some_and(|progress| progress.finished);
+/// Category membership is independent of reading progress.
+fn visible_in(filter: ShelfFilter, book: &Book) -> bool {
     match filter {
         ShelfFilter::All => true,
-        ShelfFilter::Reading => progress.is_some() && !finished,
-        ShelfFilter::Finished => finished,
+        ShelfFilter::Novels => book.format.media() == kanso_core::MediaKind::Text,
+        ShelfFilter::Comics => book.format.media() == kanso_core::MediaKind::Comic,
         ShelfFilter::Local => matches!(book.source, BookSource::Local { .. }),
         ShelfFilter::Remote => matches!(book.format, BookFormat::Web),
     }
@@ -8361,21 +8354,17 @@ mod tests {
     }
 
     #[test]
-    fn the_shelf_filters_by_progress_and_source() {
+    fn the_shelf_filters_by_media_and_source() {
+        use BookFormat::*;
         let mut local = book("A Local Book", None);
-        local.chapter_count = 4;
-        let reading = ReadingProgress::text(1, 0, 0);
-        assert!(visible_in(ShelfFilter::Reading, &local, Some(&reading)));
-        assert!(!visible_in(ShelfFilter::Finished, &local, Some(&reading)));
-        assert!(visible_in(ShelfFilter::Local, &local, None));
-        assert!(!visible_in(ShelfFilter::Remote, &local, None));
-
-        let mut finished = ReadingProgress::text(3, 0, 0);
-        assert!(visible_in(ShelfFilter::Reading, &local, Some(&finished)));
-        finished.finished = true;
-        assert!(!visible_in(ShelfFilter::Reading, &local, Some(&finished)));
-        assert!(visible_in(ShelfFilter::Finished, &local, Some(&finished)));
-
+        assert!(visible_in(ShelfFilter::Local, &local));
+        assert!(!visible_in(ShelfFilter::Remote, &local));
+        for format in [Text, Epub, Web, Cbz, Cb7, Cbr, Pdf, Folder] {
+            local.format = format;
+            let novel = matches!(format, Text | Epub | Web);
+            assert_eq!(visible_in(ShelfFilter::Novels, &local), novel);
+            assert_eq!(visible_in(ShelfFilter::Comics, &local), !novel);
+        }
         let remote = Book::new(
             "remote:demo:1",
             "A Web Book",
@@ -8387,9 +8376,9 @@ mod tests {
             },
             0,
         );
-        assert!(visible_in(ShelfFilter::Remote, &remote, None));
-        assert!(!visible_in(ShelfFilter::Local, &remote, None));
-        assert!(!visible_in(ShelfFilter::Reading, &remote, None));
+        assert!(visible_in(ShelfFilter::Remote, &remote));
+        assert!(!visible_in(ShelfFilter::Local, &remote));
+        assert!(visible_in(ShelfFilter::Novels, &remote));
     }
 
     #[test]

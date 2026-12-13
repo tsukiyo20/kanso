@@ -224,11 +224,7 @@ fn phone_bar(state: AppState, layout: Layout) -> View {
         .px(px(10.))
         .py(px(6.))
         .bg(palette().paper);
-    for filter in [
-        ShelfFilter::All,
-        ShelfFilter::Reading,
-        ShelfFilter::Finished,
-    ] {
+    for filter in [ShelfFilter::All, ShelfFilter::Novels, ShelfFilter::Comics] {
         bar = bar.child(nav_item(state.clone(), filter, layout));
     }
     bar.child(button::rail_action(
@@ -421,11 +417,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
     let width = layout.rail;
 
     let mut nav = view().flex_col().gap(px(1.0));
-    for filter in [
-        ShelfFilter::All,
-        ShelfFilter::Reading,
-        ShelfFilter::Finished,
-    ] {
+    for filter in [ShelfFilter::All, ShelfFilter::Novels, ShelfFilter::Comics] {
         nav = nav.child(nav_item(state.clone(), filter, layout));
     }
     let mut sources = view().flex_col().gap(px(1.0));
@@ -551,8 +543,8 @@ fn nav_item(state: AppState, filter: ShelfFilter, layout: Layout) -> impl IntoEl
     let pick = state;
     let glyph = match filter {
         ShelfFilter::All => Glyph::Library,
-        ShelfFilter::Reading => Glyph::Bookmark,
-        ShelfFilter::Finished => Glyph::Check,
+        ShelfFilter::Novels => Glyph::Novel,
+        ShelfFilter::Comics => Glyph::Comic,
         ShelfFilter::Local => Glyph::Laptop,
         ShelfFilter::Remote => Glyph::Globe,
     };
@@ -2360,13 +2352,13 @@ fn empty_state(state: AppState, layout: Layout, whole_library: bool) -> View {
         (t!("library.empty_title"), t!("library.empty_body"))
     } else if query.trim().is_empty() {
         match state.filter() {
-            ShelfFilter::Reading => (
-                t!("library.empty_reading_title"),
-                t!("library.empty_reading_body"),
+            ShelfFilter::Novels => (
+                t!("library.empty_novels_title"),
+                t!("library.empty_novels_body"),
             ),
-            ShelfFilter::Finished => (
-                t!("library.empty_finished_title"),
-                t!("library.empty_finished_body"),
+            ShelfFilter::Comics => (
+                t!("library.empty_comics_title"),
+                t!("library.empty_comics_body"),
             ),
             ShelfFilter::Local => (
                 t!("library.empty_local_title"),
@@ -3270,8 +3262,8 @@ fn notice_toast(state: AppState) -> View {
 fn filter_name(filter: ShelfFilter) -> String {
     match filter {
         ShelfFilter::All => t!("nav.all"),
-        ShelfFilter::Reading => t!("nav.reading"),
-        ShelfFilter::Finished => t!("nav.finished"),
+        ShelfFilter::Novels => t!("nav.novels"),
+        ShelfFilter::Comics => t!("nav.comics"),
         ShelfFilter::Local => t!("nav.local"),
         ShelfFilter::Remote => t!("nav.online"),
     }

@@ -30,7 +30,7 @@ The [reading guide in Chinese](docs/reading-guide.zh-CN.md) covers sample storie
 - **Local Library & Formats**
   - Imports **TXT** (UTF-8, UTF-16, GB18030), **EPUB 2/3**, and **CBZ** comic archives in the background via the native file picker.
   - Persistent **SQLite** library, reading progress, and extracted cover cache — re-importing updates entries cleanly without duplicates.
-  - Instant search (`⌘F`), library filters (All, Reading, Finished, Local, Online), sorting, and book management actions (Mark Finished, Reset Progress, Remove).
+  - Instant search (`⌘F`), library filters (All, Novels, Comics, Local, Online), sorting, and book management actions (Mark Finished, Reset Progress, Remove).
 - **Paginated Novel Reader & Off-Thread Comic Reader**
   - **Novels**: Crisp pagination that preserves your reading offset across window resizes and reopens, bundled CJK serif face (`Noto Serif SC` GB 2312 subset), Apple Books–style `Aa` typography popover (font size, line spacing, paper tint), left-aligned chapter TOC, and distraction-free focus mode.
   - **Comics**: Off-main-thread CBZ decoding with next-spread prefetching, single-page / LTR & RTL double-page spread / vertical-strip modes, pinch/button zoom, and pan.

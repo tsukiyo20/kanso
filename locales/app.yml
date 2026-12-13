@@ -13,14 +13,14 @@ nav.all:
   en: All Books
   zh-CN: 全部书籍
   zh-Hant: 全部書籍
-nav.reading:
-  en: Reading Now
-  zh-CN: 在读
-  zh-Hant: 在讀
-nav.finished:
-  en: Finished
-  zh-CN: 已读完
-  zh-Hant: 已讀完
+nav.novels:
+  en: Novels
+  zh-CN: 小说
+  zh-Hant: 小說
+nav.comics:
+  en: Comics
+  zh-CN: 漫画
+  zh-Hant: 漫畫
 nav.sources:
   en: SOURCES
   zh-CN: 来源
@@ -58,22 +58,22 @@ library.no_books:
   en: No books yet
   zh-CN: 还没有书
   zh-Hant: 還沒有書
-library.empty_reading_title:
-  en: No books in progress
-  zh-CN: 没有在读的书
-  zh-Hant: 沒有在讀的書
-library.empty_reading_body:
-  en: Open a book and it will wait for you here.
-  zh-CN: 打开一本书，它就会在这里等你。
-  zh-Hant: 開啟一本書，它就會在這裡等你。
-library.empty_finished_title:
-  en: No finished books
-  zh-CN: 还没有读完的书
-  zh-Hant: 還沒有讀完的書
-library.empty_finished_body:
-  en: Books you finish will be kept here.
-  zh-CN: 读完的书会收在这里。
-  zh-Hant: 讀完的書會收在這裡。
+library.empty_novels_title:
+  en: No novels yet
+  zh-CN: 还没有小说
+  zh-Hant: 還沒有小說
+library.empty_novels_body:
+  en: Import a TXT or EPUB file, or add a web novel.
+  zh-CN: 导入 TXT、EPUB 文件，或添加网络小说。
+  zh-Hant: 匯入 TXT、EPUB 檔案，或新增網路小說。
+library.empty_comics_title:
+  en: No comics yet
+  zh-CN: 还没有漫画
+  zh-Hant: 還沒有漫畫
+library.empty_comics_body:
+  en: Import a comic archive, PDF or image folder.
+  zh-CN: 导入漫画压缩包、PDF 或图片文件夹。
+  zh-Hant: 匯入漫畫壓縮檔、PDF 或圖片資料夾。
 library.empty_local_title:
   en: No local books
   zh-CN: 还没有本机书籍
