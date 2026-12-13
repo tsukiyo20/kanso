@@ -95,6 +95,14 @@ impl Default for Comic {
 }
 
 impl Comic {
+    /// The strip scrolls independently of the page used for its initial jump.
+    pub fn at_scroll(mut self, first: usize) -> Self {
+        if self.mode == ComicMode::Strip {
+            self.page = first;
+        }
+        self
+    }
+
     /// Shows `page` of `total`, clamped to the chapter.
     pub fn open_at(&mut self, page: usize, total: usize) {
         self.page = page.min(total.saturating_sub(1));
@@ -636,6 +644,26 @@ mod tests {
         assert_eq!(comic.page, 2);
         comic.open_at(9, 0);
         assert_eq!(comic.page, 0);
+    }
+
+    #[test]
+    fn strip_actions_follow_the_viewport_but_other_modes_keep_their_page() {
+        let strip = Comic {
+            mode: ComicMode::Strip,
+            page: 1,
+            ..Comic::default()
+        };
+        assert_eq!(strip.at_scroll(7).step(1, 10), Some(8));
+        assert_eq!(strip.at_scroll(7).step(-1, 10), Some(6));
+        assert_eq!(
+            Comic {
+                mode: ComicMode::Single,
+                ..strip
+            }
+            .at_scroll(7)
+            .page,
+            1
+        );
     }
 
     #[test]

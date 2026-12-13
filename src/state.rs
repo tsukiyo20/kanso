@@ -1453,12 +1453,12 @@ impl AppState {
 
     /// How the open comic is shown and where the reader is in it.
     pub fn comic(&self) -> Comic {
-        self.comic.get()
+        self.comic.get().at_scroll(self.strip_page.get())
     }
 
     /// The open comic, for an event listener: reading it subscribes nothing.
     pub fn comic_untracked(&self) -> Comic {
-        self.comic.get_untracked()
+        self.comic.get_untracked().at_scroll(self.strip_page.get())
     }
 
     /// The decoded pages of the current comic view.
@@ -4442,8 +4442,8 @@ impl AppState {
                 comic.open_at(page, total);
                 self.comic.set(comic);
             }
-            self.refresh_chapter_ai_cache();
             self.show_comic();
+            self.refresh_chapter_ai_cache();
             self.remember_here();
             return;
         }
@@ -4720,7 +4720,7 @@ impl AppState {
         let chapter = opened.chapter;
         let marks = self.bookmarks.get();
         if self.current_is_comic() {
-            let page = self.comic.get().page;
+            let page = self.comic().page;
             return marks.into_iter().find(|mark| {
                 mark.chapter == chapter
                     && matches!(mark.position, Position::Page { index } if index == page)
@@ -5270,7 +5270,7 @@ impl AppState {
             return;
         }
         let (position, label) = if self.current_is_comic() {
-            let page = self.comic.get_untracked().page;
+            let page = self.comic_untracked().page;
             (
                 Position::Page { index: page },
                 t!(
@@ -6238,6 +6238,7 @@ impl AppState {
             self.comic.set(comic);
         }
         if comic.mode == ComicMode::Strip {
+            self.strip_page.set(comic.page);
             self.prepare_strip(path, &pages);
             return;
         }
@@ -6297,7 +6298,7 @@ impl AppState {
             return;
         };
         let total = pages.len();
-        let comic = self.comic.get_untracked();
+        let comic = self.comic_untracked();
         let next = if comic.mode == ComicMode::Spread {
             let Some(sizes) = self.strip_sizes.get_untracked() else {
                 return;
@@ -6392,7 +6393,12 @@ impl AppState {
 
     /// Shows the comic as `mode` shows it.
     pub fn set_comic_mode(&self, mode: ComicMode) {
+        let current = self.comic_untracked();
+        if current.mode == mode {
+            return;
+        }
         self.comic.update(|comic| {
+            comic.page = current.page;
             comic.mode = mode;
             comic.pan = (0.0, 0.0);
         });
@@ -6423,6 +6429,7 @@ impl AppState {
             && self.strip_page.get() != first
         {
             self.strip_page.set(first);
+            self.load_cached_comic_bubbles(first);
             self.remember_here();
         }
         let Some(opened) = self.opened.get_untracked() else {
@@ -7188,7 +7195,7 @@ impl AppState {
         if self.current_is_comic() {
             self.translated_chapter.set(None);
             self.comic_bubbles.set(HashMap::new());
-            let page = self.comic.get_untracked().page;
+            let page = self.comic_untracked().page;
             self.load_cached_comic_bubbles(page);
             return;
         }
@@ -7408,7 +7415,7 @@ impl AppState {
         else {
             return;
         };
-        let page_index = self.comic.get_untracked().page;
+        let page_index = self.comic_untracked().page;
         let Some(page) = pages.get(page_index).cloned() else {
             return;
         };
