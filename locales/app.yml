@@ -1541,3 +1541,8 @@ ai.require_original:
   en: Switch to the original text to add a bookmark or note.
   zh-CN: 请先切回原文，再添加书签或笔记。
   zh-Hant: 請先切回原文，再新增書籤或筆記。
+
+library.last_read_excerpt:
+  en: Where you left off
+  zh-CN: 上次读到
+  zh-Hant: 上次讀到

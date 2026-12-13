@@ -1083,7 +1083,9 @@ fn catalog_copy(
     } else {
         32.0
     };
-    let fraction = progress_fraction(&book, progress.as_ref());
+    let fraction = state
+        .resume_fraction(&book.id)
+        .unwrap_or_else(|| progress_fraction(&book, progress.as_ref()));
     let percent = (fraction * 100.0).round() as i32;
     let started = progress.is_some();
     let author = author_line(&book);
@@ -1881,7 +1883,9 @@ fn archive_detail(
 ) -> View {
     let palette = palette();
     let excerpt = state.excerpt(&book);
-    let fraction = progress_fraction(&book, progress.as_ref());
+    let fraction = state
+        .resume_fraction(&book.id)
+        .unwrap_or_else(|| progress_fraction(&book, progress.as_ref()));
     let percent = (fraction * 100.0).round() as i32;
     let started = progress.is_some();
     let chapter = chapter_line(&book, progress.as_ref());
@@ -3012,7 +3016,9 @@ fn sheet_foot(state: AppState, book: Book, progress: Option<&ReadingProgress>) -
     let shelf = state.clone();
     let continue_reading = state.clone();
     let id = book.id.clone();
-    let fraction = progress_fraction(&book, progress);
+    let fraction = state
+        .resume_fraction(&book.id)
+        .unwrap_or_else(|| progress_fraction(&book, progress));
     let percent = (fraction * 100.0).round() as i32;
     let chapter = chapter_line(&book, progress);
     view()

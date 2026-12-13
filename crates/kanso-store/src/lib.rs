@@ -136,6 +136,13 @@ CREATE TABLE IF NOT EXISTS progress (
     updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reading_previews (
+    book_id TEXT PRIMARY KEY NOT NULL REFERENCES progress(book_id) ON DELETE CASCADE,
+    updated_at INTEGER NOT NULL,
+    fraction REAL NOT NULL,
+    excerpt TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS remote_catalogs (
     book_id TEXT PRIMARY KEY NOT NULL REFERENCES books(id) ON DELETE CASCADE,
     catalog_url TEXT NOT NULL,
@@ -422,6 +429,19 @@ impl Store {
             )
             .map_err(database)?;
         Ok(())
+    }
+
+    /// A short local preview tied to exactly one revision of a saved place.
+    pub fn set_preview(&self, id: &BookId, at: i64, fraction: f32, excerpt: &str) -> Result<()> {
+        self.connection()?.execute("INSERT OR REPLACE INTO reading_previews
+            SELECT book_id, updated_at, ?3, substr(?4,1,80) FROM progress WHERE book_id=?1 AND updated_at=?2",
+            params![id.as_str(),at,fraction,excerpt]).map_err(database)?;
+        Ok(())
+    }
+
+    pub fn preview(&self, id: &BookId) -> Result<Option<(f32, String)>> {
+        self.connection()?.query_row("SELECT fraction,excerpt FROM reading_previews JOIN progress USING(book_id,updated_at) WHERE book_id=?1",
+        [id.as_str()],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(database)
     }
 
     /// Clears the reader's saved place for `id`, leaving the book on the shelf.
@@ -1234,6 +1254,27 @@ mod tests {
         p.finished = false;
         store.set_progress(&id, p).unwrap();
         assert_eq!(store.load().unwrap().in_progress().len(), 1);
+    }
+
+    #[test]
+    fn preview_tracks_only_the_current_place() {
+        let (_dir, store) = store();
+        let id = BookId::from("a");
+        store.upsert_book(library().get(&id).unwrap()).unwrap();
+        store
+            .set_progress(&id, ReadingProgress::text(0, 10, 1))
+            .unwrap();
+        store.set_preview(&id, 1, 0.5, &"雨".repeat(96)).unwrap();
+        assert_eq!(store.preview(&id).unwrap(), Some((0.5, "雨".repeat(80))));
+        store
+            .set_progress(&id, ReadingProgress::text(0, 20, 2))
+            .unwrap();
+        assert_eq!(store.preview(&id).unwrap(), None);
+        store.clear_progress(&id).unwrap();
+        store
+            .set_progress(&id, ReadingProgress::text(0, 10, 1))
+            .unwrap();
+        assert_eq!(store.preview(&id).unwrap(), None);
     }
 
     #[test]

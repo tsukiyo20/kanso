@@ -2453,9 +2453,21 @@ impl AppState {
         self.reader_paper.set(profile.2);
     }
 
+    pub fn resume_fraction(&self, id: &BookId) -> Option<f32> {
+        self.store.as_ref()?.preview(id).ok().flatten().map(|p| p.0)
+    }
+
     /// A sentence from the first cached chapter of `book`, for the shelf's
     /// reading note. Books whose text is not cached have none.
     pub fn excerpt(&self, book: &Book) -> Option<Excerpt> {
+        if let Some((_, text)) = self.store.as_ref()?.preview(&book.id).ok().flatten()
+            && !text.is_empty()
+        {
+            return Some(Excerpt {
+                text,
+                cite: t!("library.last_read_excerpt").to_string(),
+            });
+        }
         if let Some(cached) = self.excerpts.borrow().get(&book.id) {
             return cached.clone();
         }
@@ -6725,6 +6737,16 @@ impl AppState {
         if library.set_progress(&opened.book.id, progress) {
             self.library.set(library);
             self.save_progress(&opened.book.id, progress);
+            if !progress.finished
+                && let Some(store) = &self.store
+            {
+                let (fraction, excerpt) = resume_preview(&opened.chapters, chapter, position);
+                if let Err(e) =
+                    store.set_preview(&opened.book.id, progress.updated_at, fraction, &excerpt)
+                {
+                    log::warn!("reading preview: {e}");
+                }
+            }
         }
     }
 
@@ -7972,6 +7994,49 @@ fn before_offset(body: &str, offset: u32) -> &str {
     &body[..end]
 }
 
+fn resume_preview(chapters: &[OpenedChapter], chapter: usize, position: Position) -> (f32, String) {
+    let mut text = String::new();
+    let part = match (
+        chapters.get(chapter).and_then(|c| c.body.as_ref()),
+        position,
+    ) {
+        (Some(ChapterBody::Images(pages)), Position::Page { index }) => {
+            index as f32 / pages.len().max(1) as f32
+        }
+        (Some(ChapterBody::Text(body)), Position::Text { utf16_offset }) => {
+            for (i, c) in chapters.iter().enumerate().take(chapter + 1).rev() {
+                let Some(ChapterBody::Text(source)) = &c.body else {
+                    continue;
+                };
+                let past = if i == chapter {
+                    before_offset(source, utf16_offset as u32)
+                } else {
+                    source
+                }
+                .trim_end();
+                if past.is_empty() {
+                    continue;
+                }
+                let start = past.char_indices().rev().nth(63).map_or(0, |(i, _)| i);
+                text = past[start..]
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if start > 0 {
+                    text.insert(0, '…');
+                }
+                break;
+            }
+            utf16_offset as f32 / body.encode_utf16().count().max(1) as f32
+        }
+        _ => 0.,
+    };
+    (
+        ((chapter as f32 + part) / chapters.len().max(1) as f32).clamp(0., 0.99),
+        text,
+    )
+}
+
 /// Collect the latest text strictly before the current page. Avoid rounding
 /// a partial UTF-16 surrogate pair forward into the unread portion.
 fn recent_text(
@@ -8246,6 +8311,26 @@ mod tests {
         );
         assert!(hits.iter().all(|h| !h.snippet.contains("SECRET")));
         assert!(search_scoped(&chapters, "Ada", Some((0, 0))).is_empty());
+    }
+
+    #[test]
+    fn resume_preview_stops_before_the_page_and_counts_utf16() {
+        let ch = OpenedChapter {
+            title: String::new(),
+            body: Some(ChapterBody::Text("雨🌧未读完".into())),
+            url: None,
+            images: vec![],
+            epub_images: vec![],
+        };
+        let chapters = [ch];
+        assert_eq!(
+            resume_preview(&chapters, 0, Position::Text { utf16_offset: 3 }),
+            (0.5, "雨🌧".to_owned())
+        );
+        assert_eq!(
+            resume_preview(&chapters, 0, Position::Text { utf16_offset: 0 }),
+            (0., String::new())
+        );
     }
 
     #[test]
