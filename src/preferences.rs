@@ -65,6 +65,47 @@ impl Language {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShelfFinish {
+    #[default]
+    Paper,
+    Walnut,
+    Oak,
+    Aluminum,
+    Acrylic,
+}
+impl ShelfFinish {
+    const ALL: [Self; 5] = [
+        Self::Paper,
+        Self::Walnut,
+        Self::Oak,
+        Self::Aluminum,
+        Self::Acrylic,
+    ];
+    pub fn key(self) -> &'static str {
+        ["paper", "walnut", "oak", "aluminum", "acrylic"][self as usize]
+    }
+    pub fn from_key(value: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|f| f.key() == value)
+            .unwrap_or_default()
+    }
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
+}
+#[test]
+fn shelf_finishes_round_trip_and_cycle() {
+    let mut current = ShelfFinish::default();
+    for i in 0..5 {
+        assert_eq!(current, ShelfFinish::ALL[i]);
+        assert_eq!(ShelfFinish::from_key(current.key()), current);
+        current = current.next();
+    }
+    assert_eq!(current, ShelfFinish::Paper);
+}
+
 /// How the library's books are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewMode {

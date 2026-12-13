@@ -1591,7 +1591,7 @@ fn archive_body(state: AppState, layout: Layout) -> View {
     // store is written only when a gesture settles. The header and the note
     // read this one signal, so they never disagree with the pulled volume.
     let shelf_index = signal(selected);
-    let stage_height = if layout.compact { 310.0 } else { 376.0 };
+    let stage_height = if layout.compact { 350.0 } else { 416.0 };
     let body = view()
         .w_full()
         .flex_col()
@@ -1646,9 +1646,20 @@ fn archive_stage(
     } else {
         ARCHIVE_MAX_WIDTH
     });
+    // Keep the board and extracted volumes clear of both control rows.
+    let bank_height = height - 68.;
     let stage_ref = element_ref();
     let prev_state = state.clone();
     let next_state = state.clone();
+    use crate::preferences::ShelfFinish::*;
+    let change = state.clone();
+    let name = match state.finish() {
+        Paper => t!("finish.paper"),
+        Walnut => t!("finish.walnut"),
+        Oak => t!("finish.oak"),
+        Aluminum => t!("finish.aluminum"),
+        Acrylic => t!("finish.acrylic"),
+    };
     let scrubber_state = state.clone();
     view()
         .w(px(width))
@@ -1697,6 +1708,9 @@ fn archive_stage(
                                 .text_color(palette.faint),
                         ),
                 )
+                .child(button::chip(format!("{name} ↻"), false, move || {
+                    change.cycle_finish()
+                }))
                 .child(
                     text(move || format!("{:02} / {:02}", active.get() + 1, count))
                         .font_family(mono_family())
@@ -1707,14 +1721,16 @@ fn archive_stage(
         .child(
             view()
                 .absolute()
-                .inset_0()
+                .left(px(0.))
+                .right(px(0.))
+                .top(px(22.))
                 .items_center()
                 .justify_center()
                 .child(
                     view()
                         .element_ref(&stage_ref)
                         .w(px(shelf_width))
-                        .h(px(height))
+                        .h(px(bank_height))
                         .relative()
                         .child(archive_bank(
                             state,
@@ -1723,7 +1739,7 @@ fn archive_stage(
                             active,
                             stage_ref,
                             shelf_width,
-                            height,
+                            bank_height,
                         )),
                 ),
         )

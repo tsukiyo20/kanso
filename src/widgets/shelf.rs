@@ -233,6 +233,65 @@ impl ShelfMetrics {
     }
 }
 
+fn shelf_board(finish: crate::preferences::ShelfFinish, width: f32, height: f32) -> View {
+    use crate::preferences::ShelfFinish::*;
+    let Some((plane, edge, light)) = crate::ui::tokens::shelf_surface(finish) else {
+        return view();
+    };
+    let h = height * 0.21;
+    let wood = matches!(finish, Walnut | Oak);
+    let surface = move || {
+        let gradient = CanvasGradient::linear(
+            point(px(0.), px(0.)),
+            point(px(if wood { 0. } else { width }), px(h)),
+        )
+        .add_color_stop(percentage(0.), plane)
+        .add_color_stop(percentage(0.42), light)
+        .add_color_stop(percentage(1.), plane);
+        let mut paint = Painter::new()
+            .fill_style(gradient)
+            .begin_path()
+            .move_to(0., 0.)
+            .line_to(width, 0.)
+            .line_to(width, h)
+            .line_to(0., h)
+            .close_path()
+            .fill();
+        for i in 1..if wood { 28 } else { 6 } {
+            let y = h * i as f32 / if wood { 28. } else { 6. };
+            let wave = if wood {
+                (i as f32 * 1.79).sin() * 2.
+            } else {
+                0.
+            };
+            paint = paint
+                .fill_style(edge.opacity(if wood { 0.16 } else { 0.08 }))
+                .begin_path()
+                .move_to(0., y)
+                .line_to(width * 0.45, y + wave)
+                .line_to(width, y)
+                .line_to(width * 0.45, y + wave + 0.7)
+                .close_path()
+                .fill();
+        }
+        paint
+    };
+    view()
+        .absolute()
+        .left(px(0.))
+        .right(px(0.))
+        .bottom(px(height * 0.042))
+        .pointer_events(PointerEvents::None)
+        .child(canvas(surface).w(px(width)).h(px(h)))
+        .child(view().w_full().h(px(1.)).bg(light))
+        .child(
+            view()
+                .w_full()
+                .h(px(if finish == Acrylic { 2. } else { 5. }))
+                .bg(edge),
+        )
+}
+
 /// Draws the archive bank. `selected` is the initial centre; after that the
 /// scroll offset owns the bank, and `shelf_index` stays in step at every
 /// detent without rebuilding the stage.
@@ -355,6 +414,7 @@ pub fn archive_bank(
     let wheel_generation = Rc::new(Cell::new(0_u64));
 
     let mut stage = view()
+        .child(shelf_board(state.finish(), width, stage_height))
         .absolute()
         .inset_0()
         .overflow_hidden()
