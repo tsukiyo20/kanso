@@ -1124,7 +1124,7 @@ fn catalog_copy(
     let when = when_line(&book, progress.as_ref());
     let mut column = view()
         .w(px(width))
-        .h(px(height))
+        .min_h(px(height))
         .min_w(px(0.0))
         .flex_none()
         .flex_col()
@@ -1188,7 +1188,7 @@ fn catalog_copy(
                 .line_height(px(if compact { 19.0 } else { 23.0 }))
                 .text_color(palette.muted),
         )
-        .child(view().flex_1())
+        .child(view().flex_1().min_h(px(space::SM)))
         .child(
             view()
                 .w(px(width))
@@ -1257,6 +1257,7 @@ fn catalog_copy(
                 .mt(px(if compact { 12.0 } else { 15.0 }))
                 .flex_row()
                 .items_center()
+                .flex_wrap()
                 .gap(px(17.0))
                 .child(button::primary(
                     if started {
