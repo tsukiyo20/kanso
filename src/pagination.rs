@@ -84,6 +84,11 @@ impl Pagination {
         self.lines.get(next_line).copied()
     }
 
+    /// An unmeasured chapter cannot establish completion.
+    pub fn at_end(&self) -> bool {
+        !self.is_pending() && !self.lines.is_empty() && self.next_start().is_none()
+    }
+
     /// Whether a place is waiting for a layout.
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()
@@ -211,6 +216,19 @@ mod tests {
         pagination.set_lines(Vec::new());
         assert_eq!(pagination.pages(), 1);
         assert_eq!(pagination.start(), 0);
+    }
+
+    #[test]
+    fn completion_requires_a_measured_final_page() {
+        let mut p = Pagination::new();
+        p.set_per_page(2);
+        assert!(!p.at_end());
+        p.set_lines(vec![0, 1, 2]);
+        assert!(!p.at_end());
+        assert!(p.turn(1));
+        assert!(p.at_end());
+        p.open_at_end();
+        assert!(!p.at_end());
     }
 
     #[test]

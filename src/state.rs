@@ -4480,11 +4480,27 @@ impl AppState {
         let last = opened.chapters.len().saturating_sub(1);
         let next = opened.chapter.saturating_add_signed(delta).min(last);
         if next == opened.chapter {
-            if delta > 0
-                && opened
-                    .current()
-                    .is_some_and(|c| c.body.is_some() || !c.images.is_empty())
-            {
+            let at_end = opened.current().is_some_and(|chapter| {
+                if !chapter.images.is_empty() {
+                    return true;
+                }
+                match &chapter.body {
+                    Some(ChapterBody::Text(_)) => self.pagination.get_untracked().at_end(),
+                    Some(ChapterBody::Images(pages)) if !pages.is_empty() => {
+                        let comic = self.comic_untracked();
+                        if comic.mode == ComicMode::Spread {
+                            self.strip_sizes
+                                .get_untracked()
+                                .and_then(|s| s.spread(comic.page, 0))
+                                .is_some_and(|r| r.end == pages.len())
+                        } else {
+                            comic.page + 1 == pages.len()
+                        }
+                    }
+                    _ => false,
+                }
+            });
+            if delta > 0 && at_end {
                 self.record_activity(true);
                 self.mark_book_finished(&opened.book.id);
                 self.clear_notice();
