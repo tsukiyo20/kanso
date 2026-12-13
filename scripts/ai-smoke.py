@@ -59,7 +59,7 @@ for anthropic in (False, True):
         entry = root / "entry.tsx"
         entry.write_text('import { App } from "kanso/native"; import { mount } from "nsh"; mount(()=> <App/>);')
         config = dict(base_url=f"http://127.0.0.1:{api.server_port}/v1",
-                      text_model="mock", vision_model="mock", target_lang="English")
+                      text_model="", vision_model="", target_lang="English")
         config["api_key"] = "mock-key"
         if anthropic:
             config["preset"] = "anthropic"
@@ -78,7 +78,9 @@ await app.wait(400);
 await app.press("Start Reading");
 await app.waitFor("Chapter 1 The Orchard");
 await app.press("AI");
-await app.press("Models…");
+await app.press("Pretranslate next chapter");
+await app.waitUntil(()=>app.texts().some(s=>s.startsWith("Select a model first")));
+SWITCH_BACK
 await app.waitFor("Detect Models");
 await app.press("Detect Models");
 await app.waitFor("fixture-model");
@@ -98,7 +100,10 @@ await app.press("Translated");
 await app.waitFor("QA translation");
 await app.press("Recap");
 await app.waitFor("QA recap");
-    """)
+    """.replace("SWITCH_BACK", (
+                'await app.press("OpenAI compatible"); await app.press("Anthropic");' if anthropic
+                else 'await app.press("Anthropic"); await app.press("OpenAI compatible");'
+            )))
         finally:
             api.shutdown()
         with sqlite3.connect(root / "kanso.db") as db:

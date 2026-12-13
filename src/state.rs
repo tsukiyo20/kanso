@@ -7222,11 +7222,27 @@ impl AppState {
         self.ai_config.set(config);
     }
 
+    /// Return to the last Chat Completions service after using Messages.
+    pub fn restore_openai_preset(&self) {
+        let last = self
+            .store
+            .as_ref()
+            .and_then(|s| s.setting("ai_last_openai").ok().flatten());
+        let preset = AiProviderPreset::OPENAI
+            .into_iter()
+            .find(|p| Some(p.label()) == last.as_deref())
+            .unwrap_or(AiProviderPreset::Custom);
+        self.set_ai_preset(preset);
+    }
+
     /// Restore each service independently, including its own credentials.
     pub fn set_ai_preset(&self, preset: AiProviderPreset) {
         let current = self.ai_config.get_untracked();
         if current.preset == preset {
             return;
+        }
+        if !current.anthropic() {
+            self.remember("ai_last_openai", current.preset.label());
         }
         let profile = |p: AiProviderPreset| format!("ai_profile_v1_{}", p.label());
         if let Some(json) = current.to_json() {
@@ -7482,8 +7498,19 @@ impl AppState {
         }
     }
 
-    /// Translates the currently open novel chapter (or reloads from SQLite cache
-    /// unless `force` is true).
+    /// Route incomplete configurations back to model selection before sending content.
+    fn require_ai_model(&self, model: &str, label: String) -> bool {
+        if !model.trim().is_empty() {
+            return true;
+        }
+        self.open_ai_settings();
+        self.ai_error.set(Some(
+            t!("ai.missing_model", model = label).to_string().into(),
+        ));
+        false
+    }
+
+    /// Translate the current chapter, reusing the cache unless `force` is true.
     pub fn translate_current_chapter(&self, force: bool) {
         let Some(opened) = self.opened.get_untracked() else {
             return;
@@ -7514,6 +7541,9 @@ impl AppState {
             return;
         }
 
+        if !self.require_ai_model(&config.text_model, t!("ai.text_model").to_string()) {
+            return;
+        }
         let token = self.ai_token.get().wrapping_add(1);
         self.ai_token.set(token);
         self.ai_busy.set(true);
@@ -7577,6 +7607,9 @@ impl AppState {
         let glossary = self.translation_terms(&id);
         let text = text.to_owned();
         let state = self.clone();
+        if !self.require_ai_model(&config.text_model, t!("ai.text_model").to_string()) {
+            return;
+        }
         let token = self.ai_token.get().wrapping_add(1);
         self.ai_token.set(token);
         self.ai_busy.set(true);
@@ -7684,6 +7717,9 @@ impl AppState {
             return;
         }
 
+        if !self.require_ai_model(&config.vision_model, t!("ai.vision_model").to_string()) {
+            return;
+        }
         let token = self.ai_token.get().wrapping_add(1);
         self.ai_token.set(token);
         self.ai_busy.set(true);
@@ -7858,6 +7894,9 @@ impl AppState {
     fn run_reading_aid(&self, study: bool, title: String, read_so_far: String) {
         self.studying.set(study);
         let config = self.ai_config.get_untracked();
+        if !self.require_ai_model(&config.text_model, t!("ai.text_model").to_string()) {
+            return;
+        }
         let token = self.ai_token.get().wrapping_add(1);
         self.ai_token.set(token);
         self.ai_panel_open.set(false);

@@ -98,7 +98,7 @@ pub fn ai_settings_overlay(state: AppState) -> AnyElement {
             .child(segmented::group([
                 segmented::text_item(t!("ai.openai").to_string(), !is_anthropic, move || {
                     if is_anthropic {
-                        openai.set_ai_preset(AiProviderPreset::Custom);
+                        openai.restore_openai_preset();
                     }
                 })
                 .into_element(),
@@ -195,7 +195,8 @@ pub fn ai_settings_overlay(state: AppState) -> AnyElement {
         );
     }
 
-    if !models.is_empty() {
+    let expanded = !models.is_empty();
+    if expanded {
         let mut list = view().w_full().flex_col().gap(px(space::XS));
         for id in models {
             let pick_text = state.clone();
@@ -295,7 +296,7 @@ pub fn ai_settings_overlay(state: AppState) -> AnyElement {
     dialog::modal(
         t!("ai.settings_title").to_string(),
         540.0,
-        690.0,
+        if expanded { 690.0 } else { 560.0 },
         move || close_bg.close_ai_settings(),
         card,
     )
