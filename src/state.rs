@@ -495,7 +495,6 @@ pub struct AppState {
     /// The light the app is drawn in.
     appearance: Signal<AppearanceMode>,
     /// How the library is shown: a cover catalogue or a physical shelf.
-    finish: Signal<crate::preferences::ShelfFinish>,
     view_mode: Signal<ViewMode>,
     /// Whether the settings sheet is open.
     settings_open: Signal<bool>,
@@ -723,12 +722,6 @@ impl AppState {
             .and_then(|store| store.setting("appearance").ok().flatten())
             .and_then(|key| AppearanceMode::from_key(&key))
             .unwrap_or_default();
-        let finish = store
-            .as_ref()
-            .and_then(|s| s.setting("shelf_finish").ok().flatten())
-            .as_deref()
-            .map(crate::preferences::ShelfFinish::from_key)
-            .unwrap_or_default();
         let view_mode = store
             .as_ref()
             .and_then(|store| store.setting("library_view").ok().flatten())
@@ -874,7 +867,6 @@ impl AppState {
             filter: signal(ShelfFilter::All),
             language: signal(language),
             appearance: signal(appearance),
-            finish: signal(finish),
             view_mode: signal(view_mode),
             settings_open: signal(false),
             sync_open: signal(false),
@@ -1542,15 +1534,6 @@ impl AppState {
     /// The light the app is drawn in.
     pub fn appearance(&self) -> AppearanceMode {
         self.appearance.get()
-    }
-
-    pub fn finish(&self) -> crate::preferences::ShelfFinish {
-        self.finish.get()
-    }
-    pub fn cycle_finish(&self) {
-        let next = self.finish.get_untracked().next();
-        self.remember("shelf_finish", next.key());
-        self.finish.set(next);
     }
 
     /// How the library is shown.

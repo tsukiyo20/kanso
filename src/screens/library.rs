@@ -1675,20 +1675,11 @@ fn archive_stage(
     } else {
         ARCHIVE_MAX_WIDTH
     });
-    // Keep the board and extracted volumes clear of both control rows.
+    // Keep the extracted volumes clear of both control rows.
     let bank_height = height - 68.;
     let stage_ref = element_ref();
     let prev_state = state.clone();
     let next_state = state.clone();
-    use crate::preferences::ShelfFinish::*;
-    let change = state.clone();
-    let name = match state.finish() {
-        Paper => t!("finish.paper"),
-        Walnut => t!("finish.walnut"),
-        Oak => t!("finish.oak"),
-        Aluminum => t!("finish.aluminum"),
-        Acrylic => t!("finish.acrylic"),
-    };
     let scrubber_state = state.clone();
     view()
         .w(px(width))
@@ -1737,9 +1728,6 @@ fn archive_stage(
                                 .text_color(palette.faint),
                         ),
                 )
-                .child(button::chip(format!("{name} ↻"), false, move || {
-                    change.cycle_finish()
-                }))
                 .child(
                     text(move || format!("{:02} / {:02}", active.get() + 1, count))
                         .font_family(mono_family())

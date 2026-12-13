@@ -1569,27 +1569,6 @@ reader.speech_error:
   zh-CN: 系统朗读暂不可用。
   zh-Hant: 系統朗讀暫不可用。
 
-finish.paper:
-  en: Paper
-  zh-CN: 纸白
-  zh-Hant: 紙白
-finish.walnut:
-  en: Walnut
-  zh-CN: 胡桃木
-  zh-Hant: 胡桃木
-finish.oak:
-  en: White oak
-  zh-CN: 白橡木
-  zh-Hant: 白橡木
-finish.aluminum:
-  en: Aluminum
-  zh-CN: 阳极铝
-  zh-Hant: 陽極鋁
-finish.acrylic:
-  en: Acrylic
-  zh-CN: 亚克力
-  zh-Hant: 壓克力
-
 comic.ink:
   en: Ink boost
   zh-CN: 墨色增强

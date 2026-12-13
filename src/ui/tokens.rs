@@ -559,18 +559,3 @@ pub fn shelf_cast_shadow() -> Hsla {
 pub fn resolve(color: AdaptiveColor) -> Hsla {
     if dark() { color.dark } else { color.light }
 }
-
-/// Shelf plane, front edge and reflected light.
-pub fn shelf_surface(finish: crate::preferences::ShelfFinish) -> Option<(Hsla, Hsla, Hsla)> {
-    use crate::preferences::ShelfFinish::*;
-    let (plane, lip, light) = match finish {
-        Paper => return None,
-        Walnut => (0x83593e, 0x503428, 0xbb8c68),
-        Oak => (0xead6b6, 0xc4a17b, 0xfff0d3),
-        Aluminum => (0xc1c4ca, 0x8e949d, 0xf5f6fa),
-        Acrylic => (0xc8e6f1, 0x83b4ca, 0xf6feff),
-    };
-    let alpha = if dark() { 0.58 } else { 0.92 };
-    let shade = |c| Hsla::from(rgb(c)).opacity(alpha);
-    Some((shade(plane), shade(lip), shade(light)))
-}
