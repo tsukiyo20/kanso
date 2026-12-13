@@ -21,9 +21,12 @@ pub(super) fn infer(title: &str) -> Option<(String, u32)> {
         (name, suffix.trim())
     };
     let index = number.parse::<u32>().ok().or_else(|| chinese(number))?;
-    let series = title
-        .trim()
-        .get(..name.len())?
+    // Full-width digits shrink when normalized. Apply the character count to
+    // the original title so leading numbers and their typography survive.
+    let original = title.trim();
+    let end = original.char_indices().nth(name.chars().count())?.0;
+    let series = original
+        .get(..end)?
         .trim_end_matches([' ', '-', '_', '·', '：', ':', '　']);
     (!series.is_empty() && index > 0).then(|| (series.to_owned(), index))
 }
@@ -50,6 +53,7 @@ mod tests {
     #[test]
     fn explicit_volumes_only() {
         for (title, name, index) in [
+            ("２０２５年の駅 第１２巻", "２０２５年の駅", 12),
             ("雪国 第１２巻 冬", "雪国", 12),
             ("雪国第二十一卷", "雪国", 21),
             ("The River Vol. 009", "The River", 9),
