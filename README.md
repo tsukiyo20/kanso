@@ -17,6 +17,10 @@
 
 **Kanso** (*簡素*) is simplicity pared back to what matters: paper, ink, and the book in front of you. Written in 100% safe Rust (`unsafe_code = "forbid"`) with zero JavaScript runtime, Kanso brings Apple-inspired native craft to local ebooks, comics, and open-protocol online catalogs.
 
+**Back up your library before upgrading.** Opening a library upgrades SQLite to schema version 10. Earlier versions may refuse to reopen it. Existing positions are preserved, with books lacking explicit completion marks treated as in progress.
+
+The [reading guide in Chinese](docs/reading-guide.zh-CN.md) covers sample stories, series, story notes, comic tools, offline script conversion and validation. See the [OpenCC notices](docs/licenses/opencc/THIRD_PARTY_NOTICES.md) for dictionary and library credits.
+
 ## Features
 
 - **Unified Apple HIG & Liquid Glass Aesthetic**

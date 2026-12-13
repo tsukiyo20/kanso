@@ -74,4 +74,6 @@ Done:
 
 ## M6 — Typography
 
-- Ruby and vertical writing. Both need NSH text support; see `docs/nsh-support.md`.
+- Per-book presets, installed font names, wide facing columns, offline OpenCC conversion and macOS page speech are available.
+- Vertical text uses a right-to-left grapheme grid. Ruby readings are inline. Native ruby positioning and vertical selection still depend on text support in NSH. See [NSH support](nsh-support.md).
+- The [Chinese reading guide](reading-guide.zh-CN.md) covers the sample collection, volume navigation, story cards, comic tools, privacy, upgrade and test procedures.

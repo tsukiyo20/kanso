@@ -17,6 +17,10 @@
 
 **Kanso（簡素）** 意为「去除多余装饰、回归本质」—— 只留下纸张、墨色与眼前正在阅读的书。项目采用 100% 安全 Rust（`unsafe_code = "forbid"`）编写，无内置 JS 运行时，以 Apple 风格的原生质感统一支持本地电子书、漫画以及开放协议在线书源。
 
+[阅读指南与升级说明](docs/reading-guide.zh-CN.md) · 从《潮汐邮局》体验系列接读、故事档案、漫画对照、繁简转换与本机阅读统计。
+
+**已有书库请先备份。** 本版首次打开时会将数据库升级到版本 10，旧版可能无法打开升级后的书库。
+
 ## 核心特性
 
 - **Apple HIG & Liquid Glass 视觉语言**
@@ -130,5 +134,7 @@ Kanso 仅作为中立的本地文件与开放协议（OPDS / Kanso Source v1）�
 ## 开源协议
 
 基于 **GPL-3.0-or-later** 开源，详见 [LICENSE](LICENSE)。
+
+繁简转换使用 opencc-fmmseg 和 OpenCC 词典，详见[第三方许可](docs/licenses/opencc/THIRD_PARTY_NOTICES.md)。
 
 Kanso 链接 [NSH](https://github.com/longbridge/nsh)（Apache-2.0，与 GPLv3 兼容），并内嵌思源宋体（Noto Serif SC）GB 2312 子集（详见 `assets/fonts/README.md`）。
