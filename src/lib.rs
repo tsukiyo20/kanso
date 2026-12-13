@@ -29,6 +29,7 @@ use nsh_core::prelude::*;
 #[native_module("kanso/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
+    registry.register::<ReaderSurface>();
     registry.assets(assets!());
 }
 
@@ -36,6 +37,16 @@ fn native(registry: &mut Registry) {
 /// desktops, the app's screen off them.
 #[component]
 pub fn App() -> impl IntoElement {
+    app_window().id("main").content(build_surface())
+}
+
+/// Hosts that already own a window can mount the same content directly.
+#[component]
+pub fn ReaderSurface() -> impl IntoElement {
+    build_surface()()
+}
+
+fn build_surface() -> impl Fn() -> View {
     let app = state::AppState::new();
     app.bind_keys();
     ui::titlebar::configure();
@@ -43,7 +54,7 @@ pub fn App() -> impl IntoElement {
     let library = app.clone();
     let gallery = app.clone();
     let reader = app;
-    let content = move || {
+    move || {
         let library_state = library.clone();
         let reader_state = reader.clone();
         view()
@@ -81,6 +92,5 @@ pub fn App() -> impl IntoElement {
                 })
             })
             .child(ui::titlebar::drag_area())
-    };
-    app_window().id("main").content(content)
+    }
 }
