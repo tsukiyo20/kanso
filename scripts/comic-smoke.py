@@ -51,6 +51,10 @@ await app.press("Start Reading");
 await app.waitFor("1 / 5");
 await app.press("Spread");
 await app.waitFor("1–2 / 5");
+await app.press("Solo cover");
+await app.waitFor("1 / 5");
+await app.press("Solo cover");
+await app.waitFor("1–2 / 5");
 await app.press("Trim");
 await app.press("Ink boost");
 await app.waitFor("1–2 / 5");
@@ -62,6 +66,7 @@ await app.keyboard.press("ArrowLeft");
 await app.waitFor("3 / 5");
 await app.press("Strip");
 await app.wait(400);
+await app.press("Trim");
 await app.press("Single");
 await app.waitFor("3 / 5");
 """)

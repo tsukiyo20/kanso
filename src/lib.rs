@@ -10,6 +10,7 @@ mod gestures;
 mod memory;
 mod pagination;
 mod preferences;
+mod ruby;
 mod samples;
 mod screens;
 mod script;

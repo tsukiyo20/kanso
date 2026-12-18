@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 
 use crate::comic::{
     ComicMode, Direction, Page, STAGE_MARGIN, STRIP_GAP, clamp_pan, fitted, strip_layout,
-    strip_width,
+    strip_width, view_margins,
 };
 use crate::state::AppState;
 use crate::ui::button;
@@ -63,7 +63,11 @@ fn page_view(state: AppState) -> View {
         (viewport.1 - 2.0 * STAGE_MARGIN).max(80.0),
     );
     let count = pages_view.pages().len();
-    let gutter = if count > 1 { GUTTER } else { 0.0 };
+    let linked = count == 2
+        && state
+            .strip_sizes()
+            .is_some_and(|sizes| sizes.is_linked(pages_view.pages()[0].index));
+    let gutter = if count > 1 && !linked { GUTTER } else { 0.0 };
     let each = if count > 1 {
         ((available.0 - gutter) / 2.0, available.1)
     } else {
@@ -79,10 +83,13 @@ fn page_view(state: AppState) -> View {
         pages.reverse();
     }
     let zoom = comic.zoom;
+    let page_refs: Vec<&Page> = pages.iter().map(|(_, page)| *page).collect();
+    let trims = view_margins(&page_refs, comic.crop, linked);
     let sizes: Vec<(f32, f32)> = pages
         .iter()
-        .map(|(_, page)| {
-            let (_, _, w, h) = page.bounds(comic.crop);
+        .zip(&trims)
+        .map(|((_, page), margins)| {
+            let (_, _, w, h) = page.bounds_with(*margins);
             fitted((w, h), each)
         })
         .collect();
@@ -97,14 +104,14 @@ fn page_view(state: AppState) -> View {
         .gap(px(gutter * zoom))
         .translate_x(px(pan.0))
         .translate_y(px(pan.1));
-    for ((page_index, page), size) in pages.iter().zip(&sizes) {
+    for (((page_index, page), size), margins) in pages.iter().zip(&sizes).zip(&trims) {
         let idx = *page_index;
         let long_press = state.clone();
         let bm_state = state.clone();
         let bubble_state = state.clone();
         let page_w = size.0 * zoom;
         let page_h = size.1 * zoom;
-        let (x, y, w, h) = page.bounds(comic.crop);
+        let (x, y, w, h) = page.bounds_with(*margins);
         let sx = page_w / w as f32;
         let sy = page_h / h as f32;
         let full_w = sx * page.width as f32;
@@ -114,7 +121,7 @@ fn page_view(state: AppState) -> View {
                 .w(px(page_w))
                 .h(px(page_h))
                 .relative()
-                .rounded(px(radius::SM))
+                .rounded(px(if linked { 0.0 } else { radius::SM }))
                 .overflow_hidden()
                 .shadow_lg()
                 .on_long_press(move || long_press.open_comic_page_menu(idx))
@@ -292,29 +299,51 @@ fn strip_cell(state: AppState, index: usize, width: f32, height: f32) -> View {
         .on_long_press(move || long_press.open_comic_page_menu(index))
         .child(dynamic(move || {
             let _decoded = inner.comic_epoch();
-            let mut cell = view().w_full().h_full();
+            let crop = inner.comic().crop;
+            let bubble_inner = bubble_state.clone();
+            let mut cell = view().w_full().h_full().relative();
             match inner.strip_page(index) {
                 Some(page) => {
+                    let (x, y, w, h) = page.bounds(crop);
+                    let sx = width / w as f32;
+                    let sy = height / h as f32;
+                    let full_w = sx * page.width as f32;
+                    let full_h = sy * page.height as f32;
                     cell = cell.child(
-                        image(ImageSrc::rgba(page.width, page.height, page.pixels.clone()))
-                            .w_full()
-                            .h_full()
-                            .object_fit(ResizeMode::Stretch),
+                        view()
+                            .absolute()
+                            .left(px(-(x as f32) * sx))
+                            .top(px(-(y as f32) * sy))
+                            .w(px(full_w))
+                            .h(px(full_h))
+                            .child(
+                                image(ImageSrc::rgba(page.width, page.height, page.pixels.clone()))
+                                    .w_full()
+                                    .h_full()
+                                    .object_fit(ResizeMode::Stretch),
+                            )
+                            .child(dynamic(move || {
+                                bubble_layer(&bubble_inner, index, full_w, full_h)
+                            })),
                     );
                 }
                 None => {
                     let palette = palette();
-                    cell = cell.bg(palette.card).items_center().justify_center().child(
-                        text(format!("{}", index + 1))
-                            .text_size(px(type_size::CONTROL))
-                            .text_color(palette.faint),
-                    );
+                    cell = cell
+                        .bg(palette.card)
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            text(format!("{}", index + 1))
+                                .text_size(px(type_size::CONTROL))
+                                .text_color(palette.faint),
+                        )
+                        .child(dynamic(move || {
+                            bubble_layer(&bubble_inner, index, width, height)
+                        }));
                 }
             }
             cell
-        }))
-        .child(dynamic(move || {
-            bubble_layer(&bubble_state, index, width, height)
         }))
         .child(dynamic(move || {
             if !bm_state.is_comic_page_bookmarked(index) {
@@ -464,11 +493,19 @@ pub fn controls(state: AppState) -> View {
     row = row.child(chip(t!("comic.ink").to_string(), comic.ink, move || {
         ink.toggle_ink()
     }));
+    let crop = state.clone();
+    row = row.child(chip(t!("comic.crop").to_string(), comic.crop, move || {
+        crop.toggle_crop()
+    }));
+    if comic.mode == ComicMode::Spread {
+        let cover = state.clone();
+        row = row.child(chip(
+            t!("comic.cover").to_string(),
+            comic.cover,
+            move || cover.toggle_comic_cover(),
+        ));
+    }
     if comic.mode != ComicMode::Strip {
-        let crop = state.clone();
-        row = row.child(chip(t!("comic.crop").to_string(), comic.crop, move || {
-            crop.toggle_crop()
-        }));
         let out = state.clone();
         let input = state.clone();
         let shown = state;

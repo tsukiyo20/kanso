@@ -215,11 +215,12 @@ PR, plus the crate and native-app tests it can run without a desktop session.
 
 The boundary checker enforces the mechanical rules:
 
-- private `AppState` fields and no public signal return;
+- private `AppState` fields and no public signal return (across `src/state.rs` and `src/state/*.rs`);
 - no base controls in screens;
 - no screen/state imports in `ui`;
 - no raw colors outside the documented allowlist;
-- the declared window minimum still exists in `nsh.json`.
+- the declared window minimum still exists in `nsh.json`;
+- every `.rs` file in `src/` and `crates/` stays at or under **1,500 lines** — split growing domains into focused submodules (`foo.rs` + `foo/*.rs`) and move unit tests into dedicated `tests.rs` files (`#[cfg(test)] mod tests;`).
 
 A change is not done until the gate passes and the relevant states above have
 been checked by hand. A screenshot is evidence of one state, not of focus,

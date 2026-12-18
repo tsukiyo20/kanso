@@ -1634,3 +1634,13 @@ ai.missing_model:
   en: "Select a model first · %{model}"
   zh-CN: "请先设置%{model}"
   zh-Hant: "請先設定%{model}"
+
+comic.cover:
+  en: Solo cover
+  zh-CN: 封面单页
+  zh-Hant: 封面單頁
+
+reader.ruby:
+  en: "Ruby readings · ルビ"
+  zh-CN: "日文注音 · ルビ"
+  zh-Hant: "日文注音 · ルビ"

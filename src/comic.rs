@@ -7,7 +7,7 @@
 //! decoded on a background thread and the few last ones are kept: turning
 //! back should not decode again.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 /// How far a page can be zoomed in, as a multiple of its fitted size.
@@ -43,6 +43,18 @@ pub enum ComicMode {
 impl ComicMode {
     /// Every mode, in the order the interface offers them.
     pub const ALL: [Self; 3] = [Self::Single, Self::Spread, Self::Strip];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Spread => "spread",
+            Self::Strip => "strip",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.key() == key)
+    }
 }
 
 /// Which way a spread and the page turns read.
@@ -70,6 +82,9 @@ impl Direction {
 pub struct Comic {
     pub crop: bool,
     pub ink: bool,
+    /// Whether a spread shows the first portrait page (the cover) alone, so
+    /// the facing pages after it pair as a printed volume does.
+    pub cover: bool,
     /// How the pages are shown.
     pub mode: ComicMode,
     /// Which way a spread reads.
@@ -87,6 +102,7 @@ impl Default for Comic {
         Self {
             crop: false,
             ink: false,
+            cover: false,
             mode: ComicMode::Single,
             direction: Direction::Ltr,
             page: 0,
@@ -97,6 +113,44 @@ impl Default for Comic {
 }
 
 impl Comic {
+    /// The reading preferences a book remembers: mode, direction, crop, ink
+    /// and cover pairing, as `spread,rtl,1,0,1`. The place is not included.
+    pub fn preferences_key(&self) -> String {
+        let flag = |on: bool| if on { "1" } else { "0" };
+        format!(
+            "{},{},{},{},{}",
+            self.mode.key(),
+            match self.direction {
+                Direction::Ltr => "ltr",
+                Direction::Rtl => "rtl",
+            },
+            flag(self.crop),
+            flag(self.ink),
+            flag(self.cover),
+        )
+    }
+
+    /// Applies preferences saved by [`Self::preferences_key`]; unknown or
+    /// missing fields keep their current value.
+    pub fn apply_preferences(&mut self, saved: &str) {
+        let mut fields = saved.split(',');
+        if let Some(mode) = fields.next().and_then(ComicMode::from_key) {
+            self.mode = mode;
+        }
+        match fields.next() {
+            Some("rtl") => self.direction = Direction::Rtl,
+            Some("ltr") => self.direction = Direction::Ltr,
+            _ => {}
+        }
+        for flag in [&mut self.crop, &mut self.ink, &mut self.cover] {
+            match fields.next() {
+                Some("1") => *flag = true,
+                Some("0") => *flag = false,
+                _ => {}
+            }
+        }
+    }
+
     /// The strip scrolls independently of the page used for its initial jump.
     pub fn at_scroll(mut self, first: usize) -> Self {
         if self.mode == ComicMode::Strip {
@@ -202,20 +256,6 @@ pub fn enhance_ink(pixels: &mut [u8]) {
     }
 }
 
-#[test]
-fn ink_contrast_protects_color_and_alpha() {
-    let mut page = [
-        90, 90, 90, 255, 230, 230, 230, 170, 200, 10, 24, 255, 10, 10, 10, 0,
-    ];
-    enhance_ink(&mut page);
-    assert_eq!(
-        page,
-        [
-            66, 66, 66, 255, 241, 241, 241, 170, 200, 10, 24, 255, 10, 10, 10, 0
-        ]
-    );
-}
-
 /// Conservative RGBA ink bounds. Leave padding and never trim more than
 /// a fifth of either side, even on nearly blank pages.
 pub fn white_margins(w: u32, h: u32, pixels: &[u8]) -> [u32; 4] {
@@ -253,14 +293,143 @@ pub fn white_margins(w: u32, h: u32, pixels: &[u8]) -> [u32; 4] {
 
 impl Page {
     pub fn bounds(&self, crop: bool) -> (u32, u32, u32, u32) {
-        let [left, top, right, bottom] = if crop { self.margins } else { [0; 4] };
+        let margins = if crop { self.margins } else { [0; 4] };
+        self.bounds_with(margins)
+    }
+
+    /// The visible rectangle `(x, y, width, height)` once `margins`
+    /// (left, top, right, bottom) are trimmed.
+    pub fn bounds_with(&self, margins: [u32; 4]) -> (u32, u32, u32, u32) {
+        let [left, top, right, bottom] = margins;
         (
             left,
             top,
-            self.width - left - right,
-            self.height - top - bottom,
+            self.width.saturating_sub(left + right).max(1),
+            self.height.saturating_sub(top + bottom).max(1),
         )
     }
+}
+
+/// Margins to trim from each page of a view, in reading order on screen
+/// (left page first). Facing pages share their top and bottom trim so they
+/// stay level, and a linked spread keeps its inner edges so the artwork
+/// still meets at the gutter.
+pub fn view_margins(pages: &[&Page], crop: bool, linked: bool) -> Vec<[u32; 4]> {
+    if !crop {
+        return vec![[0; 4]; pages.len()];
+    }
+    let mut margins: Vec<[u32; 4]> = pages.iter().map(|page| page.margins).collect();
+    if margins.len() == 2 {
+        let top = margins[0][1].min(margins[1][1]);
+        let bottom = margins[0][3].min(margins[1][3]);
+        for side in &mut margins {
+            side[1] = top;
+            side[3] = bottom;
+        }
+        if linked {
+            margins[0][2] = 0;
+            margins[1][0] = 0;
+        }
+    }
+    margins
+}
+
+/// Samples taken along each vertical page edge.
+const EDGE_SAMPLES: usize = 32;
+
+/// What the outer columns of a page look like: a luminance profile down
+/// each side and how much of it carries ink. Enough to tell whether two
+/// facing pages are the halves of one picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edges {
+    /// Mean luminance down the left edge, top to bottom.
+    pub left: [u8; EDGE_SAMPLES],
+    /// Mean luminance down the right edge, top to bottom.
+    pub right: [u8; EDGE_SAMPLES],
+}
+
+/// Reads the edge profiles of a straight RGBA page.
+pub fn page_edges(w: u32, h: u32, pixels: &[u8]) -> Option<Edges> {
+    let (w, h) = (w as usize, h as usize);
+    if w < 8 || h < EDGE_SAMPLES || pixels.len() != w * h * 4 {
+        return None;
+    }
+    // A band a few pixels wide, so a one-pixel scanner line is ignored.
+    let band = (w / 200).clamp(2, 6);
+    let column = |xs: std::ops::Range<usize>| {
+        let mut profile = [0_u8; EDGE_SAMPLES];
+        for (bin, slot) in profile.iter_mut().enumerate() {
+            let (y0, y1) = (bin * h / EDGE_SAMPLES, (bin + 1) * h / EDGE_SAMPLES);
+            let mut sum = 0_u64;
+            let mut count = 0_u64;
+            for y in y0..y1 {
+                for x in xs.clone() {
+                    let at = (y * w + x) * 4;
+                    let [r, g, b, a] = [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]];
+                    // Transparent pixels read as paper.
+                    let luma =
+                        (u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114) / 1000;
+                    let luma = (luma * u32::from(a) + 255 * (255 - u32::from(a))) / 255;
+                    sum += u64::from(luma);
+                    count += 1;
+                }
+            }
+            *slot = (sum / count.max(1)) as u8;
+        }
+        profile
+    };
+    Some(Edges {
+        left: column(0..band),
+        right: column(w - band..w),
+    })
+}
+
+/// Whether `first` and `second` (consecutive pages, in reading order) are
+/// the two halves of one picture: both inner edges carry artwork and the
+/// artwork lines up across the gutter.
+pub fn seam_linked(first: &Edges, second: &Edges, direction: Direction) -> bool {
+    // Left to right, the first page sits on the left; right to left, on
+    // the right. Either way their inner edges face each other.
+    let (a, b) = match direction {
+        Direction::Ltr => (&first.right, &second.left),
+        Direction::Rtl => (&first.left, &second.right),
+    };
+    let inked = |edge: &[u8; EDGE_SAMPLES]| edge.iter().filter(|&&v| v < 220).count();
+    // A page with a paper margin at its gutter is a page of its own.
+    if inked(a) * 2 < EDGE_SAMPLES || inked(b) * 2 < EDGE_SAMPLES {
+        return false;
+    }
+    // Flat edges (a black flashback border on both pages, say) say nothing
+    // about whether one picture continues: only structure that lines up does.
+    let range = |edge: &[u8; EDGE_SAMPLES]| {
+        edge.iter().max().copied().unwrap_or(0) - edge.iter().min().copied().unwrap_or(0)
+    };
+    if range(a).max(range(b)) < 24 {
+        return false;
+    }
+    let diff: u32 = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| u32::from(x.abs_diff(y)))
+        .sum();
+    diff / EDGE_SAMPLES as u32 <= 22
+}
+
+/// The first index of every consecutive pair of portrait pages whose
+/// artwork continues across the gutter, from the edges known so far.
+pub fn linked_pairs(
+    sizes: &[(u32, u32)],
+    edges: &HashMap<usize, Edges>,
+    direction: Direction,
+) -> BTreeSet<usize> {
+    let portrait = |i: usize| sizes.get(i).is_some_and(|&(w, h)| w <= h);
+    (0..sizes.len().saturating_sub(1))
+        .filter(|&i| portrait(i) && portrait(i + 1))
+        .filter(|&i| match (edges.get(&i), edges.get(&(i + 1))) {
+            (Some(a), Some(b)) => seam_linked(a, b, direction),
+            _ => false,
+        })
+        .collect()
 }
 
 /// The last decoded pages, so turning back is instant.
@@ -374,44 +543,77 @@ impl PartialEq for ComicPages {
     }
 }
 
-/// The sizes of a chapter's pages, for laying out the strip.
+/// The sizes of a chapter's pages, for laying out the strip, and the rules
+/// that pair them into spreads.
 #[derive(Debug, Clone)]
-pub struct Sizes(Arc<Vec<(u32, u32)>>);
+pub struct Sizes {
+    sizes: Arc<Vec<(u32, u32)>>,
+    cover: bool,
+    linked: Arc<BTreeSet<usize>>,
+}
 
 impl Sizes {
     /// The sizes, in page order.
     pub fn new(sizes: Vec<(u32, u32)>) -> Self {
-        Self(Arc::new(sizes))
+        Self {
+            sizes: Arc::new(sizes),
+            cover: false,
+            linked: Arc::new(BTreeSet::new()),
+        }
+    }
+
+    /// The same sizes paired with the cover alone (or not) and with the
+    /// linked pairs kept together.
+    pub fn with_rules(&self, cover: bool, linked: BTreeSet<usize>) -> Self {
+        Self {
+            sizes: self.sizes.clone(),
+            cover,
+            linked: Arc::new(linked),
+        }
+    }
+
+    /// Whether pages `first` and `first + 1` are halves of one picture.
+    pub fn is_linked(&self, first: usize) -> bool {
+        self.linked.contains(&first)
     }
 
     /// Stable spread boundaries in either turning direction. Never pair a
-    /// landscape illustration with a neighboring portrait page.
+    /// landscape illustration with a neighboring portrait page, show the
+    /// cover alone when asked, and never split a picture that runs across
+    /// two pages: a single page goes alone first so its halves face.
     pub fn spread(&self, page: usize, delta: isize) -> Option<std::ops::Range<usize>> {
+        let total = self.sizes.len();
+        if page >= total {
+            return None;
+        }
         let mut starts = Vec::new();
         let mut cursor = 0;
-        let portrait = |i| self.0.get(i).is_some_and(|&(w, h)| w <= h);
-        while cursor < self.0.len() {
+        let portrait = |i| self.sizes.get(i).is_some_and(|&(w, h)| w <= h);
+        while cursor < total {
             starts.push(cursor);
-            cursor += if portrait(cursor) && portrait(cursor + 1) {
-                2
-            } else {
-                1
-            };
+            let cover = self.cover && cursor == 0 && portrait(0) && total > 2;
+            let mut pair = !cover && portrait(cursor) && portrait(cursor + 1);
+            if pair && !self.linked.contains(&cursor) && self.linked.contains(&(cursor + 1)) {
+                pair = false;
+            }
+            cursor += if pair { 2 } else { 1 };
         }
         let current = starts.partition_point(|&i| i <= page).checked_sub(1)?;
         let idx = current.checked_add_signed(delta)?;
-        Some(*starts.get(idx)?..starts.get(idx + 1).copied().unwrap_or(self.0.len()))
+        Some(*starts.get(idx)?..starts.get(idx + 1).copied().unwrap_or(total))
     }
 
     /// The sizes, in page order.
     pub fn as_slice(&self) -> &[(u32, u32)] {
-        &self.0
+        &self.sizes
     }
 }
 
 impl PartialEq for Sizes {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.sizes, &other.sizes)
+            && self.cover == other.cover
+            && self.linked == other.linked
     }
 }
 
@@ -499,217 +701,4 @@ pub fn clamp_pan(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn page(index: usize, entry: &str) -> Page {
-        Page {
-            index,
-            entry: entry.to_owned(),
-            margins: [0; 4],
-            width: 1,
-            height: 1,
-            pixels: Arc::from(vec![0_u8; 4]),
-        }
-    }
-
-    #[test]
-    fn white_edges_keep_padding_and_blank_pages() {
-        let mut pixels = vec![255; 100 * 100 * 4];
-        assert_eq!(white_margins(100, 100, &pixels), [0; 4]);
-        for y in 10..90 {
-            for x in 5..95 {
-                pixels[(y * 100 + x) * 4] = 0;
-            }
-        }
-        assert_eq!(white_margins(100, 100, &pixels), [3, 8, 3, 8]);
-        pixels[0] = 0;
-        assert_eq!(white_margins(100, 100, &pixels), [0, 0, 3, 8]);
-    }
-
-    #[test]
-    fn landscape_spreads_are_single_and_reversible() {
-        let p = (500, 800);
-        let w = (1200, 800);
-        let sizes = Sizes::new(vec![p, p, p, w, w, p, p, w]);
-        let mut previous = None;
-        for range in [0..2, 2..3, 3..4, 4..5, 5..7, 7..8] {
-            for page in range.clone() {
-                assert_eq!(sizes.spread(page, 0), Some(range.clone()));
-                assert_eq!(sizes.spread(page, -1), previous);
-            }
-            previous = Some(range);
-        }
-        assert_eq!(sizes.spread(7, 1), None);
-        assert_eq!(sizes.spread(2, 1), Some(3..4));
-    }
-
-    #[test]
-    fn a_spread_shows_two_pages_and_the_last_one_alone() {
-        let comic = Comic::default();
-        assert_eq!(comic.visible(5), vec![0]);
-        let spread = Comic {
-            mode: ComicMode::Spread,
-            ..Comic::default()
-        };
-        assert_eq!(spread.visible(5), vec![0, 1]);
-        assert_eq!(spread.visible(1), vec![0], "a chapter of one page");
-        let last = Comic { page: 4, ..spread };
-        assert_eq!(last.visible(5), vec![4], "the odd page out");
-    }
-
-    #[test]
-    fn a_turn_keeps_a_spread_aligned_and_stops_at_the_ends() {
-        let mut comic = Comic {
-            mode: ComicMode::Spread,
-            ..Comic::default()
-        };
-        assert_eq!(comic.step(1, 6), Some(2));
-        comic.page = 4;
-        assert_eq!(comic.step(1, 6), None, "the last spread");
-        assert_eq!(comic.step(-3, 6), None);
-        assert_eq!(comic.step(-2, 6), Some(0));
-        assert_eq!(comic.step(-1, 6), Some(2));
-
-        let single = Comic::default();
-        assert_eq!(single.step(1, 1), None);
-        assert_eq!(single.step(-1, 1), None);
-        assert_eq!(Comic { page: 0, ..single }.step(1, 2), Some(1));
-    }
-
-    #[test]
-    fn the_last_view_starts_at_the_last_spread() {
-        let single = Comic::default();
-        assert_eq!(single.last_start(0), 0);
-        assert_eq!(single.last_start(5), 4);
-        let spread = Comic {
-            mode: ComicMode::Spread,
-            ..single
-        };
-        assert_eq!(spread.last_start(5), 3);
-        assert_eq!(spread.last_start(1), 0);
-    }
-
-    #[test]
-    fn a_page_is_fitted_inside_the_window_without_stretching() {
-        let narrow = fitted((1000, 1500), (500.0, 400.0));
-        assert!((narrow.0 - 266.6667).abs() < 0.01);
-        assert!((narrow.1 - 400.0).abs() < 0.01);
-        assert_eq!(fitted((2000, 1000), (500.0, 400.0)), (500.0, 250.0));
-        assert_eq!(
-            fitted((0, 0), (500.0, 400.0)),
-            (400.0, 400.0),
-            "a page of no size stays square"
-        );
-    }
-
-    #[test]
-    fn a_fitted_page_cannot_be_panned() {
-        assert_eq!(
-            clamp_pan(1.0, (500.0, 400.0), (500.0, 400.0), (30.0, -30.0)),
-            (0.0, 0.0)
-        );
-    }
-
-    #[test]
-    fn zooming_pans_no_further_than_the_page_edges() {
-        assert_eq!(
-            clamp_pan(2.0, (500.0, 400.0), (500.0, 400.0), (900.0, -900.0)),
-            (250.0, -200.0)
-        );
-        assert_eq!(
-            clamp_pan(1.5, (200.0, 200.0), (500.0, 500.0), (50.0, 50.0)),
-            (0.0, 0.0),
-            "a page still smaller than the window is centered"
-        );
-    }
-
-    #[test]
-    fn zooming_out_forgets_the_pan() {
-        let mut comic = Comic {
-            zoom: 2.0,
-            pan: (100.0, 50.0),
-            ..Comic::default()
-        };
-        comic.zoom_to(1.0);
-        assert_eq!(comic.zoom, 1.0);
-        assert_eq!(comic.pan, (0.0, 0.0));
-        comic.zoom_to(9.0);
-        assert_eq!(comic.zoom, MAX_ZOOM);
-    }
-
-    #[test]
-    fn the_cache_keeps_the_pages_used_most_recently() {
-        let mut cache = PageCache::with_capacity(2);
-        cache.insert(page(0, "a"));
-        cache.insert(page(1, "b"));
-        assert!(cache.get("a").is_some(), "a is now the newest");
-        cache.insert(page(2, "c"));
-        assert!(cache.get("b").is_none(), "b was the oldest");
-        assert!(cache.get("a").is_some());
-        assert!(cache.get("c").is_some());
-        cache.clear();
-        assert!(cache.get("a").is_none());
-        assert!(cache.get("c").is_none());
-    }
-
-    #[test]
-    fn the_cache_drops_pages_over_its_byte_budget() {
-        // Each test page is four bytes of pixels.
-        let mut cache = PageCache::with_limits(8, 8);
-        cache.insert(page(0, "a"));
-        cache.insert(page(1, "b"));
-        assert!(cache.get("a").is_some());
-        cache.insert(page(2, "c"));
-        assert!(cache.get("b").is_none(), "the oldest goes first");
-        assert!(cache.get("a").is_some());
-        assert!(cache.get("c").is_some());
-    }
-
-    #[test]
-    fn showing_a_page_clamps_it_to_the_chapter() {
-        let mut comic = Comic::default();
-        comic.open_at(9, 3);
-        assert_eq!(comic.page, 2);
-        comic.open_at(9, 0);
-        assert_eq!(comic.page, 0);
-    }
-
-    #[test]
-    fn strip_actions_follow_the_viewport_but_other_modes_keep_their_page() {
-        let strip = Comic {
-            mode: ComicMode::Strip,
-            page: 1,
-            ..Comic::default()
-        };
-        assert_eq!(strip.at_scroll(7).step(1, 10), Some(8));
-        assert_eq!(strip.at_scroll(7).step(-1, 10), Some(6));
-        assert_eq!(
-            Comic {
-                mode: ComicMode::Single,
-                ..strip
-            }
-            .at_scroll(7)
-            .page,
-            1
-        );
-    }
-
-    #[test]
-    fn the_strip_stacks_pages_of_their_width() {
-        let layout = strip_layout(&[(100, 150), (200, 100)], 500.0, 10.0);
-        assert_eq!(layout.heights, vec![750.0, 250.0]);
-        assert_eq!(layout.tops, vec![0.0, 760.0]);
-        assert_eq!(layout.height, 1010.0);
-        assert_eq!(layout.visible(0.0, 700.0), vec![0]);
-        assert_eq!(layout.visible(700.0, 200.0), vec![0, 1]);
-        assert_eq!(layout.visible(760.0, 100.0), vec![1]);
-        assert_eq!(layout.visible(2000.0, 100.0), Vec::<usize>::new());
-    }
-
-    #[test]
-    fn a_direction_flips_back() {
-        assert_eq!(Direction::Ltr.flipped(), Direction::Rtl);
-        assert_eq!(Direction::Rtl.flipped(), Direction::Ltr);
-    }
-}
+mod tests;
