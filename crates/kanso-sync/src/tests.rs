@@ -178,3 +178,54 @@ fn lan_pairing_bidirectional_sync_and_revocation_work_end_to_end() {
     node_a.unpair("dev-b");
     assert!(node_b.sync_with_peer("dev-a", Some(&addr_a)).is_err());
 }
+
+#[test]
+fn lan_peer_pulls_missing_local_book_files() {
+    let dir_a = tempfile::tempdir().unwrap();
+    let dir_b = tempfile::tempdir().unwrap();
+    let book_path = dir_a.path().join("night-train.txt");
+    std::fs::write(&book_path, "Chapter 1\nThe silver train left the station.").unwrap();
+
+    let store_a = Arc::new(Store::open_in_memory().unwrap());
+    let store_b = Arc::new(Store::open_in_memory().unwrap());
+    let book = Book::new(
+        "local:night",
+        "Night Train",
+        BookFormat::Text,
+        BookSource::Local { path: book_path },
+        100,
+    );
+    store_a.upsert_book(&book).unwrap();
+
+    let node_a = LanSyncNode::start(
+        Arc::clone(&store_a),
+        "dev-a".into(),
+        "Mac".into(),
+        Vec::new(),
+        "127.0.0.1:0",
+        false,
+    )
+    .unwrap();
+    let node_b = LanSyncNode::start(
+        Arc::clone(&store_b),
+        "dev-b".into(),
+        "iPad".into(),
+        Vec::new(),
+        "127.0.0.1:0",
+        false,
+    )
+    .unwrap();
+
+    let addr_a = node_a.listen_addr().to_string();
+    let pin = node_a.pairing_pin();
+    node_b.pair_with(&addr_a, &pin, PairingTtl::Never).unwrap();
+
+    let pulled = node_b
+        .pull_missing_books("dev-a", Some(&addr_a), dir_b.path())
+        .unwrap();
+    assert_eq!(pulled.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(&pulled[0]).unwrap(),
+        "Chapter 1\nThe silver train left the station."
+    );
+}

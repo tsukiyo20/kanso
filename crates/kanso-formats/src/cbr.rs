@@ -187,6 +187,8 @@ pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
             title: chapter_title,
             body: ChapterBody::Images(pages),
             illustrations: Vec::new(),
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         });
     }
 

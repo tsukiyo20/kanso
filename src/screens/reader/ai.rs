@@ -86,6 +86,8 @@ pub(super) fn ai_popover_overlay(state: AppState) -> View {
         let translate = state.clone();
         let retranslate = state.clone();
         let peek = state.clone();
+        let pretrans = state.clone();
+        let auto_pre = state.comic_auto_pretranslate();
 
         card = card
             .child(
@@ -121,6 +123,18 @@ pub(super) fn ai_popover_overlay(state: AppState) -> View {
                     })),
             )
             .child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(button::chip(
+                        t!("ai.comic_pretranslate").to_string(),
+                        auto_pre,
+                        move || pretrans.toggle_comic_auto_pretranslate(),
+                    )),
+            )
+            .child(
                 text(t!("ai.comic_hint").to_string())
                     .text_size(px(type_size::CAPTION))
                     .text_color(palette.muted),
@@ -133,6 +147,7 @@ pub(super) fn ai_popover_overlay(state: AppState) -> View {
         let has_cache = state.translated_chapter().is_some();
         let translate = state.clone();
         let recap = state.clone();
+        let extract = state.clone();
 
         card = card
             .child(
@@ -196,7 +211,80 @@ pub(super) fn ai_popover_overlay(state: AppState) -> View {
                             }
                         },
                     )),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(space::XS))
+                    .child(button::chip(
+                        t!("ai.extract_cast").to_string(),
+                        false,
+                        move || {
+                            if !busy {
+                                extract.extract_cast_so_far();
+                            }
+                        },
+                    )),
             );
+        if let Some(cast) = state.extracted_cast()
+            && (!cast.glossary.is_empty() || !cast.relations.is_empty())
+        {
+            let dismiss = state.clone();
+            let mut box_col = view()
+                .w_full()
+                .p(px(space::SM))
+                .rounded(px(radius::SM))
+                .bg(palette.well)
+                .flex_col()
+                .gap(px(space::XS))
+                .child(
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            text(t!("ai.extract_cast_title").to_string())
+                                .text_size(px(type_size::CAPTION))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(palette.ink),
+                        )
+                        .child(button::icon_button(
+                            Glyph::Xmark,
+                            t!("reader.cancel").to_string(),
+                            move || dismiss.dismiss_extracted_cast(),
+                        )),
+                );
+            if !cast.glossary.is_empty() {
+                let mut row = view().flex_row().flex_wrap().gap(px(4.0));
+                for entry in cast.glossary {
+                    let add = state.clone();
+                    let label = format!("+ {} → {}", entry.source_term, entry.target_term);
+                    row = row.child(button::chip(label, false, move || {
+                        add.accept_extracted_term(entry.clone())
+                    }));
+                }
+                box_col = box_col.child(row);
+            }
+            if !cast.relations.is_empty() {
+                let mut row = view().flex_row().flex_wrap().gap(px(4.0));
+                for rel in cast.relations {
+                    let add = state.clone();
+                    let label = if rel.label.is_empty() {
+                        format!("+ {} → {}", rel.from, rel.to)
+                    } else {
+                        format!("+ {} → {} ({})", rel.from, rel.to, rel.label)
+                    };
+                    row = row.child(button::chip(label, false, move || {
+                        add.accept_extracted_relation(rel.clone())
+                    }));
+                }
+                box_col = box_col.child(row);
+            }
+            card = card.child(box_col);
+        }
         if state.can_prefetch() && !busy {
             let prepare = state.clone();
             card = card.child(button::ghost(

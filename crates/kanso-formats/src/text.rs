@@ -218,6 +218,8 @@ fn split_chapters(text: &str) -> Vec<Chapter> {
                     title: "前言".to_owned(),
                     body: ChapterBody::Text(util::unescape_entities(preface)),
                     illustrations: Vec::new(),
+                    styles: Vec::new(),
+                    footnotes: Vec::new(),
                 },
             );
         } else if let Some(first) = chapters.first_mut() {
@@ -242,6 +244,8 @@ fn push_chapter(chapters: &mut Vec<Chapter>, title: String, body: String) {
         title,
         body: ChapterBody::Text(body.to_owned()),
         illustrations: Vec::new(),
+        styles: Vec::new(),
+        footnotes: Vec::new(),
     });
 }
 
@@ -305,6 +309,8 @@ fn chunk(text: &str) -> Vec<Chapter> {
                 title: format!("第 {} 节", chapters.len() + 1),
                 body: ChapterBody::Text(body.trim().to_owned()),
                 illustrations: Vec::new(),
+                styles: Vec::new(),
+                footnotes: Vec::new(),
             });
             body.clear();
             count = 0;
@@ -318,6 +324,8 @@ fn chunk(text: &str) -> Vec<Chapter> {
             title: format!("第 {} 节", chapters.len() + 1),
             body: ChapterBody::Text(body.trim().to_owned()),
             illustrations: Vec::new(),
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         });
     }
     chapters

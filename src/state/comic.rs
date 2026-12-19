@@ -131,6 +131,25 @@ impl AppState {
         };
         let total = pages.len();
         let comic = self.comic_untracked();
+        // Guided Panel View: advance panel-by-panel within the current page before turning pages.
+        if comic.guided && comic.mode == ComicMode::Single && delta != 0 {
+            let panel_count = self
+                .comic_view
+                .get_untracked()
+                .and_then(|v| v.pages().first().map(|p| p.panels.len()))
+                .unwrap_or(0);
+            if panel_count > 1 {
+                let current = comic.panel.min(panel_count - 1);
+                if delta > 0 && current + 1 < panel_count {
+                    self.comic.update(|c| c.panel = current + 1);
+                    return;
+                }
+                if delta < 0 && current > 0 {
+                    self.comic.update(|c| c.panel = current - 1);
+                    return;
+                }
+            }
+        }
         let next = if comic.mode == ComicMode::Spread {
             let Some(sizes) = self.strip_sizes.get_untracked() else {
                 return;
@@ -141,7 +160,10 @@ impl AppState {
         };
         match next {
             Some(page) => {
-                self.comic.update(|comic| comic.page = page);
+                self.comic.update(|c| {
+                    c.page = page;
+                    c.panel = if delta < 0 && c.guided { usize::MAX } else { 0 };
+                });
                 if comic.mode == ComicMode::Strip {
                     // The strip is already laid out: move it rather than
                     // show another view of the same pages.
@@ -151,6 +173,9 @@ impl AppState {
                     self.show_comic();
                 }
                 self.load_cached_comic_bubbles(page);
+                if self.comic_bubbles.get_untracked().contains_key(&page) {
+                    self.pretranslate_comic_ahead(page);
+                }
                 self.remember_here();
             }
             None => self.turn(delta.signum()),
@@ -271,6 +296,16 @@ impl AppState {
         if self.comic_untracked().mode == ComicMode::Spread {
             self.show_comic();
         }
+    }
+
+    /// Toggles Guided Panel View (frame-by-frame reading in single-page mode).
+    pub fn toggle_comic_guided(&self) {
+        self.comic.update(|comic| {
+            comic.guided = !comic.guided;
+            comic.panel = 0;
+            comic.pan = (0.0, 0.0);
+        });
+        self.remember_comic();
     }
 
     /// Shows the comic as `mode` shows it.
@@ -444,10 +479,15 @@ impl AppState {
                                 decoded.height,
                                 &decoded.pixels,
                             );
+                            let panels = crate::comic::detect_panels(
+                                decoded.width,
+                                decoded.height,
+                                &decoded.pixels,
+                            );
                             if ink {
                                 crate::comic::enhance_ink(&mut decoded.pixels);
                             }
-                            (decoded, margins, edges)
+                            (decoded, margins, edges, panels)
                         })
                     })
                     .await;
@@ -456,13 +496,14 @@ impl AppState {
                     }
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
-                        Ok(Ok((decoded, margins, edges))) => {
+                        Ok(Ok((decoded, margins, edges, panels))) => {
                             if let Some(edges) = edges {
                                 state.comic_edges.borrow_mut().insert(index, edges);
                                 state.sync_spread_rules();
                             }
                             let page = Page {
                                 margins,
+                                panels,
                                 index,
                                 entry,
                                 width: decoded.width,
@@ -554,10 +595,15 @@ impl AppState {
                                 decoded.height,
                                 &decoded.pixels,
                             );
+                            let panels = crate::comic::detect_panels(
+                                decoded.width,
+                                decoded.height,
+                                &decoded.pixels,
+                            );
                             if ink {
                                 crate::comic::enhance_ink(&mut decoded.pixels);
                             }
-                            (decoded, margins, edges)
+                            (decoded, margins, edges, panels)
                         })
                     })
                     .await;
@@ -566,13 +612,14 @@ impl AppState {
                     }
                     inflight.borrow_mut().remove(&entry);
                     match decoded {
-                        Ok(Ok((decoded, margins, edges))) => {
+                        Ok(Ok((decoded, margins, edges, panels))) => {
                             if let Some(edges) = edges {
                                 state.comic_edges.borrow_mut().insert(index, edges);
                                 state.sync_spread_rules();
                             }
                             let page = Page {
                                 margins,
+                                panels,
                                 index,
                                 entry,
                                 width: decoded.width,
@@ -629,6 +676,7 @@ impl AppState {
         self.comic_view.set(None);
         self.strip_sizes.set(None);
         self.comic_edges.borrow_mut().clear();
+        self.comic_prefetch_inflight.borrow_mut().clear();
         self.strip_pages.borrow_mut().clear();
         self.strip_page.set(0);
         self.strip_jumped.set(false);
@@ -752,11 +800,36 @@ impl AppState {
 
     /// Saves the reader's place in a book, when there is a database.
     pub(super) fn save_progress(&self, id: &BookId, progress: ReadingProgress) {
-        let Some(store) = &self.store else {
-            return;
-        };
-        if let Err(error) = store.set_progress(id, progress) {
+        if let Some(store) = &self.store
+            && let Err(error) = store.set_progress(id, progress)
+        {
             log::warn!("library: {error}");
+        }
+        if let Some(opened) = self.opened.get_untracked()
+            && &opened.book.id == id
+            && let kanso_core::BookSource::Remote {
+                url: Some(ref url), ..
+            } = opened.book.source
+            && let Some(komga_id) = url
+                .split("/books/")
+                .nth(1)
+                .and_then(|rest| rest.split(['/', '?', '#']).next())
+                .filter(|s| !s.is_empty())
+        {
+            let (page, completed) = match progress.position {
+                Position::Page { index } => {
+                    let total = match opened.current().and_then(|c| c.body.as_ref()) {
+                        Some(ChapterBody::Images(pages)) => pages.len(),
+                        _ => 0,
+                    };
+                    (index + 1, total > 0 && index + 1 >= total)
+                }
+                Position::Text { .. } => (
+                    progress.chapter + 1,
+                    progress.chapter + 1 >= opened.chapters.len().max(1),
+                ),
+            };
+            self.push_komga_progress(komga_id.to_owned(), page, completed);
         }
     }
 }

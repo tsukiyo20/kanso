@@ -1644,3 +1644,293 @@ reader.ruby:
   en: "Ruby readings · ルビ"
   zh-CN: "日文注音 · ルビ"
   zh-Hant: "日文注音 · ルビ"
+
+reader.footnote_title:
+  en: Footnote
+  zh-CN: 脚注
+  zh-Hant: 腳註
+
+nav.collections:
+  en: Collections
+  zh-CN: 书单
+  zh-Hant: 書單
+
+detail.collections:
+  en: Collections
+  zh-CN: 所属书单
+  zh-Hant: 所屬書單
+
+library.collection_placeholder:
+  en: New collection name…
+  zh-CN: 新建书单名称…
+  zh-Hant: 新增書單名稱…
+
+library.batch_select:
+  en: Select
+  zh-CN: 批量管理
+  zh-Hant: 批次管理
+
+library.batch_done:
+  en: Done
+  zh-CN: 完成
+  zh-Hant: 完成
+
+library.batch_selected:
+  en: "%{count} selected"
+  zh-CN: "已选 %{count} 本"
+  zh-Hant: "已選 %{count} 本"
+
+library.batch_select_all:
+  en: Select All
+  zh-CN: 全选
+  zh-Hant: 全選
+
+library.batch_clear:
+  en: Clear
+  zh-CN: 清空
+  zh-Hant: 清空
+
+library.batch_series_placeholder:
+  en: Set series for selected…
+  zh-CN: 批量设置系列名…
+  zh-Hant: 批次設定系列名…
+
+library.batch_author_placeholder:
+  en: Set author for selected…
+  zh-CN: 批量设置作者…
+  zh-Hant: 批次設定作者…
+
+library.batch_apply:
+  en: Apply
+  zh-CN: 批量应用
+  zh-Hant: 批次套用
+
+library.batch_delete:
+  en: Remove Selected
+  zh-CN: 删除所选
+  zh-Hant: 刪除所選
+
+library.batch_confirm_delete:
+  en: "Remove %{count} books"
+  zh-CN: "确认删除 %{count} 本"
+  zh-Hant: "確認刪除 %{count} 本"
+
+library.batch_updated:
+  en: "Updated %{count} books"
+  zh-CN: "已批量更新 %{count} 本书的元数据"
+  zh-Hant: "已批次更新 %{count} 本書的詮釋資料"
+
+library.batch_added_collection:
+  en: "Added %{count} books to collection"
+  zh-CN: "已将 %{count} 本书加入书单"
+  zh-Hant: "已將 %{count} 本書加入書單"
+
+library.batch_removed:
+  en: "Removed %{count} books"
+  zh-CN: "已批量移除 %{count} 本书"
+  zh-Hant: "已批次移除 %{count} 本書"
+
+ai.comic_pretranslate:
+  en: Pretranslate ahead
+  zh-CN: 后台预译后续页
+  zh-Hant: 背景預譯後續頁
+
+comic.panels:
+  en: Panels
+  zh-CN: 分镜
+  zh-Hant: 分鏡
+
+watch.title:
+  en: Watch Folder
+  zh-CN: 监控文件夹
+  zh-Hant: 監控資料夾
+
+watch.subtitle:
+  en: Automatically import new EPUB, TXT, PDF, CBZ, CB7, CBR, and comic folders placed here.
+  zh-CN: 自动扫描并导入放入此目录的新电子书与漫画包，也可以直接拖拽文件到书库窗口。
+  zh-Hant: 自動掃描並匯入放入此目錄的新電子書與漫畫包，也可以直接拖曳檔案到書庫視窗。
+
+watch.not_set:
+  en: No folder selected
+  zh-CN: 未设置监控目录
+  zh-Hant: 未設定監控目錄
+
+watch.choose:
+  en: Choose Folder…
+  zh-CN: 选择目录…
+  zh-Hant: 選擇目錄…
+
+watch.scan_now:
+  en: Scan Now
+  zh-CN: 立即扫描
+  zh-Hant: 立即掃描
+
+watch.scanning:
+  en: "Scanning…"
+  zh-CN: "扫描中…"
+  zh-Hant: "掃描中…"
+
+watch.up_to_date:
+  en: Watch folder is up to date.
+  zh-CN: 监控文件夹暂无新书。
+  zh-Hant: 監控資料夾暫無新書。
+
+watch.auto_imported:
+  en: "Imported %{count} new books from watch folder"
+  zh-CN: "已从监控文件夹自动导入 %{count} 本新书"
+  zh-Hant: "已從監控資料夾自動匯入 %{count} 本新書"
+
+vocab.title:
+  en: Vocabulary
+  zh-CN: 生词本
+  zh-Hant: 生詞本
+
+vocab.save:
+  en: Vocab
+  zh-CN: 生词
+  zh-Hant: 生詞
+
+vocab.saved:
+  en: "Saved “%{word}” to vocabulary"
+  zh-CN: "已将“%{word}”加入生词本"
+  zh-Hant: "已將「%{word}」加入生詞本"
+
+vocab.empty:
+  en: No saved words yet. Select any word while reading to add it here.
+  zh-CN: 暂无生词。阅读时划选任意词语即可一键加入生词本。
+  zh-Hant: 暫無生詞。閱讀時劃選任意詞語即可一鍵加入生詞本。
+
+vocab.export_anki:
+  en: Export Anki TSV
+  zh-CN: 导出 Anki
+  zh-Hant: 匯出 Anki
+
+vocab.exported:
+  en: "Exported Anki TSV to %{path}"
+  zh-CN: "已导出 Anki 词表至 %{path}"
+  zh-Hant: "已匯出 Anki 詞表至 %{path}"
+
+vocab.dict_title:
+  en: Offline Dictionaries
+  zh-CN: 离线词典
+  zh-Hant: 離線詞典
+
+vocab.dict_subtitle:
+  en: "Import TSV / StarDict tabfile or CC-CEDICT dictionaries for instant 0ms lookup on text selection."
+  zh-CN: "支持导入 TSV / StarDict 制表符词典或 CC-CEDICT 词典，划词 0ms 瞬时弹出释义与读音。"
+  zh-Hant: "支援匯入 TSV / StarDict 製表符詞典或 CC-CEDICT 詞典，劃詞 0ms 瞬時彈出釋義與讀音。"
+
+vocab.dict_empty:
+  en: No offline dictionaries imported
+  zh-CN: 尚未导入离线词典
+  zh-Hant: 尚未匯入離線詞典
+
+vocab.dict_loaded:
+  en: "%{dicts} dictionaries · %{entries} entries loaded"
+  zh-CN: "已加载 %{dicts} 部词典 · %{entries} 条词条"
+  zh-Hant: "已載入 %{dicts} 部詞典 · %{entries} 條詞條"
+
+vocab.dict_import:
+  en: Import Dictionary…
+  zh-CN: 导入词典…
+  zh-Hant: 匯入詞典…
+
+vocab.dict_imported:
+  en: "Dictionary loaded: %{dicts} files (%{entries} entries)"
+  zh-CN: "词典导入完成：共 %{dicts} 部（%{entries} 条词条）"
+  zh-Hant: "詞典匯入完成：共 %{dicts} 部（%{entries} 條詞條）"
+
+ai.extract_cast:
+  en: Extract Cast & Terms
+  zh-CN: 提取角色与术语
+  zh-Hant: 提取角色與術語
+
+ai.extract_cast_title:
+  en: "Spoiler-Free Suggestions (click to save)"
+  zh-CN: "防剧透提取建议（点击保存）"
+  zh-Hant: "防劇透提取建議（點擊儲存）"
+
+memory.graph_title:
+  en: Cast Relationship Graph
+  zh-CN: 人物关系图谱
+  zh-Hant: 人物關係圖譜
+
+reader.compare:
+  en: Compare
+  zh-CN: 对照
+  zh-Hant: 對照
+
+reader.compare_title:
+  en: Novel & Comic Scene Comparison
+  zh-CN: 小说与漫画场景对照
+  zh-Hant: 小說與漫畫場景對照
+
+reader.compare_empty:
+  en: "Tag matching scenes with #scene <name> in both the novel and comic to compare them side by side."
+  zh-CN: "在小说段落和漫画页笔记中添加相同的 #scene 场景名，即可一键对照与跳转。"
+  zh-Hant: "在小說段落和漫畫頁筆記中加入相同的 #scene 場景名，即可一鍵對照與跳轉。"
+
+sync.pull_books:
+  en: Pull Books
+  zh-CN: 拉取书籍
+  zh-Hant: 拉取書籍
+
+sync.pulling_books:
+  en: "Checking peer for missing books…"
+  zh-CN: "正在检查并拉取局域网缺失书籍…"
+  zh-Hant: "正在檢查並拉取區域網缺失書籍…"
+
+sync.pull_none:
+  en: All peer books are already in your library.
+  zh-CN: 对端设备的本地书籍已全部存在于当前书库。
+  zh-Hant: 對端裝置的本機書籍已全部存在於目前書庫。
+
+sync.pull_done:
+  en: "Pulled and imported %{count} books over LAN."
+  zh-CN: "已通过局域网拉取并导入 %{count} 本书籍。"
+  zh-Hant: "已透過區域網拉取並匯入 %{count} 本書籍。"
+
+sync.webdav_title:
+  en: WebDAV Cloud Sync
+  zh-CN: WebDAV 云端同步
+  zh-Hant: WebDAV 雲端同步
+
+sync.webdav_desc:
+  en: "Sync reading progress, bookmarks, and notes with Nextcloud, Jianguoyun, or any WebDAV server."
+  zh-CN: "与坚果云、Nextcloud 或自建 WebDAV 服务器双向合并阅读进度、书签与笔记快照。"
+  zh-Hant: "與堅果雲、Nextcloud 或自建 WebDAV 伺服器雙向合併閱讀進度、書籤與筆記快照。"
+
+sync.webdav_url_placeholder:
+  en: "https://dav.example.com/kanso/"
+  zh-CN: "https://dav.example.com/kanso/"
+  zh-Hant: "https://dav.example.com/kanso/"
+
+sync.webdav_syncing:
+  en: "Syncing with WebDAV…"
+  zh-CN: "正在同步 WebDAV 快照…"
+  zh-Hant: "正在同步 WebDAV 快照…"
+
+sync.webdav_done:
+  en: "WebDAV sync complete (%{count} updates merged)."
+  zh-CN: "WebDAV 同步完成（已合并 %{count} 项变更）。"
+  zh-Hant: "WebDAV 同步完成（已合併 %{count} 項變更）。"
+
+sync.komga_title:
+  en: Komga Progress Write-Back
+  zh-CN: Komga 进度回写
+  zh-Hant: Komga 進度回寫
+
+sync.komga_desc:
+  en: "Automatically send page progress back to your Komga server when reading Komga books."
+  zh-CN: "阅读来自 Komga 的书刊时，翻页自动将最新页码与完读状态回写到服务器。"
+  zh-Hant: "閱讀來自 Komga 的書刊時，翻頁自動將最新頁碼與完讀狀態回寫到伺服器。"
+
+sync.komga_url_placeholder:
+  en: "http://192.168.1.10:25600"
+  zh-CN: "http://192.168.1.10:25600"
+  zh-Hant: "http://192.168.1.10:25600"
+
+sync.komga_key_placeholder:
+  en: "X-API-Key (optional)"
+  zh-CN: "X-API-Key（可选）"
+  zh-Hant: "X-API-Key（可選）"

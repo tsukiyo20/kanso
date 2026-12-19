@@ -26,6 +26,7 @@ pub fn sync_sheet(state: AppState) -> AnyElement {
     let device_id = state.sync_device_id();
     let icloud_state = state.clone();
     let lan_state = state.clone();
+    let webdav_state = state.clone();
     let status_state = state.clone();
 
     let content = view()
@@ -74,7 +75,9 @@ pub fn sync_sheet(state: AppState) -> AnyElement {
                             .overflow_hidden()
                             .child(icloud_sync_card(icloud_state))
                             .child(surface::hairline_h())
-                            .child(lan_sync_card(lan_state)),
+                            .child(lan_sync_card(lan_state))
+                            .child(surface::hairline_h())
+                            .child(webdav_komga_card(webdav_state)),
                     ),
             ),
         );
@@ -416,6 +419,8 @@ fn lan_active_controls(state: AppState) -> View {
                 };
                 let sync_id = peer.device_id.clone();
                 let sync_btn = peers_state.clone();
+                let pull_id = peer.device_id.clone();
+                let pull_btn = peers_state.clone();
                 let unpair_id = peer.device_id.clone();
                 let unpair_btn = peers_state.clone();
                 let forget_id = peer.device_id.clone();
@@ -427,6 +432,10 @@ fn lan_active_controls(state: AppState) -> View {
                         .child(button::ghost(t!("sync.sync_now").to_string(), move || {
                             sync_btn.sync_lan_peer_now(sync_id.clone())
                         }))
+                        .child(button::ghost(
+                            t!("sync.pull_books").to_string(),
+                            move || pull_btn.pull_lan_peer_books(pull_id.clone()),
+                        ))
                         .child(button::ghost(t!("sync.unpair").to_string(), move || {
                             unpair_btn.unpair_lan_peer(&unpair_id)
                         }));
@@ -469,4 +478,143 @@ fn lan_active_controls(state: AppState) -> View {
             }
             list.into_element()
         }))
+}
+
+fn webdav_komga_card(state: AppState) -> View {
+    let palette = palette();
+    let dav_url_v = state.clone();
+    let dav_url_c = state.clone();
+    let dav_user_v = state.clone();
+    let dav_user_c = state.clone();
+    let dav_pass_v = state.clone();
+    let dav_pass_c = state.clone();
+    let dav_sync = state.clone();
+    let komga_url_v = state.clone();
+    let komga_url_c = state.clone();
+    let komga_key_v = state.clone();
+    let komga_key_c = state;
+
+    view()
+        .flex_col()
+        .gap(px(space::SM))
+        .p(px(space::LG))
+        .child(
+            view()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    text(move || t!("sync.webdav_title"))
+                        .text_size(px(type_size::BODY))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.ink),
+                )
+                .child(
+                    text(move || t!("sync.webdav_desc"))
+                        .text_size(px(type_size::CAPTION))
+                        .line_height(px(16.0))
+                        .text_color(palette.muted),
+                ),
+        )
+        .child(
+            input()
+                .w_full()
+                .value(move || dav_url_v.sync_webdav_url())
+                .placeholder(t!("sync.webdav_url_placeholder"))
+                .text_size(px(type_size::LABEL))
+                .text_color(palette.ink)
+                .px(px(10.0))
+                .py(px(6.0))
+                .rounded(px(radius::CONTROL))
+                .bg(palette.well)
+                .on_change(move |v: &str| dav_url_c.set_sync_webdav_url(v)),
+        )
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .gap(px(space::SM))
+                .child(
+                    input()
+                        .flex_1()
+                        .value(move || dav_user_v.sync_webdav_user())
+                        .placeholder(t!("sources.username"))
+                        .text_size(px(type_size::LABEL))
+                        .text_color(palette.ink)
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .rounded(px(radius::CONTROL))
+                        .bg(palette.well)
+                        .on_change(move |v: &str| dav_user_c.set_sync_webdav_user(v)),
+                )
+                .child(
+                    input()
+                        .flex_1()
+                        .value(move || dav_pass_v.sync_webdav_pass())
+                        .placeholder(t!("sources.password"))
+                        .text_size(px(type_size::LABEL))
+                        .text_color(palette.ink)
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .rounded(px(radius::CONTROL))
+                        .bg(palette.well)
+                        .on_change(move |v: &str| dav_pass_c.set_sync_webdav_pass(v)),
+                )
+                .child(button::secondary(
+                    t!("sync.sync_now").to_string(),
+                    None,
+                    move || dav_sync.sync_webdav_now(),
+                )),
+        )
+        .child(surface::hairline_h())
+        .child(
+            view()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    text(move || t!("sync.komga_title"))
+                        .text_size(px(type_size::BODY))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.ink),
+                )
+                .child(
+                    text(move || t!("sync.komga_desc"))
+                        .text_size(px(type_size::CAPTION))
+                        .line_height(px(16.0))
+                        .text_color(palette.muted),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .gap(px(space::SM))
+                .child(
+                    input()
+                        .flex_1()
+                        .value(move || komga_url_v.sync_komga_url())
+                        .placeholder(t!("sync.komga_url_placeholder"))
+                        .text_size(px(type_size::LABEL))
+                        .text_color(palette.ink)
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .rounded(px(radius::CONTROL))
+                        .bg(palette.well)
+                        .on_change(move |v: &str| komga_url_c.set_sync_komga_url(v)),
+                )
+                .child(
+                    input()
+                        .flex_1()
+                        .value(move || komga_key_v.sync_komga_key())
+                        .placeholder(t!("sync.komga_key_placeholder"))
+                        .text_size(px(type_size::LABEL))
+                        .text_color(palette.ink)
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .rounded(px(radius::CONTROL))
+                        .bg(palette.well)
+                        .on_change(move |v: &str| komga_key_c.set_sync_komga_key(v)),
+                ),
+        )
 }

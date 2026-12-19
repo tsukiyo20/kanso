@@ -176,6 +176,24 @@ impl AppState {
         self.comic_peek_original.set(next);
     }
 
+    /// Whether Kanso silently pre-translates the next 2 comic pages in the background.
+    pub fn comic_auto_pretranslate(&self) -> bool {
+        self.comic_auto_pretranslate.get()
+    }
+
+    /// Toggles background silent pre-translation of upcoming comic pages.
+    pub fn toggle_comic_auto_pretranslate(&self) {
+        let next = !self.comic_auto_pretranslate.get_untracked();
+        self.comic_auto_pretranslate.set(next);
+        self.remember("ai_comic_pretranslate", if next { "1" } else { "0" });
+        if next && self.current_is_comic() {
+            let page = self.comic_untracked().page;
+            if self.comic_has_bubbles(page) {
+                self.pretranslate_comic_ahead(page);
+            }
+        }
+    }
+
     /// Per-book mandatory glossary terms.
     pub fn book_glossary(&self) -> Vec<GlossaryEntry> {
         self.book_glossary.get()
@@ -433,6 +451,7 @@ impl AppState {
         self.ai_recap_text.set(None);
         self.translated_chapter.set(None);
         self.comic_bubbles.set(HashMap::new());
+        self.comic_prefetch_inflight.borrow_mut().clear();
         self.comic_peek_original.set(false);
         let glossary = self
             .store
@@ -721,6 +740,7 @@ impl AppState {
                 map.insert(page_index, bubbles);
             });
             self.comic_peek_original.set(false);
+            self.pretranslate_comic_ahead(page_index);
             return;
         }
 
@@ -778,10 +798,122 @@ impl AppState {
                             map.insert(page_index, bubbles);
                         });
                         state.comic_peek_original.set(false);
+                        state.pretranslate_comic_ahead(page_index);
                     }
                     Err(error) => {
                         state.ai_error.set(Some(error.into()));
                     }
+                }
+            });
+        });
+    }
+
+    /// Silently pre-translates up to the next 2 upcoming comic pages in the
+    /// background so turning pages shows cached speech-bubble overlays instantly.
+    pub(super) fn pretranslate_comic_ahead(&self, from_page: usize) {
+        if !self.comic_auto_pretranslate.get_untracked() {
+            return;
+        }
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let BookSource::Local { path } = opened.book.source.clone() else {
+            return;
+        };
+        let Some(ChapterBody::Images(pages)) = opened
+            .current()
+            .and_then(|chapter| chapter.body.as_ref())
+            .cloned()
+        else {
+            return;
+        };
+        let config = self.ai_config.get_untracked();
+        if config.vision_model.trim().is_empty() {
+            return;
+        }
+        let book_id = opened.book.id.clone();
+        let chapter = opened.chapter;
+        let mut queue: Vec<(usize, String)> = Vec::new();
+        let loaded = self.comic_bubbles.get_untracked();
+        for offset in 1..=2usize {
+            let idx = from_page + offset;
+            let Some(page) = pages.get(idx) else {
+                break;
+            };
+            if loaded.contains_key(&idx) {
+                continue;
+            }
+            let kind = format!("comic:{idx}");
+            if let Some(raw) = self.store.as_ref().and_then(|store| {
+                store
+                    .ai_translation(&book_id, chapter, &kind, &config.target_lang)
+                    .ok()
+                    .flatten()
+            }) && let Some(bubbles) = deserialize_comic_bubbles(&raw)
+            {
+                self.comic_bubbles.update(|map| {
+                    map.insert(idx, bubbles);
+                });
+                continue;
+            }
+            if self.comic_prefetch_inflight.borrow_mut().insert(idx) {
+                queue.push((idx, page.entry.clone()));
+            }
+        }
+        if queue.is_empty() {
+            return;
+        }
+        let token = self.ai_token.get();
+        let glossary = self.translation_terms(&book_id);
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                for (page_index, entry) in queue {
+                    if state.ai_token.get() != token {
+                        state
+                            .comic_prefetch_inflight
+                            .borrow_mut()
+                            .remove(&page_index);
+                        continue;
+                    }
+                    let p = path.clone();
+                    let e = entry.clone();
+                    let encoded = blocking(move || kanso_formats::page_encoded(&p, &e)).await;
+                    if state.ai_token.get() != token {
+                        state
+                            .comic_prefetch_inflight
+                            .borrow_mut()
+                            .remove(&page_index);
+                        continue;
+                    }
+                    if let Ok(Ok((bytes, media_type))) = encoded
+                        && let Ok(bubbles) =
+                            crate::ai::translate_comic_page(&config, &bytes, media_type, &glossary)
+                                .await
+                        && state.ai_token.get() == token
+                    {
+                        let kind = format!("comic:{page_index}");
+                        if let Some(store) = state.store.as_ref()
+                            && let Some(json) = serialize_comic_bubbles(&bubbles)
+                        {
+                            let _ = store.save_ai_translation(&AiTranslation {
+                                book_id: &book_id,
+                                chapter,
+                                kind: &kind,
+                                target_lang: &config.target_lang,
+                                model: &config.vision_model,
+                                content: &json,
+                                updated_at: now_ms(),
+                            });
+                        }
+                        state.comic_bubbles.update(|map| {
+                            map.insert(page_index, bubbles);
+                        });
+                    }
+                    state
+                        .comic_prefetch_inflight
+                        .borrow_mut()
+                        .remove(&page_index);
                 }
             });
         });
@@ -932,6 +1064,133 @@ impl AppState {
                     Err(error) => state.ai_error.set(Some(error.into())),
                 }
             });
+        });
+    }
+
+    /// Spoiler-free cast/glossary/relation suggestions extracted so far.
+    pub fn extracted_cast(&self) -> Option<kanso_ai::ExtractedCast> {
+        self.extracted_cast.get()
+    }
+
+    /// Dismisses the current cast extraction suggestions.
+    pub fn dismiss_extracted_cast(&self) {
+        self.extracted_cast.set(None);
+    }
+
+    /// Runs spoiler-free AI cast, term, and relationship extraction bounded
+    /// strictly to chapters/text already read.
+    pub fn extract_cast_so_far(&self) {
+        if self.ai_busy.get_untracked() {
+            return;
+        }
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let config = self.ai_config.get_untracked();
+        if !self.require_ai_model(&config.text_model, t!("ai.text_model").to_string()) {
+            return;
+        }
+        let offset = if self.translation_mode.get_untracked() == TranslationDisplayMode::Off {
+            self.pagination.get_untracked().start()
+        } else {
+            0
+        };
+        let read_so_far = recent_text(&opened.chapters, opened.chapter, offset, 6000);
+        if read_so_far.is_empty() {
+            self.ai_error.set(Some(t!("ai.no_history").into()));
+            return;
+        }
+        let token = self.ai_token.get().wrapping_add(1);
+        self.ai_token.set(token);
+        self.ai_busy.set(true);
+        self.ai_error.set(None);
+        let state = self.clone();
+        let title = opened.book.title;
+        Owner::detached().run(move || {
+            spawn(async move {
+                let result = crate::ai::extract_cast(&config, &title, &read_so_far).await;
+                if state.ai_token.get() != token {
+                    return;
+                }
+                state.ai_busy.set(false);
+                match result {
+                    Ok(cast) => state.extracted_cast.set(Some(cast)),
+                    Err(error) => state.ai_error.set(Some(error.into())),
+                }
+            });
+        });
+    }
+
+    /// Accepts one extracted glossary term and saves it to the book's glossary.
+    pub fn accept_extracted_term(&self, entry: GlossaryEntry) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        if let Some(store) = self.store.as_ref() {
+            let _ =
+                store.upsert_glossary_term(&opened.book.id, &entry.source_term, &entry.target_term);
+        }
+        self.book_glossary.update(|list| {
+            if let Some(existing) = list.iter_mut().find(|e| e.source_term == entry.source_term) {
+                existing.target_term = entry.target_term.clone();
+            } else {
+                list.push(entry.clone());
+                list.sort_by(|a, b| a.source_term.cmp(&b.source_term));
+            }
+        });
+        self.extracted_cast.update(|opt| {
+            if let Some(cast) = opt {
+                cast.glossary.retain(|g| g.source_term != entry.source_term);
+            }
+        });
+    }
+
+    /// Accepts one extracted character relationship and saves it as a portable
+    /// `#link A → B: label` story card at the reader's current position.
+    pub fn accept_extracted_relation(&self, rel: kanso_ai::ExtractedRelation) {
+        let Some(opened) = self.opened.get_untracked() else {
+            return;
+        };
+        let note = if rel.label.trim().is_empty() {
+            format!("#link {} → {}", rel.from.trim(), rel.to.trim())
+        } else {
+            format!(
+                "#link {} → {}: {}",
+                rel.from.trim(),
+                rel.to.trim(),
+                rel.label.trim()
+            )
+        };
+        let quote = format!("{} → {}", rel.from.trim(), rel.to.trim());
+        let anchor = self.original_anchor();
+        let now = kanso_core::now_ms();
+        let mut item = kanso_core::Annotation {
+            id: 0,
+            book_id: opened.book.id.clone(),
+            chapter: opened.chapter,
+            offset: anchor,
+            end_offset: anchor,
+            quote,
+            note,
+            color: kanso_core::HighlightTone::Blue,
+            created_at: now,
+            updated_at: now,
+        };
+        if let Some(store) = self.store.as_ref() {
+            match store.add_annotation(&item) {
+                Ok(id) => item.id = id,
+                Err(error) => {
+                    log::warn!("accept_extracted_relation: {error}");
+                    return;
+                }
+            }
+        }
+        self.annotations.update(|list| list.insert(0, item));
+        self.extracted_cast.update(|opt| {
+            if let Some(cast) = opt {
+                cast.relations
+                    .retain(|r| !(r.from == rel.from && r.to == rel.to));
+            }
         });
     }
 }

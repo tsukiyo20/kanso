@@ -1,9 +1,9 @@
 //! Native transport for OpenAI-compatible and Anthropic services.
 
 use kanso_ai::{
-    AiConfig, ComicBubble, GlossaryEntry, build_comic_translation_request,
-    build_novel_translation_request, build_recap_request, parse_chat_content, parse_comic_bubbles,
-    parse_models_response,
+    AiConfig, ComicBubble, ExtractedCast, GlossaryEntry, build_comic_translation_request,
+    build_extract_cast_request, build_novel_translation_request, build_recap_request,
+    parse_cast_extraction, parse_chat_content, parse_comic_bubbles, parse_models_response,
 };
 use nsh_core::prelude::*;
 
@@ -64,6 +64,18 @@ pub async fn generate_recap(
 ) -> Result<String, String> {
     let payload = build_recap_request(config, book_title, read_so_far);
     post_chat(config, payload).await
+}
+
+/// Extracts spoiler-free glossary terms and character relationships bounded
+/// strictly to `read_so_far`.
+pub async fn extract_cast(
+    config: &AiConfig,
+    book_title: &str,
+    read_so_far: &str,
+) -> Result<ExtractedCast, String> {
+    let payload = build_extract_cast_request(config, book_title, read_so_far);
+    let content = post_chat(config, payload).await?;
+    parse_cast_extraction(&content)
 }
 
 pub(crate) async fn post_chat(config: &AiConfig, json_body: String) -> Result<String, String> {

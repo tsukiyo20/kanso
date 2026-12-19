@@ -158,6 +158,30 @@ pub struct GlossaryEntry {
     pub target_term: String,
 }
 
+/// One extracted character relationship (`from -> to: label`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedRelation {
+    /// Source character or faction name.
+    pub from: String,
+    /// Target character or faction name.
+    pub to: String,
+    /// Brief spoiler-free relationship note.
+    #[serde(default)]
+    pub label: String,
+}
+
+/// Spoiler-free cast, terminology, and character-relationship suggestions
+/// extracted strictly from chapters already read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedCast {
+    /// Suggested proper nouns / terms for the book's glossary.
+    #[serde(default)]
+    pub glossary: Vec<GlossaryEntry>,
+    /// Suggested character ties for the story memory graph.
+    #[serde(default)]
+    pub relations: Vec<ExtractedRelation>,
+}
+
 /// One translated comic speech bubble positioned in normalized `[0.0, 1.0]`
 /// page coordinates so it scales seamlessly across single, spread, strip, and zoom.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

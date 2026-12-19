@@ -423,6 +423,215 @@ impl AppState {
         self.persist_lan_peers(&updated);
     }
 
+    /// Pulls missing local book files from a paired LAN peer and imports them.
+    pub fn pull_lan_peer_books(&self, peer_device_id: String) {
+        let Some(node) = self.lan_node.borrow().clone() else {
+            return;
+        };
+        let Some(target_dir) = self.downloads_dir.clone() else {
+            return;
+        };
+        self.sync_status
+            .set(Some(t!("sync.pulling_books").to_string().into()));
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let res =
+                    blocking(move || node.pull_missing_books(&peer_device_id, None, &target_dir))
+                        .await;
+                match res {
+                    Ok(Ok(paths)) if paths.is_empty() => {
+                        state
+                            .sync_status
+                            .set(Some(t!("sync.pull_none").to_string().into()));
+                    }
+                    Ok(Ok(paths)) => {
+                        let count = paths.len();
+                        state.import_paths(paths, false);
+                        state
+                            .sync_status
+                            .set(Some(t!("sync.pull_done", count = count).to_string().into()));
+                    }
+                    Ok(Err(error)) => {
+                        state.sync_status.set(Some(error.to_string().into()));
+                    }
+                    Err(error) => {
+                        state.sync_status.set(Some(error.to_string().into()));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Configured WebDAV server URL.
+    pub fn sync_webdav_url(&self) -> String {
+        self.sync_webdav_url.get()
+    }
+
+    /// Updates and persists the WebDAV server URL.
+    pub fn set_sync_webdav_url(&self, value: &str) {
+        self.sync_webdav_url.set(value.to_owned());
+        self.remember("sync_webdav_url", value.trim());
+    }
+
+    /// Configured WebDAV username.
+    pub fn sync_webdav_user(&self) -> String {
+        self.sync_webdav_user.get()
+    }
+
+    /// Updates and persists the WebDAV username.
+    pub fn set_sync_webdav_user(&self, value: &str) {
+        self.sync_webdav_user.set(value.to_owned());
+        self.remember("sync_webdav_user", value.trim());
+    }
+
+    /// Configured WebDAV password.
+    pub fn sync_webdav_pass(&self) -> String {
+        self.sync_webdav_pass.get()
+    }
+
+    /// Updates and persists the WebDAV password.
+    pub fn set_sync_webdav_pass(&self, value: &str) {
+        self.sync_webdav_pass.set(value.to_owned());
+        self.remember("sync_webdav_pass", value);
+    }
+
+    /// Configured Komga server URL for reading-progress write-back.
+    pub fn sync_komga_url(&self) -> String {
+        self.sync_komga_url.get()
+    }
+
+    /// Updates and persists the Komga server URL.
+    pub fn set_sync_komga_url(&self, value: &str) {
+        self.sync_komga_url.set(value.to_owned());
+        self.remember("sync_komga_url", value.trim());
+    }
+
+    /// Configured Komga API key (`X-API-Key`).
+    pub fn sync_komga_key(&self) -> String {
+        self.sync_komga_key.get()
+    }
+
+    /// Updates and persists the Komga API key.
+    pub fn set_sync_komga_key(&self, value: &str) {
+        self.sync_komga_key.set(value.to_owned());
+        self.remember("sync_komga_key", value.trim());
+    }
+
+    /// Performs a bidirectional WebDAV snapshot sync (`GET` -> merge -> `PUT`).
+    pub fn sync_webdav_now(&self) {
+        let Some(store) = self.store.clone() else {
+            return;
+        };
+        let base_url = self.sync_webdav_url.get_untracked();
+        let url = match kanso_sync::webdav_snapshot_url(&base_url, "kanso-snapshot.json") {
+            Ok(u) => u,
+            Err(error) => {
+                self.sync_status.set(Some(error.to_string().into()));
+                return;
+            }
+        };
+        let auth = kanso_sync::basic_auth_header(
+            &self.sync_webdav_user.get_untracked(),
+            &self.sync_webdav_pass.get_untracked(),
+        );
+        let device_id = self.sync_device_id.clone();
+        let device_name = self.sync_device_name.clone();
+        self.sync_status
+            .set(Some(t!("sync.webdav_syncing").to_string().into()));
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let mut get_req = HttpRequest::get(&url);
+                if let Some(ref h) = auth {
+                    get_req = get_req.header("Authorization", h.clone());
+                }
+                let mut changes = 0usize;
+                if let Ok(resp) = fetch(get_req).await
+                    && resp.ok()
+                    && let Ok(remote) = kanso_sync::deserialize_snapshot(&resp.body)
+                    && let Ok(report) = kanso_sync::apply_snapshot(&store, &remote)
+                {
+                    changes = report.total_changes();
+                }
+
+                let local =
+                    match kanso_sync::export_snapshot(&store, &device_id, &device_name, None) {
+                        Ok(snap) => snap,
+                        Err(error) => {
+                            state.sync_status.set(Some(error.to_string().into()));
+                            return;
+                        }
+                    };
+                let body = match kanso_sync::serialize_snapshot(&local) {
+                    Ok(b) => b,
+                    Err(error) => {
+                        state.sync_status.set(Some(error.to_string().into()));
+                        return;
+                    }
+                };
+                let mut put_req = HttpRequest::new("PUT", &url)
+                    .header("Content-Type", "application/json")
+                    .body(body);
+                if let Some(ref h) = auth {
+                    put_req = put_req.header("Authorization", h.clone());
+                }
+                match fetch(put_req).await {
+                    Ok(resp) if resp.ok() || resp.status() == 201 || resp.status() == 204 => {
+                        if changes > 0 {
+                            state.reload_library_from_store();
+                        }
+                        state.sync_status.set(Some(
+                            t!("sync.webdav_done", count = changes).to_string().into(),
+                        ));
+                    }
+                    Ok(resp) => {
+                        state
+                            .sync_status
+                            .set(Some(format!("WebDAV PUT HTTP {}", resp.status()).into()));
+                    }
+                    Err(error) => {
+                        state.sync_status.set(Some(error.into()));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Writes reading progress back to a configured Komga server via
+    /// `PATCH /api/v1/books/{id}/read-progress`.
+    pub fn push_komga_progress(
+        &self,
+        komga_book_id: String,
+        page_one_based: usize,
+        completed: bool,
+    ) {
+        let base_url = self.sync_komga_url.get_untracked();
+        if base_url.trim().is_empty() {
+            return;
+        }
+        let Ok((url, body)) = kanso_sync::komga_progress_request(
+            &base_url,
+            &komga_book_id,
+            page_one_based,
+            completed,
+        ) else {
+            return;
+        };
+        let api_key = self.sync_komga_key.get_untracked();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let mut req = HttpRequest::new("PATCH", &url)
+                    .header("Content-Type", "application/json")
+                    .body(body.into_bytes());
+                if !api_key.trim().is_empty() {
+                    req = req.header("X-API-Key", api_key.trim().to_owned());
+                }
+                let _ = fetch(req).await;
+            });
+        });
+    }
+
     pub(super) fn save_setting(&self, key: &str, value: &str) {
         if let Some(store) = self.store.as_ref()
             && let Err(error) = store.set_setting(key, value)

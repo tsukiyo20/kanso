@@ -40,7 +40,9 @@ pub fn settings_sheet(state: AppState) -> AnyElement {
                     .gap(px(space::XL))
                     .child(appearance_section(state.clone()))
                     .child(language_section(state.clone()))
-                    .child(ai_section(state))
+                    .child(ai_section(state.clone()))
+                    .child(watch_folder_section(state.clone()))
+                    .child(dictionary_section(state))
                     .child(about_section()),
             ),
         );
@@ -179,6 +181,142 @@ fn ai_section(state: AppState) -> View {
                     t!("ai.configure_models").to_string(),
                     false,
                     move || open.open_ai_settings(),
+                )),
+        )
+}
+
+/// Watch-folder configuration for automatic background book discovery.
+fn watch_folder_section(state: AppState) -> View {
+    let palette = palette();
+    let folder = state.watch_folder();
+    let scanning = state.watch_scanning();
+    let configured = !folder.trim().is_empty();
+    let pick = state.clone();
+    let scan = state.clone();
+    let clear = state;
+    view()
+        .flex_col()
+        .gap(px(space::SM))
+        .child(section_label(t!("watch.title").to_string()))
+        .child(
+            view()
+                .w_full()
+                .rounded(px(radius::CARD))
+                .bg(palette.card)
+                .border_1()
+                .border_color(palette.line)
+                .shadow(card_shadow())
+                .px(px(space::LG))
+                .py(px(space::MD))
+                .flex_col()
+                .gap(px(space::SM))
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            text(if configured {
+                                folder
+                            } else {
+                                t!("watch.not_set").to_string()
+                            })
+                            .number_of_lines(1)
+                            .text_size(px(type_size::BODY))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.ink),
+                        )
+                        .child(
+                            text(t!("watch.subtitle").to_string())
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(palette.muted),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(space::XS))
+                        .child(button::chip(
+                            t!("watch.choose").to_string(),
+                            false,
+                            move || pick.pick_watch_folder(),
+                        ))
+                        .child(if configured {
+                            button::chip(
+                                if scanning {
+                                    t!("watch.scanning").to_string()
+                                } else {
+                                    t!("watch.scan_now").to_string()
+                                },
+                                scanning,
+                                move || scan.scan_watch_folder(false),
+                            )
+                            .into_element()
+                        } else {
+                            view().into_element()
+                        })
+                        .child(if configured {
+                            button::ghost(t!("library.batch_clear").to_string(), move || {
+                                clear.clear_watch_folder()
+                            })
+                            .into_element()
+                        } else {
+                            view().into_element()
+                        }),
+                ),
+        )
+}
+
+/// Offline dictionary management for 0ms raw-text lookup.
+fn dictionary_section(state: AppState) -> View {
+    let palette = palette();
+    let (dicts, entries) = state.dict_stats();
+    let import = state;
+    view()
+        .flex_col()
+        .gap(px(space::SM))
+        .child(section_label(t!("vocab.dict_title").to_string()))
+        .child(
+            view()
+                .w_full()
+                .rounded(px(radius::CARD))
+                .bg(palette.card)
+                .border_1()
+                .border_color(palette.line)
+                .shadow(card_shadow())
+                .px(px(space::LG))
+                .py(px(space::MD))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(space::MD))
+                .child(
+                    view()
+                        .flex_1()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            text(if dicts > 0 {
+                                t!("vocab.dict_loaded", dicts = dicts, entries = entries)
+                                    .to_string()
+                            } else {
+                                t!("vocab.dict_empty").to_string()
+                            })
+                            .text_size(px(type_size::BODY))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(palette.ink),
+                        )
+                        .child(
+                            text(t!("vocab.dict_subtitle").to_string())
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(palette.muted),
+                        ),
+                )
+                .child(button::chip(
+                    t!("vocab.dict_import").to_string(),
+                    false,
+                    move || import.import_dictionary(),
                 )),
         )
 }

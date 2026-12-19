@@ -167,24 +167,51 @@ impl AppState {
     }
 
     pub(super) fn stop_speech(&self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         if let Some(stop) = self.speech_stop.borrow_mut().take() {
             let _ = stop.send(());
             self.speaking.set(false);
+            self.speaking_range.set(None);
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     pub fn speaking(&self) -> bool {
         self.speaking.get()
     }
 
-    #[cfg(target_os = "macos")]
+    /// Reflowed highlight rectangles for the sentence currently being spoken aloud.
+    pub fn current_speaking_rects(&self) -> Vec<Bounds<Points>> {
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        {
+            let _epoch = self.text_layout_epoch.get();
+            let Some((start, end)) = self.speaking_range.get() else {
+                return Vec::new();
+            };
+            let borrow = self.text_geometry.borrow();
+            let Some(geo) = borrow.as_ref() else {
+                return Vec::new();
+            };
+            geo.range_rects(start..end)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        {
+            Vec::new()
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     pub fn toggle_speech(&self) {
         if self.speaking.get_untracked() {
             self.stop_speech();
             return;
         }
+        self.close_typography();
+        self.start_page_speech();
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    fn start_page_speech(&self) {
         let Some(o) = self.opened_untracked() else {
             return;
         };
@@ -205,15 +232,12 @@ impl AppState {
         if page.is_pending() || page.lines().is_empty() {
             return;
         }
-        let text = slice_utf16(
-            &displayed,
-            page.start(),
-            page.next_start().unwrap_or(u32::MAX),
-        );
-        if text.trim().is_empty() {
+        let start_u16 = page.start();
+        let text = slice_utf16(&displayed, start_u16, page.next_start().unwrap_or(u32::MAX));
+        let sentences = crate::speech::split_sentences_utf16(&text, start_u16);
+        if sentences.is_empty() {
             return;
         }
-        self.close_typography();
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = Rc::new(tx);
         *self.speech_stop.borrow_mut() = Some(tx.clone());
@@ -221,16 +245,57 @@ impl AppState {
         let state = self.clone();
         Owner::detached().run(move || {
             spawn(async move {
-                let result = blocking(move || crate::speech::read_page(text, rx)).await;
+                let mut rx = rx;
+                let mut completed_page = true;
+                for (seg_start, seg_end, sentence) in sentences {
+                    if !state
+                        .speech_stop
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|active| Rc::ptr_eq(active, &tx))
+                    {
+                        completed_page = false;
+                        break;
+                    }
+                    state.speaking_range.set(Some((seg_start, seg_end)));
+                    let step = blocking(move || {
+                        let res = crate::speech::read_sentence(sentence, &rx);
+                        (res, rx)
+                    })
+                    .await;
+                    match step {
+                        Ok((Ok(true), returned_rx)) => {
+                            rx = returned_rx;
+                        }
+                        Ok((Ok(false), _)) => {
+                            completed_page = false;
+                            break;
+                        }
+                        _ => {
+                            if state
+                                .speech_stop
+                                .borrow()
+                                .as_ref()
+                                .is_some_and(|active| Rc::ptr_eq(active, &tx))
+                            {
+                                state.stop_speech();
+                                state.flash_notice(t!("reader.speech_error").into());
+                            }
+                            return;
+                        }
+                    }
+                }
                 if state
                     .speech_stop
                     .borrow()
                     .as_ref()
                     .is_some_and(|active| Rc::ptr_eq(active, &tx))
                 {
+                    let has_more = state.pagination.get_untracked().next_start().is_some();
                     state.stop_speech();
-                    if !matches!(result, Ok(Ok(()))) {
-                        state.flash_notice(t!("reader.speech_error").into());
+                    if completed_page && has_more {
+                        state.turn_page(1);
+                        state.start_page_speech();
                     }
                 }
             })

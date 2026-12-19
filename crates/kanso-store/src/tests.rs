@@ -786,3 +786,79 @@ fn ai_translations_and_glossary_round_trip_and_cascade() {
     );
     assert!(store.book_glossary(&id).unwrap().is_empty());
 }
+
+#[test]
+fn collections_round_trip_and_cascade_on_book_or_collection_delete() {
+    let (_dir, store) = store();
+    let lib = library();
+    let a: BookId = "a".into();
+    let b: BookId = "b".into();
+    store.upsert_book(lib.get(&a).unwrap()).unwrap();
+    let book_b = Book::new(
+        b.clone(),
+        "Second Volume",
+        BookFormat::Text,
+        BookSource::Local {
+            path: "/tmp/b.txt".into(),
+        },
+        200,
+    );
+    store.upsert_book(&book_b).unwrap();
+
+    let c1 = Collection {
+        id: "col-1".into(),
+        name: "Favorites".into(),
+        created_at: 100,
+    };
+    store.upsert_collection(&c1).unwrap();
+    store.set_book_in_collection("col-1", &a, true).unwrap();
+    store.set_book_in_collection("col-1", &b, true).unwrap();
+
+    assert_eq!(store.collections().unwrap(), vec![c1]);
+    let members = store.collection_members().unwrap();
+    assert_eq!(members["col-1"].len(), 2);
+
+    // Removing book `a` cascades out of `book_collections`.
+    store.remove_book(&a).unwrap();
+    let members = store.collection_members().unwrap();
+    assert_eq!(members["col-1"].len(), 1);
+    assert!(members["col-1"].contains(&b));
+
+    // Deleting the collection removes its memberships while keeping book `b`.
+    store.delete_collection("col-1").unwrap();
+    assert!(store.collections().unwrap().is_empty());
+    assert!(store.collection_members().unwrap().is_empty());
+    assert!(store.load().unwrap().get(&b).is_some());
+}
+
+#[test]
+fn vocab_round_trip_and_anki_tsv_export() {
+    let (_dir, store) = store();
+    let lib = library();
+    let a: BookId = "a".into();
+    store.upsert_book(lib.get(&a).unwrap()).unwrap();
+
+    let id = store
+        .add_vocab(
+            Some(&a),
+            "Night Train",
+            "星屑",
+            "ほしくず",
+            "stardust",
+            "夜空に星屑が降る。",
+            1000,
+        )
+        .unwrap();
+    let rows = store.vocab_entries().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, id);
+    assert_eq!(rows[0].word, "星屑");
+    assert_eq!(rows[0].reading, "ほしくず");
+
+    let tsv = store.export_vocab_anki_tsv().unwrap();
+    assert!(tsv.contains("#separator:tab"));
+    assert!(tsv.contains("星屑\tほしくず\tstardust\t夜空に星屑が降る。\tNight Train"));
+
+    store.remove_vocab(id).unwrap();
+    assert!(store.vocab_entries().unwrap().is_empty());
+}

@@ -7,6 +7,7 @@
 //! actions; the rules are in `docs/engineering-standards.md`.
 
 mod ai;
+mod collections;
 mod comic;
 mod helpers;
 mod library;
@@ -17,6 +18,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 mod typography;
+mod vocab;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -25,13 +27,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use kanso_ai::{AiConfig, ComicBubble, GlossaryEntry, TranslationDisplayMode};
+use kanso_ai::{AiConfig, ComicBubble, ExtractedCast, GlossaryEntry, TranslationDisplayMode};
 use kanso_core::{
     Annotation, Book, BookId, Bookmark, HighlightTone, Library, ReadingProgress, Sort,
 };
-use kanso_formats::{Chapter, ChapterBody, ImportedBook};
+use kanso_formats::{Chapter, ChapterBody, FootnoteRef, ImportedBook, TextStyleRun};
 use kanso_sources::{FeedPage, RemoteChapterRef, SourceConfig, builtin_presets};
-use kanso_store::{CachedImage, CoverCache, ImageCache, Store};
+use kanso_store::{CachedImage, Collection, CoverCache, ImageCache, Store, VocabEntry};
 use kanso_sync::{
     DiscoveredPeer, LanSyncNode, PairedPeer, PairingTtl, default_icloud_dir, deserialize_peers,
     generate_secret,
@@ -232,6 +234,10 @@ pub struct OpenedChapter {
     pub images: Vec<RemoteImage>,
     /// Inline illustrations embedded in an EPUB chapter (ZIP entry names).
     pub epub_images: Vec<String>,
+    /// Inline rich-text style runs (UTF-16 ranges into `ChapterBody::Text`).
+    pub styles: Vec<TextStyleRun>,
+    /// Clickable footnote references resolved from EPUB XHTML.
+    pub footnotes: Vec<FootnoteRef>,
 }
 
 impl From<Chapter> for OpenedChapter {
@@ -242,6 +248,8 @@ impl From<Chapter> for OpenedChapter {
             url: None,
             images: Vec::new(),
             epub_images: chapter.illustrations,
+            styles: chapter.styles,
+            footnotes: chapter.footnotes,
         }
     }
 }
@@ -295,6 +303,8 @@ impl Opened {
                         url: Some(chapter.url),
                         images: Vec::new(),
                         epub_images: Vec::new(),
+                        styles: Vec::new(),
+                        footnotes: Vec::new(),
                     })
                     .collect(),
             ),
@@ -388,6 +398,10 @@ pub struct AppState {
     note_range: Rc<Cell<Option<(u32, u32)>>>,
     /// Saved note currently previewed in a floating popover (hover/click on inline badge).
     active_note_preview: Signal<Option<Annotation>>,
+    /// Currently tapped EPUB footnote shown in the floating footnote popover.
+    active_footnote: Signal<Option<FootnoteRef>>,
+    /// Whether the novel-comic cross-media scene comparison popover is open.
+    compare_open: Signal<bool>,
     /// Long-pressed comic page `(chapter, page_index)` showing the floating action bar.
     comic_selection: Signal<Option<(usize, usize)>>,
     /// Active drag or double-click text selection in the novel reader.
@@ -486,6 +500,30 @@ pub struct AppState {
     sort_open: Signal<bool>,
     /// Which books the shelf shows.
     filter: Signal<ShelfFilter>,
+    /// User-created custom collections (reading lists).
+    collections: Signal<Vec<Collection>>,
+    /// Collection membership map (`collection_id -> book ids`).
+    collection_members: Signal<HashMap<String, HashSet<BookId>>>,
+    /// Active custom collection filter, when browsing one collection.
+    active_collection: Signal<Option<String>>,
+    /// Whether the sidebar inline "New Collection" input is visible.
+    collection_adding: Signal<bool>,
+    /// Draft name for a new collection.
+    collection_draft: Signal<String>,
+    /// Whether multi-select batch management mode is active in the library.
+    batch_mode: Signal<bool>,
+    /// Checked book IDs in batch management mode.
+    batch_selected: Signal<HashSet<BookId>>,
+    /// Draft series name in the batch action bar.
+    batch_series_input: Signal<String>,
+    /// Draft author name in the batch action bar.
+    batch_author_input: Signal<String>,
+    /// Whether batch delete confirmation is armed.
+    batch_confirm_delete: Signal<bool>,
+    /// Optional local directory watched for newly added books.
+    watch_folder: Signal<String>,
+    /// Whether a watch-folder scan is currently running.
+    watch_scanning: Signal<bool>,
     /// The language the app speaks.
     language: Signal<Language>,
     /// The light the app is drawn in.
@@ -560,6 +598,14 @@ pub struct AppState {
     downloads_dir: Option<PathBuf>,
     /// Directory where exported Markdown notes are written.
     exports_dir: Option<PathBuf>,
+    /// Directory storing imported offline dictionaries.
+    dict_dir: Option<PathBuf>,
+    /// In-memory 0ms offline dictionary index.
+    offline_dict: Rc<RefCell<crate::dict::OfflineDict>>,
+    /// `(dictionary_files, indexed_entries)` for reactive settings display.
+    dict_stats: Signal<(usize, usize)>,
+    /// Saved vocabulary notebook entries.
+    vocab: Signal<Vec<VocabEntry>>,
     /// The remote chapters being fetched now, by URL.
     remote_inflight: Rc<RefCell<HashSet<String>>>,
     /// The remote chapters whose illustrations are being fetched now.
@@ -620,6 +666,16 @@ pub struct AppState {
     sync_pair_pin: Signal<String>,
     /// Status message for the last sync or pairing operation.
     sync_status: Signal<Option<SharedString>>,
+    /// WebDAV server base URL for cloud snapshot sync.
+    sync_webdav_url: Signal<String>,
+    /// Optional WebDAV username.
+    sync_webdav_user: Signal<String>,
+    /// Optional WebDAV password.
+    sync_webdav_pass: Signal<String>,
+    /// Optional Komga server base URL for reading-progress write-back.
+    sync_komga_url: Signal<String>,
+    /// Optional Komga API key (`X-API-Key`).
+    sync_komga_key: Signal<String>,
     /// Running LAN sync node when LAN sync is enabled.
     lan_node: Rc<RefCell<Option<Arc<LanSyncNode>>>>,
     /// Where book covers are kept, beside the library.
@@ -638,10 +694,12 @@ pub struct AppState {
     ai_probing: Signal<bool>,
     /// Model IDs discovered from the configured AI endpoint.
     ai_models: Signal<Vec<String>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     speech_stop: Rc<RefCell<Option<Rc<std::sync::mpsc::Sender<()>>>>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     speaking: Signal<bool>,
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    speaking_range: Signal<Option<(u32, u32)>>,
     /// Whether an AI translation or recap request is currently in flight.
     ai_busy: Signal<bool>,
     /// Error message from the last AI request, if any.
@@ -655,6 +713,10 @@ pub struct AppState {
     comic_bubbles: Signal<HashMap<usize, Vec<ComicBubble>>>,
     /// When true, temporarily hides comic bubble overlays to peek at the original art.
     comic_peek_original: Signal<bool>,
+    /// When true, silently pre-translates the next 2 comic pages in the background.
+    comic_auto_pretranslate: Signal<bool>,
+    /// Comic page indices currently being silently pre-translated.
+    comic_prefetch_inflight: Rc<RefCell<HashSet<usize>>>,
     /// Per-book mandatory glossary terms for consistent character/term translation.
     book_glossary: Signal<Vec<GlossaryEntry>>,
     /// Draft source term input in the glossary editor.
@@ -670,6 +732,8 @@ pub struct AppState {
     journal_rows: Signal<Rc<Vec<(String, Annotation)>>>,
     /// Generated spoiler-free story recap text.
     ai_recap_text: Signal<Option<String>>,
+    /// Spoiler-free cast, terminology, and relation suggestions extracted so far.
+    extracted_cast: Signal<Option<ExtractedCast>>,
     /// Monotonic token so late AI replies for an earlier chapter/book are dropped.
     ai_token: Rc<Cell<u64>>,
 }
@@ -699,6 +763,18 @@ impl AppState {
         let exports_dir = directory
             .as_ref()
             .map(|directory| directory.join("exports"));
+        let dict_dir = directory
+            .as_ref()
+            .map(|directory| directory.join("dictionaries"));
+        let offline_dict = dict_dir
+            .as_ref()
+            .map(|dir| crate::dict::OfflineDict::load_dir(dir))
+            .unwrap_or_default();
+        let dict_counts = (offline_dict.dict_count(), offline_dict.entry_count());
+        let vocab = store
+            .as_ref()
+            .and_then(|s| s.vocab_entries().ok())
+            .unwrap_or_default();
         let images = directory.map(|directory| ImageCache::new(directory.join("illustrations")));
         let library = store
             .as_ref()
@@ -799,6 +875,42 @@ impl AppState {
             .and_then(|s| s.setting("ai_config_v1").ok().flatten())
             .map(|raw| AiConfig::from_json(&raw))
             .unwrap_or_default();
+        let collections = store
+            .as_ref()
+            .and_then(|s| s.collections().ok())
+            .unwrap_or_default();
+        let collection_members = store
+            .as_ref()
+            .and_then(|s| s.collection_members().ok())
+            .unwrap_or_default();
+        let comic_auto_pretranslate = store
+            .as_ref()
+            .and_then(|s| s.setting("ai_comic_pretranslate").ok().flatten())
+            .is_none_or(|v| v != "0");
+        let watch_folder = store
+            .as_ref()
+            .and_then(|s| s.setting("watch_folder_path").ok().flatten())
+            .unwrap_or_default();
+        let sync_webdav_url = store
+            .as_ref()
+            .and_then(|s| s.setting("sync_webdav_url").ok().flatten())
+            .unwrap_or_default();
+        let sync_webdav_user = store
+            .as_ref()
+            .and_then(|s| s.setting("sync_webdav_user").ok().flatten())
+            .unwrap_or_default();
+        let sync_webdav_pass = store
+            .as_ref()
+            .and_then(|s| s.setting("sync_webdav_pass").ok().flatten())
+            .unwrap_or_default();
+        let sync_komga_url = store
+            .as_ref()
+            .and_then(|s| s.setting("sync_komga_url").ok().flatten())
+            .unwrap_or_default();
+        let sync_komga_key = store
+            .as_ref()
+            .and_then(|s| s.setting("sync_komga_key").ok().flatten())
+            .unwrap_or_default();
         language.apply();
         appearance.apply();
         let state = Self {
@@ -816,6 +928,8 @@ impl AppState {
             note_color: signal(HighlightTone::Yellow),
             note_range: Rc::new(Cell::new(None)),
             active_note_preview: signal(None),
+            active_footnote: signal(None),
+            compare_open: signal(false),
             comic_selection: signal(None),
             text_selection: signal(None),
             selection_anchor: Rc::new(Cell::new(None)),
@@ -864,6 +978,18 @@ impl AppState {
             sort: signal(Sort::RecentlyOpened),
             sort_open: signal(false),
             filter: signal(ShelfFilter::All),
+            collections: signal(collections),
+            collection_members: signal(collection_members),
+            active_collection: signal(None),
+            collection_adding: signal(false),
+            collection_draft: signal(String::new()),
+            batch_mode: signal(false),
+            batch_selected: signal(HashSet::new()),
+            batch_series_input: signal(String::new()),
+            batch_author_input: signal(String::new()),
+            batch_confirm_delete: signal(false),
+            watch_folder: signal(watch_folder),
+            watch_scanning: signal(false),
             language: signal(language),
             appearance: signal(appearance),
             view_mode: signal(view_mode),
@@ -901,6 +1027,10 @@ impl AppState {
             source_token: Rc::new(Cell::new(0)),
             downloads_dir,
             exports_dir,
+            dict_dir,
+            offline_dict: Rc::new(RefCell::new(offline_dict)),
+            dict_stats: signal(dict_counts),
+            vocab: signal(vocab),
             remote_inflight: Rc::new(RefCell::new(HashSet::new())),
             image_inflight: Rc::new(RefCell::new(HashSet::new())),
             open_token: Rc::new(Cell::new(0)),
@@ -936,6 +1066,11 @@ impl AppState {
             sync_pair_addr: signal(String::new()),
             sync_pair_pin: signal(String::new()),
             sync_status: signal(None),
+            sync_webdav_url: signal(sync_webdav_url),
+            sync_webdav_user: signal(sync_webdav_user),
+            sync_webdav_pass: signal(sync_webdav_pass),
+            sync_komga_url: signal(sync_komga_url),
+            sync_komga_key: signal(sync_komga_key),
             lan_node: Rc::new(RefCell::new(None)),
             covers,
             images,
@@ -945,10 +1080,12 @@ impl AppState {
             ai_settings_close: element_ref(),
             ai_probing: signal(false),
             ai_models: signal(Vec::new()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             speech_stop: Rc::new(RefCell::new(None)),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             speaking: signal(false),
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            speaking_range: signal(None),
             ai_busy: signal(false),
             ai_error: signal(None),
             translation_mode: signal(TranslationDisplayMode::Off),
@@ -956,6 +1093,8 @@ impl AppState {
             comic_bubbles: signal(HashMap::new()),
             editing_bubble: signal(None),
             comic_peek_original: signal(false),
+            comic_auto_pretranslate: signal(comic_auto_pretranslate),
+            comic_prefetch_inflight: Rc::new(RefCell::new(HashSet::new())),
             book_glossary: signal(Vec::new()),
             glossary_src_input: signal(String::new()),
             glossary_dst_input: signal(String::new()),
@@ -966,6 +1105,7 @@ impl AppState {
             journal: signal(false),
             journal_rows: signal(Rc::new(Vec::new())),
             ai_recap_text: signal(None),
+            extracted_cast: signal(None),
             ai_token: Rc::new(Cell::new(0)),
         };
         // Open on the book the reader was last in, not merely the one whose
@@ -976,6 +1116,7 @@ impl AppState {
         let convert = state.clone();
         effect(move || convert.refresh_script());
         state.init_sync_services();
+        state.init_watch_folder();
         state
     }
 
@@ -989,6 +1130,24 @@ impl AppState {
     /// The screen in front.
     pub fn screen(&self) -> Screen {
         self.screen.get()
+    }
+
+    /// Currently active EPUB footnote preview, if any.
+    pub fn active_footnote(&self) -> Option<FootnoteRef> {
+        self.active_footnote.get()
+    }
+
+    /// Opens the floating footnote popover for `footnote`.
+    pub fn show_footnote(&self, footnote: FootnoteRef) {
+        self.active_note_preview.set(None);
+        self.active_footnote.set(Some(footnote));
+    }
+
+    /// Closes the floating footnote popover.
+    pub fn clear_footnote(&self) {
+        if self.active_footnote.get_untracked().is_some() {
+            self.active_footnote.set(None);
+        }
     }
 
     /// Whether the developer gallery is open.

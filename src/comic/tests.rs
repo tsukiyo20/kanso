@@ -5,6 +5,7 @@ fn page(index: usize, entry: &str) -> Page {
         index,
         entry: entry.to_owned(),
         margins: [0; 4],
+        panels: Vec::new(),
         width: 1,
         height: 1,
         pixels: Arc::from(vec![0_u8; 4]),
@@ -135,7 +136,7 @@ fn a_books_comic_preferences_round_trip() {
         ..Comic::default()
     };
     let key = comic.preferences_key();
-    assert_eq!(key, "spread,rtl,1,0,1");
+    assert_eq!(key, "spread,rtl,1,0,1,0");
     let mut restored = Comic::default();
     restored.apply_preferences(&key);
     assert_eq!(restored.mode, ComicMode::Spread);

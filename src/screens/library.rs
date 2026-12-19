@@ -5,6 +5,7 @@
 //! that can be switched with the same selected book.
 
 mod archive;
+mod batch;
 mod catalog;
 mod detail;
 #[cfg(test)]
@@ -28,6 +29,7 @@ use crate::ui::tokens::{
 };
 
 use archive::archive_body;
+use batch::{batch_action_bar, sidebar_collections};
 use catalog::catalog_body;
 #[cfg(test)]
 use catalog::catalog_cover_width;
@@ -122,7 +124,8 @@ pub fn library(state: AppState) -> impl IntoElement {
     let height = signal(0.0_f32);
     let measured_width = width;
     let measured_height = height;
-    let screen = state;
+    let screen = state.clone();
+    let drop_state = state;
     view()
         .flex_1()
         .w_full()
@@ -131,6 +134,9 @@ pub fn library(state: AppState) -> impl IntoElement {
         .overflow_hidden()
         .bg(palette().paper)
         .text_color(palette().ink)
+        .on_file_drop(move |event: &FileDropEvent| {
+            drop_state.import_dropped_uris(&event.uris);
+        })
         .on_layout(move |bounds: &Bounds<Points>| {
             let next_width = bounds.size.width.0;
             if (measured_width.get_untracked() - next_width).abs() > 0.5 {
@@ -165,6 +171,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
     let sources = state.clone();
     let detail = state.clone();
     let journal = state.clone();
+    let batch_bar = state.clone();
     let toast = state;
     let phone = layout.width < 620.;
     let shell = if phone {
@@ -213,6 +220,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
         }))
         .child(dynamic(move || journal_sheet(journal.clone())))
         .child(dynamic(move || detail_sheet(detail.clone())))
+        .child(dynamic(move || batch_action_bar(batch_bar.clone())))
         .child(dynamic(move || notice_toast(toast.clone())))
 }
 
@@ -311,8 +319,10 @@ fn journal_sheet(state: AppState) -> AnyElement {
     }
     let close = state.clone();
     let cancel = state.clone();
+    let export_state = state.clone();
     let p = palette();
     let query = signal(String::new());
+    let tab = signal(0usize);
     let stats = state.reading_stats(None);
     let content = view()
         .h_full()
@@ -324,16 +334,40 @@ fn journal_sheet(state: AppState) -> AnyElement {
                 .flex_row()
                 .justify_between()
                 .items_center()
+                .gap(px(space::SM))
                 .child(
                     text(t!("nav.journal").to_string())
                         .text_size(px(type_size::TITLE))
                         .text_color(p.ink),
                 )
-                .child(button::icon_button(
-                    Glyph::Xmark,
-                    t!("reader.cancel").to_string(),
-                    move || close.dismiss_journal(),
-                )),
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(space::XS))
+                        .child(dynamic(move || {
+                            let active = tab.get();
+                            segmented::group([
+                                segmented::text_item(
+                                    t!("reader.notes").to_string(),
+                                    active == 0,
+                                    move || tab.set(0),
+                                )
+                                .into_element(),
+                                segmented::text_item(
+                                    t!("vocab.title").to_string(),
+                                    active == 1,
+                                    move || tab.set(1),
+                                )
+                                .into_element(),
+                            ])
+                        }))
+                        .child(button::icon_button(
+                            Glyph::Xmark,
+                            t!("reader.cancel").to_string(),
+                            move || close.dismiss_journal(),
+                        )),
+                ),
         )
         .child(
             text(
@@ -351,19 +385,109 @@ fn journal_sheet(state: AppState) -> AnyElement {
         )
         .child(year_chart(state.monthly_days()))
         .child(
-            input()
+            view()
                 .w_full()
-                .value(move || query.get())
-                .on_change(move |q: &str| query.set(q.to_owned()))
-                .placeholder(t!("journal.search"))
-                .px(px(10.))
-                .py(px(8.))
-                .bg(p.well)
-                .rounded(px(radius::CONTROL))
-                .text_color(p.ink),
+                .flex_row()
+                .items_center()
+                .gap(px(space::SM))
+                .child(
+                    input()
+                        .flex_1()
+                        .value(move || query.get())
+                        .on_change(move |q: &str| query.set(q.to_owned()))
+                        .placeholder(t!("journal.search"))
+                        .px(px(10.))
+                        .py(px(8.))
+                        .bg(p.well)
+                        .rounded(px(radius::CONTROL))
+                        .text_color(p.ink),
+                )
+                .child(dynamic(move || {
+                    if tab.get() == 1 {
+                        let exp = export_state.clone();
+                        button::chip(t!("vocab.export_anki").to_string(), false, move || {
+                            exp.export_vocab_anki()
+                        })
+                        .into_element()
+                    } else {
+                        view().into_element()
+                    }
+                })),
         )
         .child(dynamic(move || {
             let q = query.get();
+            if tab.get() == 1 {
+                let needle = q.trim().to_lowercase();
+                let words = state.vocab_entries();
+                let mut list = view().w_full().flex_col().gap(px(space::SM));
+                let mut count = 0;
+                for entry in words.into_iter().filter(|e| {
+                    needle.is_empty()
+                        || e.word.to_lowercase().contains(&needle)
+                        || e.reading.to_lowercase().contains(&needle)
+                        || e.meaning.to_lowercase().contains(&needle)
+                        || e.book_title.to_lowercase().contains(&needle)
+                }) {
+                    count += 1;
+                    let del = state.clone();
+                    let id = entry.id;
+                    let mut header = view().flex_row().items_center().gap(px(space::SM)).child(
+                        text(entry.word.clone())
+                            .text_size(px(type_size::BODY))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.ink),
+                    );
+                    if !entry.reading.is_empty() {
+                        header = header.child(
+                            text(format!("[{}]", entry.reading))
+                                .font_family(mono_family())
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(p.accent),
+                        );
+                    }
+                    let mut card = view()
+                        .w_full()
+                        .flex_col()
+                        .gap(px(4.))
+                        .p(px(space::MD))
+                        .bg(p.well)
+                        .rounded(px(radius::CONTROL))
+                        .child(
+                            view()
+                                .w_full()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(header)
+                                .child(button::icon_button(
+                                    Glyph::Xmark,
+                                    t!("reader.delete_item").to_string(),
+                                    move || del.remove_vocab_entry(id),
+                                )),
+                        );
+                    if !entry.meaning.is_empty() {
+                        card = card.child(
+                            text(entry.meaning.clone())
+                                .number_of_lines(3)
+                                .text_size(px(type_size::LABEL))
+                                .text_color(p.ink),
+                        );
+                    }
+                    if !entry.context.is_empty() {
+                        card = card.child(
+                            text(entry.context.clone())
+                                .number_of_lines(2)
+                                .text_size(px(type_size::CAPTION))
+                                .text_color(p.muted),
+                        );
+                    }
+                    list = list.child(card);
+                }
+                if count == 0 {
+                    list = list.child(text(t!("vocab.empty").to_string()).text_color(p.muted));
+                }
+                return scroll().flex_1().w_full().child(list);
+            }
             let rows = state.journal_entries();
             let mut list = view().w_full().flex_col().gap(px(space::MD));
             let mut count = 0;
@@ -471,6 +595,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
     }
 
     let sync_state = state.clone();
+    let col_state = state.clone();
     rail = rail
         .child(
             view()
@@ -497,6 +622,7 @@ fn sidebar(state: AppState, layout: Layout) -> View {
                 .child(nav_label(t!("nav.sources"), layout.tight())),
         )
         .child(sources)
+        .child(dynamic(move || sidebar_collections(col_state.clone())))
         .child(view().flex_1())
         .child(view().mx(px(space::SM)).child(surface::hairline_h()))
         .child(
@@ -644,6 +770,7 @@ fn header(state: AppState, layout: Layout) -> View {
     let search = state.clone();
     let search_icon = state.clone();
     let discover = state.clone();
+    let batch_btn = state.clone();
     let import = state;
 
     view()
@@ -668,20 +795,24 @@ fn header(state: AppState, layout: Layout) -> View {
                 .flex_col()
                 .min_w(px(0.0))
                 .child(
-                    text(move || filter_name(title_state.filter()))
-                        .role(AccessibilityRole::Header)
-                        .accessibility_level(1)
-                        .number_of_lines(1)
-                        .font_family(display_family())
-                        .text_size(px(if compact {
-                            type_size::HEADLINE
-                        } else {
-                            type_size::DISPLAY
-                        }))
-                        .line_height(px(if compact { 24.0 } else { 34.0 }))
-                        .font_weight(FontWeight::BOLD)
-                        .letter_spacing(px(-0.8))
-                        .text_color(palette.ink),
+                    text(move || {
+                        title_state
+                            .active_collection_name()
+                            .unwrap_or_else(|| filter_name(title_state.filter()))
+                    })
+                    .role(AccessibilityRole::Header)
+                    .accessibility_level(1)
+                    .number_of_lines(1)
+                    .font_family(display_family())
+                    .text_size(px(if compact {
+                        type_size::HEADLINE
+                    } else {
+                        type_size::DISPLAY
+                    }))
+                    .line_height(px(if compact { 24.0 } else { 34.0 }))
+                    .font_weight(FontWeight::BOLD)
+                    .letter_spacing(px(-0.8))
+                    .text_color(palette.ink),
                 )
                 .child(if compact {
                     view().into_element()
@@ -699,6 +830,23 @@ fn header(state: AppState, layout: Layout) -> View {
                 .items_center()
                 .gap(px(if compact { 6.0 } else { 8.0 }))
                 .child(sort_control(sorts, layout))
+                .child(dynamic(move || {
+                    if layout.width < 620. || batch_btn.library_len() == 0 {
+                        return view().into_element();
+                    }
+                    let active = batch_btn.batch_mode();
+                    let toggle = batch_btn.clone();
+                    button::chip(
+                        if active {
+                            t!("library.batch_done").to_string()
+                        } else {
+                            t!("library.batch_select").to_string()
+                        },
+                        active,
+                        move || toggle.toggle_batch_mode(),
+                    )
+                    .into_element()
+                }))
                 .child(dynamic(move || view_switch(switch.clone(), layout)))
                 .child(if compact {
                     button::icon_button(

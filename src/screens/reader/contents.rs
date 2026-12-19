@@ -448,6 +448,51 @@ fn memory_rows(state: AppState) -> View {
                     query.set(String::new())
                 }));
             }
+            // Visual cast relationship graph summary: unique character nodes
+            // extracted from `#link A → B` story cards with clickable filters.
+            let mut node_counts: std::collections::BTreeMap<String, usize> =
+                std::collections::BTreeMap::new();
+            for (_, a) in &cards {
+                if let Some((from, to)) = crate::memory::relation(&a.note) {
+                    *node_counts.entry(from.to_owned()).or_insert(0) += 1;
+                    *node_counts.entry(to.to_owned()).or_insert(0) += 1;
+                }
+            }
+            if !node_counts.is_empty() {
+                let mut nodes_row = view().w_full().flex_row().flex_wrap().gap(px(4.0));
+                for (name, deg) in node_counts {
+                    let active = q == name;
+                    let pick = name.clone();
+                    nodes_row = nodes_row.child(button::chip(
+                        format!("{name} ({deg})"),
+                        active,
+                        move || {
+                            if query.get_untracked() == pick {
+                                query.set(String::new());
+                            } else {
+                                query.set(pick.clone());
+                                timeline.set(true);
+                            }
+                        },
+                    ));
+                }
+                list = list.child(
+                    view()
+                        .w_full()
+                        .p(px(space::SM))
+                        .rounded(px(radius::CONTROL))
+                        .bg(p.well)
+                        .flex_col()
+                        .gap(px(space::XS))
+                        .child(
+                            text(t!("memory.graph_title").to_string())
+                                .text_size(px(type_size::CAPTION))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.muted),
+                        )
+                        .child(nodes_row),
+                );
+            }
             let mut visible: Vec<_> = cards
                 .iter()
                 .filter(|(_, a)| crate::memory::mentions(&a.note, &a.quote, &q))

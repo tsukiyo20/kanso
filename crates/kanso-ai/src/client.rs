@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::config::{AiConfig, ComicBubble, GlossaryEntry};
+use crate::config::{AiConfig, ComicBubble, ExtractedCast, GlossaryEntry};
 
 fn prose(config: &AiConfig, system: String, text: &str, temperature: f64) -> String {
     if config.anthropic() {
@@ -157,6 +157,45 @@ Never invent or spoil events beyond the provided text.",
     prose(config, system, read_so_far, 0.3)
 }
 
+/// Builds a spoiler-free cast, term, and relationship extraction request
+/// strictly bounded to the chapters already read.
+pub fn build_extract_cast_request(
+    config: &AiConfig,
+    book_title: &str,
+    read_so_far: &str,
+) -> String {
+    let system = format!(
+        "You are a spoiler-free literary archivist. Based ONLY on the already-read excerpt from '{}', \
+extract key characters, proper-noun terms, and character relationships into a strict JSON object with keys:\n\
+{{\"glossary\": [{{\"source_term\": \"...\", \"target_term\": \"...\"}}], \"relations\": [{{\"from\": \"...\", \"to\": \"...\", \"label\": \"...\"}}]}}\n\
+Translate target_term and label into {}. Keep each list to at most 8 high-signal entries. \
+Output ONLY raw JSON with no markdown commentary. Never speculate beyond the provided text.",
+        book_title, config.target_lang
+    );
+    prose(config, system, read_so_far, 0.2)
+}
+
+/// Parses an AI cast/relationship extraction JSON object (tolerating markdown code fences).
+pub fn parse_cast_extraction(raw_content: &str) -> Result<ExtractedCast, String> {
+    let trimmed = raw_content.trim();
+    let json_slice = if let Some(start) = trimmed.find('{') {
+        if let Some(end) = trimmed.rfind('}') {
+            &trimmed[start..=end]
+        } else {
+            trimmed
+        }
+    } else {
+        trimmed
+    };
+    let mut cast: ExtractedCast = serde_json::from_str(json_slice)
+        .map_err(|e| format!("could not parse extracted cast JSON: {e}"))?;
+    cast.glossary
+        .retain(|g| !g.source_term.trim().is_empty() && !g.target_term.trim().is_empty());
+    cast.relations
+        .retain(|r| !r.from.trim().is_empty() && !r.to.trim().is_empty());
+    Ok(cast)
+}
+
 /// Explain a selected passage using a short, already-read prefix.
 pub fn build_study_request(config: &AiConfig, selection: &str, context: &str) -> String {
     let system = format!(
@@ -300,6 +339,12 @@ mod tests {
         let bubbles = parse_comic_bubbles(raw).unwrap();
         assert_eq!(bubbles.len(), 1);
         assert_eq!(bubbles[0].translated, "早安");
+
+        let cast_raw = "```json\n{\"glossary\":[{\"source_term\":\"遠子\",\"target_term\":\"远子\"}],\"relations\":[{\"from\":\"远子\",\"to\":\"心叶\",\"label\":\"文学社社长\"}]}\n```";
+        let cast = parse_cast_extraction(cast_raw).unwrap();
+        assert_eq!(cast.glossary.len(), 1);
+        assert_eq!(cast.relations.len(), 1);
+        assert_eq!(cast.relations[0].from, "远子");
     }
 
     #[test]

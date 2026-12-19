@@ -603,6 +603,8 @@ impl AppState {
         self.search_focused.get_untracked()
             || self.journal.get_untracked()
             || self.detail_open.get_untracked()
+            || self.collection_adding.get_untracked()
+            || self.batch_mode.get_untracked()
             || self.settings_open.get_untracked()
             || self.sync_open.get_untracked()
             || self.ai_settings_open.get_untracked()
@@ -681,6 +683,18 @@ impl AppState {
                 list.cancel_edit_metadata();
                 return;
             }
+            if list.batch_confirm_delete.get_untracked() {
+                list.cancel_batch_delete();
+                return;
+            }
+            if list.batch_mode.get_untracked() {
+                list.exit_batch_mode();
+                return;
+            }
+            if list.collection_adding.get_untracked() {
+                list.toggle_collection_adding();
+                return;
+            }
             if list.detail_confirm_remove.get_untracked() {
                 list.cancel_remove_book();
                 return;
@@ -707,6 +721,10 @@ impl AppState {
             }
             if list.comic_selection.get_untracked().is_some() {
                 list.clear_comic_selection();
+                return;
+            }
+            if list.active_footnote.get_untracked().is_some() {
+                list.clear_footnote();
                 return;
             }
             if list.active_note_preview.get_untracked().is_some() {

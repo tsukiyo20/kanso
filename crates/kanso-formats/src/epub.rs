@@ -8,8 +8,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use zip::ZipArchive;
 
-use crate::util;
-use crate::{Chapter, ChapterBody, CoverImage, ImportedBook};
+use crate::{Chapter, ChapterBody, CoverImage, ImportedBook, rich, util};
 
 /// The package document `META-INF/container.xml` points at.
 const CONTAINER: &str = "META-INF/container.xml";
@@ -63,6 +62,7 @@ pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
         .unwrap_or_else(|| "Untitled".to_owned());
 
     let mut chapters = Vec::new();
+    let mut external_defs: HashMap<String, HashMap<String, String>> = HashMap::new();
     for id in &package.spine {
         let Some(item) = package.items.get(id) else {
             continue;
@@ -73,10 +73,21 @@ pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
             continue;
         };
         let html = String::from_utf8_lossy(&bytes);
-        let body = util::html_to_text(&html);
         let chapter_dir = entry
             .rsplit_once('/')
             .map_or("", |(directory, _)| directory);
+        let parsed = rich::parse_xhtml(&html);
+        let (body, styles, footnotes) = rich::resolve_footnotes(parsed, |file, frag| {
+            let target = resolve(chapter_dir, file);
+            let map = external_defs.entry(target.clone()).or_insert_with(|| {
+                read_entry(&mut archive, &target)
+                    .ok()
+                    .flatten()
+                    .map(|raw| rich::extract_id_definitions(&String::from_utf8_lossy(&raw)))
+                    .unwrap_or_default()
+            });
+            map.get(frag).cloned()
+        });
         let illustrations: Vec<String> = extract_image_srcs(&html)
             .into_iter()
             .map(|src| resolve(chapter_dir, &src))
@@ -95,6 +106,8 @@ pub(crate) fn import(path: &Path, now: i64) -> Result<ImportedBook> {
             title: heading.unwrap_or_else(|| format!("第 {} 章", chapters.len() + 1)),
             body: ChapterBody::Text(body),
             illustrations,
+            styles,
+            footnotes,
         });
     }
     if chapters.is_empty() {

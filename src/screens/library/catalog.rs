@@ -611,8 +611,11 @@ fn catalog_card(
     cover_width: f32,
 ) -> impl IntoElement {
     let palette = palette();
-    let picked = index == selected;
+    let batch = state.batch_mode();
+    let checked = batch && state.is_batch_selected(&book.id);
+    let picked = if batch { checked } else { index == selected };
     let pick = state.clone();
+    let book_id = book.id.clone();
     let title = book.title.clone();
     let author = author_line(&book).unwrap_or_else(|| format_label(&book).to_string());
     let code = index_code(index);
@@ -629,7 +632,7 @@ fn catalog_card(
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .h(px(12.0))
+                .h(px(14.0))
                 .child(
                     text(code)
                         .font_family(mono_family())
@@ -641,7 +644,31 @@ fn catalog_card(
                             palette.faint
                         }),
                 )
-                .child(if picked {
+                .child(if batch {
+                    view()
+                        .w(px(14.0))
+                        .h(px(14.0))
+                        .rounded_full()
+                        .bg(if checked { palette.accent } else { clear() })
+                        .border_1()
+                        .border_color(if checked {
+                            palette.accent
+                        } else {
+                            palette.line
+                        })
+                        .items_center()
+                        .justify_center()
+                        .child(if checked {
+                            text("✓")
+                                .text_size(px(9.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(palette.on_accent)
+                                .into_element()
+                        } else {
+                            view().into_element()
+                        })
+                        .into_element()
+                } else if picked {
                     view()
                         .w(px(6.0))
                         .h(px(6.0))
@@ -686,7 +713,18 @@ fn catalog_card(
                 .text_size(px(type_size::CAPTION))
                 .text_color(palette.faint),
         );
-    button::card(label, picked, move || pick.select(index), card)
+    button::card(
+        label,
+        picked,
+        move || {
+            if batch {
+                pick.toggle_batch_select(book_id.clone());
+            } else {
+                pick.select(index);
+            }
+        },
+        card,
+    )
 }
 
 fn book_code(index: usize) -> String {

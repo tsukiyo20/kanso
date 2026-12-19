@@ -596,6 +596,26 @@ impl AppState {
         self.active_note_preview.set(None);
     }
 
+    /// Whether the novel-comic cross-media scene comparison view is open.
+    pub fn compare_open(&self) -> bool {
+        self.compare_open.get()
+    }
+
+    /// Toggles the cross-media scene comparison popover.
+    pub fn toggle_compare(&self) {
+        let next = !self.compare_open.get_untracked();
+        if next {
+            self.typography_open.set(false);
+            self.ai_panel_open.set(false);
+        }
+        self.compare_open.set(next);
+    }
+
+    /// Closes the cross-media scene comparison popover.
+    pub fn close_compare(&self) {
+        self.compare_open.set(false);
+    }
+
     /// Returns reflowed highlight rectangles and end-of-passage badge positions
     /// for every saved annotation in the current chapter.
     pub fn current_note_markers(&self) -> Vec<NoteMarker> {

@@ -1,24 +1,28 @@
 //! Decentralized LAN peer pairing, UDP discovery, and HMAC-authenticated
 //! bidirectional incremental sync (`#![forbid(unsafe_code)]`, pure `std::net`).
 
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use kanso_core::{Error, Result, now_ms};
+use kanso_core::{BookSource, Error, Result, now_ms};
 use kanso_store::Store;
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::{ct_eq, generate_pin, generate_secret, sign_payload, verify_payload};
-use crate::snapshot::{SyncReport, SyncSnapshot, apply_snapshot, export_snapshot};
+use crate::snapshot::{SyncReport, SyncSnapshot, apply_snapshot, book_sync_key, export_snapshot};
 
 /// UDP port used for zero-config LAN discovery beacons.
 pub const DISCOVERY_PORT: u16 = 47831;
 /// Maximum HTTP request/response body size accepted on the LAN sync socket (16 MiB).
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum single book file size streamed over LAN transfer (128 MiB).
+const MAX_BOOK_BYTES: u64 = 128 * 1024 * 1024;
 /// How long a discovered LAN peer stays considered online without a fresh beacon.
 const DISCOVERY_TTL_MS: i64 = 25_000;
 
@@ -92,6 +96,24 @@ pub struct DiscoveredPeer {
     pub addr: String,
     /// Last beacon timestamp (Unix ms).
     pub last_seen_at: i64,
+}
+
+/// One local book file offered by a paired LAN peer for direct transfer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareableBook {
+    /// Deterministic sync key matching [`book_sync_key`].
+    pub sync_key: String,
+    /// Book title for display.
+    pub title: String,
+    /// Original sanitized filename (basename only).
+    pub filename: String,
+    /// File size in bytes.
+    pub size: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct BookFetchRequest {
+    sync_key: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -349,6 +371,105 @@ impl LanSyncNode {
         Ok(report)
     }
 
+    /// Lists local book files available on a paired LAN peer.
+    pub fn list_peer_books(
+        &self,
+        peer_device_id: &str,
+        addr_override: Option<&str>,
+    ) -> Result<Vec<ShareableBook>> {
+        let (peer, addr) = self.resolve_active_peer(peer_device_id, addr_override)?;
+        let body = b"{}";
+        let ts = now_ms();
+        let sig = sign_payload(&peer.shared_secret, &self.state.device_id, ts, body);
+        let ts_s = ts.to_string();
+        let headers = [
+            ("X-Kanso-Device", self.state.device_id.as_str()),
+            ("X-Kanso-Timestamp", ts_s.as_str()),
+            ("X-Kanso-Signature", sig.as_str()),
+        ];
+        let (status, resp_body) = http_post(&addr, "/books", &headers, body)?;
+        if status != 200 {
+            let msg = String::from_utf8_lossy(&resp_body);
+            return Err(Error::Corrupt(format!(
+                "book list rejected ({status}): {msg}"
+            )));
+        }
+        serde_json::from_slice(&resp_body)
+            .map_err(|e| Error::Corrupt(format!("book list response: {e}")))
+    }
+
+    /// Pulls any local books present on `peer_device_id` that are missing from
+    /// this device's library, saving them into `target_dir` and returning their
+    /// local paths for import.
+    pub fn pull_missing_books(
+        &self,
+        peer_device_id: &str,
+        addr_override: Option<&str>,
+        target_dir: &Path,
+    ) -> Result<Vec<PathBuf>> {
+        let (peer, addr) = self.resolve_active_peer(peer_device_id, addr_override)?;
+        let remote_books = self.list_peer_books(peer_device_id, Some(&addr))?;
+        let local_lib = self.state.store.load()?;
+        let local_keys: HashSet<String> = local_lib.books().map(book_sync_key).collect();
+
+        std::fs::create_dir_all(target_dir)?;
+        let mut downloaded = Vec::new();
+        for remote in remote_books {
+            if local_keys.contains(&remote.sync_key) || remote.size > MAX_BOOK_BYTES {
+                continue;
+            }
+            let req = BookFetchRequest {
+                sync_key: remote.sync_key.clone(),
+            };
+            let body = serde_json::to_vec(&req)
+                .map_err(|e| Error::Corrupt(format!("book req serialize: {e}")))?;
+            let ts = now_ms();
+            let sig = sign_payload(&peer.shared_secret, &self.state.device_id, ts, &body);
+            let ts_s = ts.to_string();
+            let headers = [
+                ("X-Kanso-Device", self.state.device_id.as_str()),
+                ("X-Kanso-Timestamp", ts_s.as_str()),
+                ("X-Kanso-Signature", sig.as_str()),
+            ];
+            let (status, bytes) = http_post(&addr, "/book", &headers, &body)?;
+            if status != 200 || bytes.is_empty() {
+                continue;
+            }
+            let safe_name = Path::new(&remote.filename)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty() && !n.contains(".."))
+                .unwrap_or("book.epub");
+            let dest = target_dir.join(safe_name);
+            std::fs::write(&dest, &bytes)?;
+            downloaded.push(dest);
+        }
+        Ok(downloaded)
+    }
+
+    fn resolve_active_peer(
+        &self,
+        peer_device_id: &str,
+        addr_override: Option<&str>,
+    ) -> Result<(PairedPeer, String)> {
+        let now = now_ms();
+        let peer = self
+            .state
+            .peers
+            .lock()
+            .ok()
+            .and_then(|g| g.iter().find(|p| p.device_id == peer_device_id).cloned())
+            .ok_or_else(|| Error::Corrupt("peer not found".to_owned()))?;
+        if !peer.is_active(now) {
+            return Err(Error::Corrupt("pairing is expired or revoked".to_owned()));
+        }
+        let addr = addr_override
+            .map(ToOwned::to_owned)
+            .or(peer.last_addr.clone())
+            .ok_or_else(|| Error::Corrupt("peer has no known LAN address".to_owned()))?;
+        Ok((peer, addr))
+    }
+
     /// Automatically syncs with every currently online, active (non-expired,
     /// non-revoked) paired peer on the LAN.
     pub fn auto_sync_online_peers(&self) -> SyncReport {
@@ -524,6 +645,22 @@ fn handle_connection(
             &header_sig,
             &body,
         ),
+        ("POST", "/books") => handle_books_list(
+            &mut stream,
+            state,
+            &header_device,
+            header_ts,
+            &header_sig,
+            &body,
+        ),
+        ("POST", "/book") => handle_book_fetch(
+            &mut stream,
+            state,
+            &header_device,
+            header_ts,
+            &header_sig,
+            &body,
+        ),
         _ => write_http(&mut stream, 404, b"not found"),
     }
 }
@@ -629,6 +766,111 @@ fn handle_sync(
     write_http(stream, 200, &payload)
 }
 
+fn verify_peer_request(
+    state: &NodeState,
+    device_id: &str,
+    timestamp_ms: i64,
+    signature: &str,
+    body: &[u8],
+) -> std::result::Result<(), (u16, &'static [u8])> {
+    let now = now_ms();
+    let peer = state
+        .peers
+        .lock()
+        .ok()
+        .and_then(|g| g.iter().find(|p| p.device_id == device_id).cloned())
+        .ok_or((403, b"unknown peer".as_slice()))?;
+    if !peer.is_active(now) {
+        return Err((403, b"pairing expired or revoked"));
+    }
+    if !verify_payload(
+        &peer.shared_secret,
+        device_id,
+        timestamp_ms,
+        now,
+        body,
+        signature,
+    ) {
+        return Err((403, b"invalid signature"));
+    }
+    Ok(())
+}
+
+fn handle_books_list(
+    stream: &mut TcpStream,
+    state: &NodeState,
+    device_id: &str,
+    timestamp_ms: i64,
+    signature: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    if let Err((code, msg)) = verify_peer_request(state, device_id, timestamp_ms, signature, body) {
+        return write_http(stream, code, msg);
+    }
+    let Ok(lib) = state.store.load() else {
+        return write_http(stream, 500, b"library load failed");
+    };
+    let mut list = Vec::new();
+    for book in lib.books() {
+        if let BookSource::Local { path } = &book.source
+            && let Ok(meta) = std::fs::metadata(path)
+            && meta.is_file()
+            && meta.len() <= MAX_BOOK_BYTES
+            && let Some(filename) = path.file_name().and_then(|n| n.to_str())
+        {
+            list.push(ShareableBook {
+                sync_key: book_sync_key(book),
+                title: book.title.clone(),
+                filename: filename.to_owned(),
+                size: meta.len(),
+            });
+        }
+    }
+    let payload = serde_json::to_vec(&list).unwrap_or_default();
+    write_http(stream, 200, &payload)
+}
+
+fn handle_book_fetch(
+    stream: &mut TcpStream,
+    state: &NodeState,
+    device_id: &str,
+    timestamp_ms: i64,
+    signature: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    if let Err((code, msg)) = verify_peer_request(state, device_id, timestamp_ms, signature, body) {
+        return write_http(stream, code, msg);
+    }
+    let Ok(req) = serde_json::from_slice::<BookFetchRequest>(body) else {
+        return write_http(stream, 400, b"invalid book request");
+    };
+    let Ok(lib) = state.store.load() else {
+        return write_http(stream, 500, b"library load failed");
+    };
+    let found = lib.books().find_map(|book| {
+        if book_sync_key(book) == req.sync_key
+            && let BookSource::Local { path } = &book.source
+        {
+            Some(path.clone())
+        } else {
+            None
+        }
+    });
+    let Some(path) = found else {
+        return write_http(stream, 404, b"book not found");
+    };
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return write_http(stream, 404, b"book file missing");
+    };
+    if meta.len() > MAX_BOOK_BYTES {
+        return write_http(stream, 413, b"book too large");
+    }
+    match std::fs::read(&path) {
+        Ok(bytes) => write_http(stream, 200, &bytes),
+        Err(_) => write_http(stream, 500, b"read failed"),
+    }
+}
+
 fn write_http(stream: &mut TcpStream, status: u16, body: &[u8]) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
@@ -695,7 +937,7 @@ fn http_post(
 
     let mut resp_body = Vec::new();
     if let Some(len) = content_len {
-        let capped = len.min(MAX_BODY_BYTES);
+        let capped = len.min(MAX_BOOK_BYTES as usize);
         resp_body.resize(capped, 0);
         reader.read_exact(&mut resp_body)?;
     } else {

@@ -11,11 +11,13 @@
 
 mod activity;
 mod cache;
+mod collections;
 mod covers;
 mod images;
 mod notes;
 #[cfg(test)]
 mod tests;
+mod vocab;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -28,12 +30,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 pub use activity::ReadingStats;
 pub use cache::{CachedCatalog, CachedChapter, CachedImage, ChapterEntry, ImageFile};
+pub use collections::Collection;
 pub use covers::CoverCache;
 pub use images::ImageCache;
 pub use notes::AiTranslation;
+pub use vocab::VocabEntry;
 
 /// The schema version, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 12;
 
 /// The tables. Everything is created idempotently; a later version adds its
 /// migrations beside this one.
@@ -149,12 +153,36 @@ CREATE TABLE IF NOT EXISTS book_glossary (
     PRIMARY KEY (book_id, source_term)
 );
 
+CREATE TABLE IF NOT EXISTS collections (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS book_collections (
+    collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    PRIMARY KEY (collection_id, book_id)
+);
+
+CREATE TABLE IF NOT EXISTS vocab (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id TEXT REFERENCES books(id) ON DELETE SET NULL,
+    book_title TEXT NOT NULL DEFAULT '',
+    word TEXT NOT NULL,
+    reading TEXT NOT NULL DEFAULT '',
+    meaning TEXT NOT NULL DEFAULT '',
+    context TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS books_last_opened ON books(last_opened_at DESC);
 CREATE INDEX IF NOT EXISTS progress_updated ON progress(updated_at DESC);
 CREATE INDEX IF NOT EXISTS remote_chapters_order ON remote_chapters(book_id, position);
 CREATE INDEX IF NOT EXISTS remote_images_order ON remote_images(book_id, chapter_url, position);
 CREATE INDEX IF NOT EXISTS bookmarks_book ON bookmarks(book_id, chapter, created_at DESC);
 CREATE INDEX IF NOT EXISTS annotations_book ON annotations(book_id, chapter, offset);
+CREATE INDEX IF NOT EXISTS vocab_created ON vocab(created_at DESC);
 "#;
 
 /// The library database at a path.

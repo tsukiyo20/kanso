@@ -100,6 +100,8 @@ fn a_catalog_refresh_keeps_bodies_and_follows_the_chapter_by_url() {
                 url: Some("https://example.test/1.htm".to_owned()),
                 images: Vec::new(),
                 epub_images: Vec::new(),
+                styles: Vec::new(),
+                footnotes: Vec::new(),
             },
             OpenedChapter {
                 title: "Two".to_owned(),
@@ -113,6 +115,8 @@ fn a_catalog_refresh_keeps_bodies_and_follows_the_chapter_by_url() {
                     height: 200,
                 }],
                 epub_images: Vec::new(),
+                styles: Vec::new(),
+                footnotes: Vec::new(),
             },
         ]),
         chapter: 1,
@@ -180,6 +184,8 @@ fn read_gallery_excludes_current_and_future_chapters() {
             url: None,
             images: vec![],
             epub_images: vec![entry.into()],
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         })
         .collect();
     assert_eq!(read_art(&chapters, 1), ["past"]);
@@ -196,6 +202,8 @@ fn prefetch_only_targets_immediate_loaded_prose() {
             url: None,
             images: vec![],
             epub_images: vec![],
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         })
         .collect();
     assert_eq!(next_text(&chapters, 0), Some((1, "next")));
@@ -213,6 +221,8 @@ fn history_search_clips_snippets_and_prioritizes_recent_hits() {
             url: None,
             images: vec![],
             epub_images: vec![],
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         })
         .collect();
     let hits = search_scoped(&chapters, "Ada", Some((1, 14)));
@@ -234,6 +244,8 @@ fn resume_preview_stops_before_the_page_and_counts_utf16() {
         url: None,
         images: vec![],
         epub_images: vec![],
+        styles: Vec::new(),
+        footnotes: Vec::new(),
     };
     let chapters = [ch];
     assert_eq!(
@@ -256,6 +268,8 @@ fn recap_respects_page_boundary_and_recent_tail() {
             url: None,
             images: vec![],
             epub_images: vec![],
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         })
         .collect();
     assert_eq!(recent_text(&chapters, 0, 0, 100), "");
@@ -276,6 +290,8 @@ fn in_book_search_finds_utf16_offsets_across_chapters() {
             url: None,
             images: Vec::new(),
             epub_images: Vec::new(),
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         },
         OpenedChapter {
             title: "Chapter 2".into(),
@@ -283,6 +299,8 @@ fn in_book_search_finds_utf16_offsets_across_chapters() {
             url: None,
             images: Vec::new(),
             epub_images: Vec::new(),
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         },
     ];
     let hits = search_opened_chapters(&chapters, "隧道");
@@ -303,4 +321,17 @@ fn utf16_slice_and_paragraph_bounds_follow_character_offsets() {
     let (start, end) = paragraph_bounds_utf16(text, 9);
     assert_eq!(slice_utf16(text, start, end), "第二段内容在这里。");
     assert_eq!(slice_utf16(text, 0, 3), "第一段");
+}
+
+#[test]
+fn decodes_percent_encoded_file_drop_uris() {
+    assert_eq!(
+        file_uri_to_path("file:///Users/test/My%20Books/%E9%9B%AA%E5%9B%BD.epub"),
+        Some(std::path::PathBuf::from("/Users/test/My Books/雪国.epub"))
+    );
+    assert_eq!(
+        file_uri_to_path("file://localhost/tmp/manga.cbz"),
+        Some(std::path::PathBuf::from("/tmp/manga.cbz"))
+    );
+    assert_eq!(file_uri_to_path("https://example.com/book.epub"), None);
 }

@@ -150,6 +150,196 @@ pub(super) fn note_preview_overlay(state: AppState) -> View {
         .child(card)
 }
 
+/// Floating Apple vibrancy popover shown when tapping an inline EPUB footnote
+/// reference, so readers can read the note without losing their place.
+pub(super) fn footnote_popover_overlay(state: AppState) -> View {
+    let Some(item) = state.active_footnote() else {
+        return view();
+    };
+    let palette = palette();
+    let close = state;
+
+    let card = surface::overlay(
+        view()
+            .w_full()
+            .flex_col()
+            .gap(px(space::SM))
+            .p(px(space::MD))
+            .child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(space::XS))
+                            .child(
+                                text(t!("reader.footnote_title").to_string())
+                                    .text_size(px(type_size::CAPTION))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.accent),
+                            )
+                            .child(
+                                text(item.label)
+                                    .font_family(mono_family())
+                                    .text_size(px(type_size::CAPTION))
+                                    .text_color(palette.muted),
+                            ),
+                    )
+                    .child(button::icon_button(
+                        Glyph::Xmark,
+                        t!("reader.cancel").to_string(),
+                        move || close.clear_footnote(),
+                    )),
+            )
+            .child(surface::hairline_h())
+            .child(
+                scroll().max_h(px(220.0)).w_full().child(
+                    text(item.body)
+                        .text_size(px(type_size::BODY))
+                        .line_height(px(20.0))
+                        .text_color(palette.ink),
+                ),
+            ),
+        12.0,
+    );
+
+    view()
+        .absolute()
+        .bottom(px(72.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .z_index(118)
+        .items_center()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(
+            view()
+                .w(px(420.0_f32.min((window().width.0 - 36.).max(1.))))
+                .child(card),
+        )
+}
+
+/// Floating Apple vibrancy sheet comparing linked novel & comic `#scene`
+/// moments across volumes in the same series, with 1-click cross-media jump.
+pub(super) fn adaptation_compare_overlay(state: AppState) -> View {
+    if !state.compare_open() {
+        return view();
+    }
+    let palette = palette();
+    let linked = state.adaptations();
+    let close = state.clone();
+
+    let mut body = view().w_full().flex_col().gap(px(space::MD));
+    if linked.is_empty() {
+        body = body.child(
+            text(t!("reader.compare_empty").to_string())
+                .text_size(px(type_size::LABEL))
+                .text_color(palette.muted),
+        );
+    } else {
+        for (scene, entries) in linked {
+            let mut row = view()
+                .w_full()
+                .flex_col()
+                .gap(px(space::XS))
+                .p(px(space::SM))
+                .rounded(px(radius::CONTROL))
+                .bg(palette.well)
+                .child(
+                    text(format!("#scene {scene}"))
+                        .font_family(mono_family())
+                        .text_size(px(type_size::CAPTION))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(palette.accent),
+                );
+            for (title, ann) in entries {
+                let jump = state.clone();
+                let target = ann.clone();
+                let (_, note_body) = crate::memory::split(&ann.note);
+                let mut item = view()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .p(px(space::SM))
+                    .rounded(px(radius::SM))
+                    .bg(palette.card)
+                    .border_1()
+                    .border_color(palette.line)
+                    .child(
+                        text(format!("↗ {}  ·  Ch.{}", title, ann.chapter + 1))
+                            .text_size(px(type_size::CAPTION))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.accent),
+                    )
+                    .child(
+                        text(ann.quote.clone())
+                            .number_of_lines(3)
+                            .text_size(px(type_size::BODY))
+                            .text_color(palette.ink),
+                    );
+                if !note_body.is_empty() {
+                    item = item.child(
+                        text(note_body.to_owned())
+                            .number_of_lines(2)
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(palette.muted),
+                    );
+                }
+                row = row.child(button::content(
+                    format!("{title} {}", ann.chapter + 1),
+                    false,
+                    move || {
+                        jump.close_compare();
+                        jump.visit_card(&target);
+                    },
+                    item,
+                ));
+            }
+            body = body.child(row);
+        }
+    }
+
+    let card = surface::overlay(
+        view()
+            .w_full()
+            .flex_col()
+            .gap(px(space::SM))
+            .p(px(space::MD))
+            .child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        text(t!("reader.compare_title").to_string())
+                            .text_size(px(type_size::SUBHEAD))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(palette.ink),
+                    )
+                    .child(button::icon_button(
+                        Glyph::Xmark,
+                        t!("reader.cancel").to_string(),
+                        move || close.close_compare(),
+                    )),
+            )
+            .child(surface::hairline_h())
+            .child(scroll().max_h(px(360.0)).w_full().child(body)),
+        12.0,
+    );
+
+    view()
+        .absolute()
+        .top(px(titlebar::inset() + 56.0))
+        .right(px(24.0))
+        .w(px(380.0_f32.min((window().width.0 - 36.).max(1.))))
+        .z_index(119)
+        .child(card)
+}
+
 /// Floating Apple Liquid Glass action capsule shown when the reader selects a
 /// passage by dragging or double-clicking a paragraph: 4 highlight swatches,
 /// Write Note, Bookmark Here, and dismiss.
@@ -176,6 +366,8 @@ pub(super) fn selection_bar_overlay(state: AppState) -> View {
     }
     let explain = state.clone();
     let history = state.clone();
+    let vocab_state = state.clone();
+    let dict_hits = state.lookup_word(&sel.quote);
     let can_recall = state.translation_mode() == TranslationDisplayMode::Off;
     let note_state = state.clone();
     let bm_state = state.clone();
@@ -202,6 +394,9 @@ pub(super) fn selection_bar_overlay(state: AppState) -> View {
             } else {
                 view()
             })
+            .child(button::ghost(t!("vocab.save").to_string(), move || {
+                vocab_state.save_selection_to_vocab()
+            }))
             .child(button::ghost(
                 t!("reader.selection_note").to_string(),
                 move || note_state.open_note_composer_from_selection(),
@@ -217,6 +412,63 @@ pub(super) fn selection_bar_overlay(state: AppState) -> View {
             )),
     );
 
+    let mut stack =
+        view()
+            .flex_col()
+            .items_center()
+            .gap(px(space::XS))
+            .child(if window().width.0 < 600. {
+                view()
+                    .w(px((window().width.0 - 24.).max(1.)))
+                    .h(px(46.))
+                    .child(scroll().horizontal().w_full().child(bar))
+            } else {
+                view().child(bar)
+            });
+
+    if let Some(hit) = dict_hits.first() {
+        let palette = palette();
+        let mut head = view().flex_row().items_center().gap(px(space::SM)).child(
+            text(hit.headword.clone())
+                .text_size(px(type_size::BODY))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(palette.ink),
+        );
+        if !hit.reading.is_empty() {
+            head = head.child(
+                text(format!("[{}]", hit.reading))
+                    .font_family(mono_family())
+                    .text_size(px(type_size::CAPTION))
+                    .text_color(palette.accent),
+            );
+        }
+        head = head.child(
+            text(hit.source.clone())
+                .text_size(px(type_size::MICRO))
+                .text_color(palette.faint),
+        );
+        stack = stack.child(
+            view()
+                .w(px(380.0_f32.min((window().width.0 - 36.).max(1.))))
+                .child(surface::overlay(
+                    view()
+                        .w_full()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .p(px(space::MD))
+                        .child(head)
+                        .child(
+                            text(hit.meaning.clone())
+                                .number_of_lines(3)
+                                .text_size(px(type_size::LABEL))
+                                .line_height(px(18.0))
+                                .text_color(palette.muted),
+                        ),
+                    12.0,
+                )),
+        );
+    }
+
     view()
         .absolute()
         .top(px(titlebar::inset() + 56.0))
@@ -225,14 +477,7 @@ pub(super) fn selection_bar_overlay(state: AppState) -> View {
         .z_index(115)
         .items_center()
         .pointer_events(PointerEvents::BoxNone)
-        .child(if window().width.0 < 600. {
-            view()
-                .w(px((window().width.0 - 24.).max(1.)))
-                .h(px(46.))
-                .child(scroll().horizontal().w_full().child(bar))
-        } else {
-            view().child(bar)
-        })
+        .child(stack)
 }
 
 /// Apple Books-style `Aa` floating vibrancy popover for prose typography and
@@ -382,7 +627,7 @@ pub(super) fn typography_overlay(state: AppState) -> Vec<View> {
         .gap(px(space::XS))
         .child(family_row)
         .child(scripts);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     let options = {
         let speech = state.clone();
         options.child(button::chip(

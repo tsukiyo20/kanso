@@ -587,6 +587,40 @@ fn sheet_body_copy(
         }
         copy = copy.child(list);
     }
+    let collections = state.collections();
+    if !collections.is_empty() {
+        let mut chips = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(space::XS))
+            .mt(px(4.0));
+        for col in collections {
+            let active = state.book_in_collection(&col.id, &book.id);
+            let toggle = state.clone();
+            let cid = col.id.clone();
+            let bid = book.id.clone();
+            chips = chips.child(button::chip(col.name, active, move || {
+                toggle.toggle_book_in_collection(&cid, bid.clone());
+            }));
+        }
+        copy = copy.child(
+            view()
+                .mt(px(10.0))
+                .pt(px(7.0))
+                .border_t_1()
+                .border_color(palette.line)
+                .child(
+                    text(move || t!("detail.collections"))
+                        .role(AccessibilityRole::Header)
+                        .accessibility_level(3)
+                        .text_size(px(type_size::LABEL))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(palette.faint),
+                )
+                .child(chips),
+        );
+    }
     if !toc.is_empty() {
         let mut rows = view().flex_col().gap(px(1.0)).mt(px(3.0));
         for (title, number) in toc {

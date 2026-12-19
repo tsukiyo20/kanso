@@ -6,6 +6,7 @@
 
 mod ai;
 mod comic;
+mod dict;
 mod gestures;
 mod memory;
 mod pagination;
@@ -15,7 +16,7 @@ mod samples;
 mod screens;
 mod script;
 mod source;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod speech;
 mod state;
 mod theme;

@@ -16,6 +16,7 @@ mod epub;
 mod folder;
 mod natural;
 mod pdf;
+mod rich;
 mod series;
 mod text;
 mod util;
@@ -41,6 +42,43 @@ pub struct ImportedBook {
     pub cover: Option<CoverImage>,
 }
 
+/// Inline typographic emphasis preserved from EPUB XHTML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextStyleKind {
+    /// `<b>` / `<strong>`.
+    Bold,
+    /// `<i>` / `<em>`.
+    Italic,
+    /// Nested bold + italic.
+    BoldItalic,
+    /// `<blockquote>`.
+    Quote,
+}
+
+/// One UTF-16 range of inline rich styling inside [`ChapterBody::Text`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextStyleRun {
+    /// Inclusive UTF-16 start offset.
+    pub start: u32,
+    /// Exclusive UTF-16 end offset.
+    pub end: u32,
+    /// Style to apply to this range.
+    pub kind: TextStyleKind,
+}
+
+/// One clickable footnote reference inside [`ChapterBody::Text`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FootnoteRef {
+    /// Inclusive UTF-16 start offset of the marker in chapter text.
+    pub start: u32,
+    /// Exclusive UTF-16 end offset of the marker in chapter text.
+    pub end: u32,
+    /// Short visible marker label (e.g. `[1]`, `※1`).
+    pub label: String,
+    /// Resolved plain-text body of the footnote.
+    pub body: String,
+}
+
 /// One chapter, either text or comic pages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chapter {
@@ -51,6 +89,10 @@ pub struct Chapter {
     /// Inline illustrations embedded in this chapter (archive entry paths for
     /// EPUB). Empty for plain text and CBZ chapters.
     pub illustrations: Vec<String>,
+    /// Inline rich-text style runs (UTF-16 ranges into [`ChapterBody::Text`]).
+    pub styles: Vec<TextStyleRun>,
+    /// Clickable footnote references resolved from EPUB XHTML.
+    pub footnotes: Vec<FootnoteRef>,
 }
 
 /// What a chapter holds.

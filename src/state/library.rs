@@ -1,6 +1,7 @@
 //! Shelf filtering, selection, detail sheet, metadata editing, and book lifecycle.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,7 @@ use nsh_core::prelude::*;
 use crate::comic::ComicMode;
 use crate::preferences::{AppearanceMode, Language, ViewMode};
 
-use super::helpers::{group_volumes, matches, safe_filename, visible_in};
+use super::helpers::{file_uri_to_path, group_volumes, matches, safe_filename, visible_in};
 use super::{
     AppState, ContentsTab, DetailPhase, HeroFlight, Opened, Screen, ShelfFilter, SourceAuthMode,
 };
@@ -30,6 +31,7 @@ impl AppState {
 
     /// Shows only `filter`'s books, at the first one.
     pub fn set_filter(&self, filter: ShelfFilter) {
+        self.active_collection.set(None);
         self.filter.set(filter);
         self.reset_selection();
     }
@@ -54,6 +56,7 @@ impl AppState {
 
     /// Clears the search and shows every book again.
     pub fn clear_library_filters(&self) {
+        self.active_collection.set(None);
         self.search.set(String::new());
         self.filter.set(ShelfFilter::All);
         self.reset_selection();
@@ -139,6 +142,8 @@ impl AppState {
     /// chosen order.
     pub fn visible_books(&self) -> Vec<Book> {
         let library = self.library.get();
+        let _active_col = self.active_collection.get();
+        let _members = self.collection_members.get();
         self.visible_from(
             &library,
             &self.search.get(),
@@ -158,6 +163,10 @@ impl AppState {
         sort: Sort,
         mode: ViewMode,
     ) -> Vec<Book> {
+        let active_col = self.active_collection.get_untracked();
+        let members = active_col
+            .as_deref()
+            .and_then(|cid| self.collection_members.get_untracked().get(cid).cloned());
         let exact_series = !query.trim().is_empty()
             && library
                 .books()
@@ -166,11 +175,17 @@ impl AppState {
             .sorted(if exact_series { Sort::Title } else { sort })
             .into_iter()
             .filter(|book| {
+                let in_collection = members.as_ref().is_none_or(|set| set.contains(&book.id));
+                let matches_scope = if active_col.is_some() {
+                    in_collection
+                } else {
+                    visible_in(filter, book)
+                };
                 (if exact_series {
                     book.series.as_deref() == Some(query.trim())
                 } else {
                     matches(book, query)
-                }) && visible_in(filter, book)
+                }) && matches_scope
             })
             .cloned()
             .collect();
@@ -587,6 +602,14 @@ impl AppState {
         };
         self.dismiss_detail();
         self.library.set(library);
+        self.collection_members.update(|map| {
+            for set in map.values_mut() {
+                set.remove(id);
+            }
+        });
+        self.batch_selected.update(|set| {
+            set.remove(id);
+        });
         self.excerpts.borrow_mut().remove(id);
         self.catalogs.borrow_mut().remove(id);
         if let Some(covers) = self.covers.as_ref() {
@@ -775,6 +798,7 @@ impl AppState {
         self.note_composer_open.set(false);
         self.note_range.set(None);
         self.active_note_preview.set(None);
+        self.active_footnote.set(None);
         self.comic_selection.set(None);
         self.text_selection.set(None);
         self.selection_anchor.set(None);
@@ -1092,6 +1116,31 @@ impl AppState {
                         return;
                     }
                 };
+                state.import_paths(paths, false);
+            });
+        });
+    }
+
+    /// Imports local files or folders dropped directly onto the library window.
+    pub fn import_dropped_uris(&self, uris: &[String]) {
+        let paths: Vec<PathBuf> = uris
+            .iter()
+            .filter_map(|uri| file_uri_to_path(uri))
+            .collect();
+        if !paths.is_empty() {
+            self.import_paths(paths, false);
+        }
+    }
+
+    /// Shared background importer for picker, drag-and-drop, and watch-folder scans.
+    pub(super) fn import_paths(&self, paths: Vec<PathBuf>, quiet: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let mut added = 0usize;
                 for path in paths {
                     let label = path.display().to_string();
                     match blocking(move || kanso_formats::import(&path)).await {
@@ -1100,6 +1149,7 @@ impl AppState {
                                 imported.book.cover = state.store_cover(&imported.book.id, cover);
                             }
                             let mut library = state.library.get_untracked();
+                            let is_new = library.get(&imported.book.id).is_none();
                             if let Some(previous) = library.get(&imported.book.id) {
                                 imported.book.series.clone_from(&previous.series);
                                 imported.book.series_index = previous.series_index;
@@ -1112,20 +1162,174 @@ impl AppState {
                             library.upsert(imported.book);
                             state.library.set(library);
                             state.save_book(&book);
+                            if is_new {
+                                added += 1;
+                            }
                         }
-                        Ok(Err(error)) => state.notice.set(Some(
+                        Ok(Err(error)) if !quiet => state.notice.set(Some(
                             t!("notice.import_one", name = label, error = error)
                                 .to_string()
                                 .into(),
                         )),
-                        Err(error) => state.notice.set(Some(
+                        Err(error) if !quiet => state.notice.set(Some(
                             t!("notice.import_one", name = label, error = error)
                                 .to_string()
                                 .into(),
                         )),
+                        _ => {}
+                    }
+                }
+                if added > 0 && quiet {
+                    state.notice.set(Some(
+                        t!("watch.auto_imported", count = added).to_string().into(),
+                    ));
+                }
+            });
+        });
+    }
+
+    // ── Watch Folder (监控文件夹) ─────────────────────────────────────────
+
+    /// Configured local watch folder path (empty when disabled).
+    pub fn watch_folder(&self) -> String {
+        self.watch_folder.get()
+    }
+
+    /// Whether a watch-folder scan is currently in progress.
+    pub fn watch_scanning(&self) -> bool {
+        self.watch_scanning.get()
+    }
+
+    /// Starts periodic background scanning if a watch folder is configured.
+    pub(super) fn init_watch_folder(&self) {
+        if !self.watch_folder.get_untracked().trim().is_empty() {
+            self.scan_watch_folder(true);
+            self.schedule_watch_tick();
+        }
+    }
+
+    fn schedule_watch_tick(&self) {
+        let state = self.clone();
+        set_timeout(Duration::from_secs(60), move || {
+            if !state.watch_folder.get_untracked().trim().is_empty() {
+                state.scan_watch_folder(true);
+                state.schedule_watch_tick();
+            }
+        });
+    }
+
+    /// Prompts the user to choose a local folder to watch for new books.
+    pub fn pick_watch_folder(&self) {
+        let picked = pick_paths(OpenDialog::folders().button_label("Watch"));
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                if let Ok(Some(paths)) = picked.await
+                    && let Some(dir) = paths.into_iter().next()
+                {
+                    let display = dir.to_string_lossy().into_owned();
+                    let was_empty = state.watch_folder.get_untracked().trim().is_empty();
+                    state.remember("watch_folder_path", &display);
+                    state.watch_folder.set(display);
+                    state.scan_watch_folder(false);
+                    if was_empty {
+                        state.schedule_watch_tick();
                     }
                 }
             });
         });
     }
+
+    /// Disables the configured watch folder.
+    pub fn clear_watch_folder(&self) {
+        self.remember("watch_folder_path", "");
+        self.watch_folder.set(String::new());
+    }
+
+    /// Scans the configured watch folder off-thread and imports any new books.
+    pub fn scan_watch_folder(&self, quiet: bool) {
+        let raw = self.watch_folder.get_untracked();
+        let root = raw.trim().to_owned();
+        if root.is_empty() || self.watch_scanning.get_untracked() {
+            return;
+        }
+        let existing: HashSet<PathBuf> = self
+            .library
+            .get_untracked()
+            .books()
+            .filter_map(|b| b.source.path().cloned())
+            .collect();
+        self.watch_scanning.set(true);
+        let state = self.clone();
+        Owner::detached().run(move || {
+            spawn(async move {
+                let candidates =
+                    blocking(move || discover_watch_books(PathBuf::from(root), &existing))
+                        .await
+                        .unwrap_or_default();
+                state.watch_scanning.set(false);
+                if candidates.is_empty() {
+                    if !quiet {
+                        state
+                            .notice
+                            .set(Some(t!("watch.up_to_date").to_string().into()));
+                    }
+                } else {
+                    state.import_paths(candidates, quiet);
+                }
+            });
+        });
+    }
+}
+
+/// Scans `root` (top-level files and direct child folders) for supported books
+/// whose canonical path is not yet in `existing`.
+fn discover_watch_books(root: PathBuf, existing: &HashSet<PathBuf>) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(canonical) = std::fs::canonicalize(&path) else {
+            continue;
+        };
+        if existing.contains(&canonical) {
+            continue;
+        }
+        if path.is_file() {
+            if kanso_formats::detect(&canonical).is_some() {
+                found.push(canonical);
+            }
+        } else if path.is_dir() && dir_has_images(&canonical) {
+            found.push(canonical);
+        }
+    }
+    found.sort();
+    found
+}
+
+fn dir_has_images(dir: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file()
+            && let Some(ext) = p.extension().and_then(|e| e.to_str())
+            && matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "jpg" | "jpeg" | "png" | "webp" | "gif" | "avif"
+            )
+        {
+            return true;
+        }
+    }
+    false
 }

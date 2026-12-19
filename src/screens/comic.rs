@@ -10,8 +10,8 @@ use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
 use crate::comic::{
-    ComicMode, Direction, Page, STAGE_MARGIN, STRIP_GAP, clamp_pan, fitted, strip_layout,
-    strip_width, view_margins,
+    ComicMode, Direction, Page, STAGE_MARGIN, STRIP_GAP, clamp_pan, fitted, ordered_panels,
+    strip_layout, strip_width, view_margins,
 };
 use crate::state::AppState;
 use crate::ui::button;
@@ -85,11 +85,32 @@ fn page_view(state: AppState) -> View {
     let zoom = comic.zoom;
     let page_refs: Vec<&Page> = pages.iter().map(|(_, page)| *page).collect();
     let trims = view_margins(&page_refs, comic.crop, linked);
+    let guided_panel = (comic.guided && count == 1)
+        .then(|| {
+            let page = pages[0].1;
+            let ordered = ordered_panels(&page.panels, comic.direction);
+            if ordered.len() <= 1 {
+                return None;
+            }
+            let idx = comic.panel.min(ordered.len() - 1);
+            let rect = ordered[idx];
+            let x = (rect.x * page.width as f32).round() as u32;
+            let y = (rect.y * page.height as f32).round() as u32;
+            let w = (rect.w * page.width as f32).round().max(1.0) as u32;
+            let h = (rect.h * page.height as f32).round().max(1.0) as u32;
+            Some((
+                x,
+                y,
+                w.min(page.width.saturating_sub(x)).max(1),
+                h.min(page.height.saturating_sub(y)).max(1),
+            ))
+        })
+        .flatten();
     let sizes: Vec<(f32, f32)> = pages
         .iter()
         .zip(&trims)
         .map(|((_, page), margins)| {
-            let (_, _, w, h) = page.bounds_with(*margins);
+            let (_, _, w, h) = guided_panel.unwrap_or_else(|| page.bounds_with(*margins));
             fitted((w, h), each)
         })
         .collect();
@@ -111,7 +132,7 @@ fn page_view(state: AppState) -> View {
         let bubble_state = state.clone();
         let page_w = size.0 * zoom;
         let page_h = size.1 * zoom;
-        let (x, y, w, h) = page.bounds_with(*margins);
+        let (x, y, w, h) = guided_panel.unwrap_or_else(|| page.bounds_with(*margins));
         let sx = page_w / w as f32;
         let sy = page_h / h as f32;
         let full_w = sx * page.width as f32;
@@ -447,6 +468,15 @@ fn folio(state: AppState) -> View {
         && state.comic_view().is_some_and(|v| v.pages().len() == 2)
     {
         format!("{first}–{} / {total}", first + 1)
+    } else if comic.guided
+        && comic.mode == ComicMode::Single
+        && let Some(panel_total) = state
+            .comic_view()
+            .and_then(|v| v.pages().first().map(|p| p.panels.len()))
+            .filter(|&n| n > 1)
+    {
+        let p = comic.panel.min(panel_total - 1) + 1;
+        format!("{first} / {total} · {p}/{panel_total}")
     } else {
         format!("{first} / {total}")
     };
@@ -497,6 +527,14 @@ pub fn controls(state: AppState) -> View {
     row = row.child(chip(t!("comic.crop").to_string(), comic.crop, move || {
         crop.toggle_crop()
     }));
+    if comic.mode == ComicMode::Single {
+        let guided = state.clone();
+        row = row.child(chip(
+            t!("comic.panels").to_string(),
+            comic.guided,
+            move || guided.toggle_comic_guided(),
+        ));
+    }
     if comic.mode == ComicMode::Spread {
         let cover = state.clone();
         row = row.child(chip(

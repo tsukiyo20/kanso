@@ -7,6 +7,10 @@
 //! decoded on a background thread and the few last ones are kept: turning
 //! back should not decode again.
 
+mod panels;
+
+pub use panels::{PanelRect, detect_panels, ordered_panels};
+
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -85,6 +89,10 @@ pub struct Comic {
     /// Whether a spread shows the first portrait page (the cover) alone, so
     /// the facing pages after it pair as a printed volume does.
     pub cover: bool,
+    /// Guided Panel View: steps through detected comic panels one frame at a time.
+    pub guided: bool,
+    /// Active panel index on the current page when [`Self::guided`] is enabled.
+    pub panel: usize,
     /// How the pages are shown.
     pub mode: ComicMode,
     /// Which way a spread reads.
@@ -103,6 +111,8 @@ impl Default for Comic {
             crop: false,
             ink: false,
             cover: false,
+            guided: false,
+            panel: 0,
             mode: ComicMode::Single,
             direction: Direction::Ltr,
             page: 0,
@@ -113,12 +123,12 @@ impl Default for Comic {
 }
 
 impl Comic {
-    /// The reading preferences a book remembers: mode, direction, crop, ink
-    /// and cover pairing, as `spread,rtl,1,0,1`. The place is not included.
+    /// The reading preferences a book remembers: mode, direction, crop, ink,
+    /// cover pairing and guided panel view. The place is not included.
     pub fn preferences_key(&self) -> String {
         let flag = |on: bool| if on { "1" } else { "0" };
         format!(
-            "{},{},{},{},{}",
+            "{},{},{},{},{},{}",
             self.mode.key(),
             match self.direction {
                 Direction::Ltr => "ltr",
@@ -127,6 +137,7 @@ impl Comic {
             flag(self.crop),
             flag(self.ink),
             flag(self.cover),
+            flag(self.guided),
         )
     }
 
@@ -142,7 +153,12 @@ impl Comic {
             Some("ltr") => self.direction = Direction::Ltr,
             _ => {}
         }
-        for flag in [&mut self.crop, &mut self.ink, &mut self.cover] {
+        for flag in [
+            &mut self.crop,
+            &mut self.ink,
+            &mut self.cover,
+            &mut self.guided,
+        ] {
             match fields.next() {
                 Some("1") => *flag = true,
                 Some("0") => *flag = false,
@@ -231,6 +247,8 @@ pub struct Drag {
 #[derive(Debug, Clone)]
 pub struct Page {
     pub margins: [u32; 4],
+    /// Detected panel frames in normalized `[0.0, 1.0]` coordinates.
+    pub panels: Vec<PanelRect>,
     /// The page's index in its chapter.
     pub index: usize,
     /// The archive entry it came from.

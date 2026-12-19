@@ -77,6 +77,8 @@ pub(super) fn merge_catalog(
             url: Some(chapter.url.clone()),
             images: images.get(&chapter.url).cloned().unwrap_or_default(),
             epub_images: Vec::new(),
+            styles: Vec::new(),
+            footnotes: Vec::new(),
         })
         .collect();
     let chapter = current
@@ -486,4 +488,32 @@ pub(super) fn recent_text(
     }
     chunks.reverse();
     chunks.join("\n\n")
+}
+
+/// Decodes a `file://` URI (from native drag-and-drop) into a local [`std::path::PathBuf`].
+pub(super) fn file_uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
+    let raw = uri
+        .strip_prefix("file://localhost")
+        .or_else(|| uri.strip_prefix("file://"))?;
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(val) = u8::from_str_radix(hex, 16)
+        {
+            out.push(val);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8(out).ok()?;
+    if decoded.is_empty() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(decoded))
 }

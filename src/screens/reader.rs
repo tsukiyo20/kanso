@@ -13,11 +13,12 @@
 mod ai;
 mod contents;
 mod overlays;
+mod rich;
 #[cfg(test)]
 mod tests;
 
 use kanso_ai::{TranslationDisplayMode, build_bilingual_text};
-use kanso_formats::ChapterBody;
+use kanso_formats::{ChapterBody, FootnoteRef, TextStyleRun};
 use nsh_core::prelude::*;
 
 use crate::preferences::LineSpacing;
@@ -35,8 +36,9 @@ use crate::ui::tokens::{
 use ai::{ai_popover_overlay, ai_recap_overlay};
 use contents::contents_overlay;
 use overlays::{
-    comic_selection_bar_overlay, lightbox_overlay, note_composer_overlay, note_preview_overlay,
-    search_overlay, selection_bar_overlay, typography_overlay,
+    adaptation_compare_overlay, comic_selection_bar_overlay, footnote_popover_overlay,
+    lightbox_overlay, note_composer_overlay, note_preview_overlay, search_overlay,
+    selection_bar_overlay, typography_overlay,
 };
 
 /// The book's measure: how wide a page is, in points.
@@ -100,6 +102,8 @@ pub fn reader(state: AppState) -> impl IntoElement {
     let typo_state = state.clone();
     let note_state = state.clone();
     let preview_state = state.clone();
+    let footnote_state = state.clone();
+    let compare_state = state.clone();
     let search_state = state.clone();
     let selection_state = state.clone();
     let comic_sel_state = state.clone();
@@ -165,6 +169,12 @@ pub fn reader(state: AppState) -> impl IntoElement {
             comic_selection_bar_overlay(comic_sel_state.clone())
         }))
         .child(dynamic(move || note_preview_overlay(preview_state.clone())))
+        .child(dynamic(move || {
+            footnote_popover_overlay(footnote_state.clone())
+        }))
+        .child(dynamic(move || {
+            adaptation_compare_overlay(compare_state.clone())
+        }))
         .child(dynamic(move || typography_overlay(typo_state.clone())))
         .child(dynamic(move || ai_popover_overlay(ai_panel_state.clone())))
         .child(dynamic(move || ai_recap_overlay(ai_recap_state.clone())))
@@ -234,6 +244,7 @@ fn top_bar(state: AppState) -> AnyElement {
     let title = state.clone();
     let find = state.clone();
     let art = state.clone();
+    let compare = state.clone();
     let ai = state.clone();
     let typo = state.clone();
     let counter = state.clone();
@@ -298,6 +309,18 @@ fn top_bar(state: AppState) -> AnyElement {
                                 t!("reader.chapter_illustrations", count = count).to_string(),
                                 art.lightbox().is_some(),
                                 move || open.open_epub_illustrations(0),
+                            )
+                            .into_element()
+                        }))
+                        .child(dynamic(move || {
+                            if compare.adaptations().is_empty() {
+                                return view().into_element();
+                            }
+                            let toggle = compare.clone();
+                            button::chip(
+                                t!("reader.compare").to_string(),
+                                compare.compare_open(),
+                                move || toggle.toggle_compare(),
                             )
                             .into_element()
                         }))
@@ -645,6 +668,14 @@ fn page(state: AppState, measure: f32, height: f32) -> View {
     let epub_art_count = chapter
         .as_ref()
         .map_or(0, |chapter| chapter.epub_images.len());
+    let chapter_styles = chapter
+        .as_ref()
+        .map(|c| c.styles.clone())
+        .unwrap_or_default();
+    let chapter_footnotes = chapter
+        .as_ref()
+        .map(|c| c.footnotes.clone())
+        .unwrap_or_default();
     let content = match chapter.and_then(|chapter| chapter.body) {
         Some(ChapterBody::Text(body)) if body.trim().is_empty() => {
             if epub_art_count > 0 {
@@ -665,12 +696,20 @@ fn page(state: AppState, measure: f32, height: f32) -> View {
         }
         Some(ChapterBody::Text(body)) => {
             let mode = state.translation_mode();
-            let displayed = match (mode, state.translated_chapter()) {
-                (TranslationDisplayMode::Bilingual, Some(translated)) => {
-                    build_bilingual_text(&body, &translated)
+            let (displayed, styles, footnotes) = match (mode, state.translated_chapter()) {
+                (TranslationDisplayMode::Bilingual, Some(translated)) => (
+                    build_bilingual_text(&body, &translated),
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                (TranslationDisplayMode::Replace, Some(translated)) => {
+                    (translated, Vec::new(), Vec::new())
                 }
-                (TranslationDisplayMode::Replace, Some(translated)) => translated,
-                _ => state.display_source(body),
+                _ => (
+                    state.display_source(body),
+                    chapter_styles,
+                    chapter_footnotes,
+                ),
             };
             if state.vertical() {
                 vertical_page(
@@ -687,6 +726,8 @@ fn page(state: AppState, measure: f32, height: f32) -> View {
                     view().w(px(w)).flex_none().child(text_column(
                         state.clone(),
                         displayed.clone(),
+                        &styles,
+                        &footnotes,
                         prose_ink,
                         paper_muted,
                         w,
@@ -703,6 +744,8 @@ fn page(state: AppState, measure: f32, height: f32) -> View {
                 text_column(
                     state.clone(),
                     displayed,
+                    &styles,
+                    &footnotes,
                     prose_ink,
                     paper_muted,
                     measure - 2. * SHEET_PADDING_X,
@@ -881,51 +924,12 @@ fn chapter_loading(state: AppState) -> View {
 /// The chapter's text as a tall column behind the page's window, with live
 /// reflowing highlight bands, bookmark margin pins, and pointer drag /
 /// double-click paragraph selection.
-fn prose_text(
-    body: String,
-    show_ruby: bool,
-    font_size: f32,
-    muted: AdaptiveColor,
-) -> nsh_core::element::Text {
-    if !show_ruby {
-        return text(body);
-    }
-    let tokens = crate::ruby::find_ruby(&body);
-    if tokens.is_empty() {
-        return text(body);
-    }
-    let ruby_size = (font_size * 0.65).round().max(10.0);
-    let pipe_size = (font_size * 0.5).round().max(8.0);
-    let mut root = text("");
-    let mut cursor = 0_usize;
-    for token in tokens {
-        if token.full_start > cursor {
-            root = root.child(body[cursor..token.full_start].to_owned());
-        }
-        if token.base.start > token.full_start {
-            root = root.child(
-                text(body[token.full_start..token.base.start].to_owned())
-                    .text_size(px(pipe_size))
-                    .text_color(muted),
-            );
-        }
-        root = root.child(body[token.base.clone()].to_owned());
-        root = root.child(
-            text(body[token.base.end..token.full_end].to_owned())
-                .text_size(px(ruby_size))
-                .text_color(muted),
-        );
-        cursor = token.full_end;
-    }
-    if cursor < body.len() {
-        root = root.child(body[cursor..].to_owned());
-    }
-    root
-}
-
+#[allow(clippy::too_many_arguments)]
 fn text_column(
     state: AppState,
     body: String,
+    styles: &[TextStyleRun],
+    footnotes: &[FootnoteRef],
     ink: AdaptiveColor,
     paper_muted: AdaptiveColor,
     measure: f32,
@@ -945,6 +949,7 @@ fn text_column(
     let moving = state.clone();
     let up = state.clone();
     let bg_state = state.clone();
+    let prose_state = state.clone();
     let family = crate::theme::prose_family(&state.reader_family());
     let badge_state = state;
 
@@ -991,6 +996,7 @@ fn text_column(
                     let bookmarks = bg_state.current_bookmark_markers();
                     let notes = bg_state.current_note_markers();
                     let selection = bg_state.current_selection_rects();
+                    let speaking = bg_state.current_speaking_rects();
                     let mut layer = view()
                         .absolute()
                         .inset_0()
@@ -1024,6 +1030,21 @@ fn text_column(
                             );
                         }
                     }
+                    for rect in speaking {
+                        if rect.size.width.0 < 1.0 {
+                            continue;
+                        }
+                        layer = layer.child(
+                            view()
+                                .absolute()
+                                .left(px(rect.origin.x.0))
+                                .top(px(rect.origin.y.0 + 1.0))
+                                .w(px(rect.size.width.0))
+                                .h(px((rect.size.height.0 - 2.0).max(4.0)))
+                                .rounded(px(3.0))
+                                .bg(accent_tint()),
+                        );
+                    }
                     for rect in selection {
                         if rect.size.width.0 < 1.0 {
                             continue;
@@ -1042,14 +1063,23 @@ fn text_column(
                     layer
                 }))
                 .child(
-                    prose_text(body, show_ruby, font_size, paper_muted)
-                        .font_family(family)
-                        .text_size(px(font_size))
-                        .line_height(px(line_height))
-                        .text_indent(px(indent))
-                        .text_justify()
-                        .text_color(ink)
-                        .on_text_layout(move |geometry: &nsh_core::TextGeometry| {
+                    rich::prose_text(
+                        prose_state,
+                        body,
+                        styles,
+                        footnotes,
+                        show_ruby,
+                        font_size,
+                        paper_muted,
+                    )
+                    .font_family(family)
+                    .text_size(px(font_size))
+                    .line_height(px(line_height))
+                    .text_indent(px(indent))
+                    .text_justify()
+                    .text_color(ink)
+                    .on_text_layout(
+                        move |geometry: &nsh_core::TextGeometry| {
                             if column != 0 {
                                 return;
                             }
@@ -1060,7 +1090,8 @@ fn text_column(
                                 .collect::<Vec<u32>>();
                             laid_out.set_lines(lines);
                             laid_out.set_text_geometry(geometry.clone());
-                        }),
+                        },
+                    ),
                 )
                 .child(dynamic(move || {
                     let bookmarks = badge_state.current_bookmark_markers();
@@ -1217,7 +1248,7 @@ fn footer_hint(state: AppState) -> View {
     if state.current_is_comic() {
         return crate::screens::comic::controls(state);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     if state.speaking() {
         return view().child(button::chip(
             t!("reader.stop_voice").to_string(),
