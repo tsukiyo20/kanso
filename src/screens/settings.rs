@@ -9,7 +9,7 @@
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
-use crate::preferences::{AppearanceMode, Language};
+use crate::preferences::{AppearanceMode, Language, UpdateChannel};
 use crate::state::AppState;
 use crate::ui::button;
 use crate::ui::dialog;
@@ -387,58 +387,146 @@ fn language_name(language: Language) -> SharedString {
     }
 }
 
-/// The edition: what this is, under what license, and the built-in updater.
+/// The edition: what this is, under what license, dual-channel updater, and onboarding shortcut.
 fn about_section(state: AppState) -> View {
     let palette = palette();
-    let check = state;
+    let channel = state.update_channel();
+    let checking = state.update_checking();
+    let status = state.update_status();
+    let beta = state.beta_update();
+    let check = state.clone();
+    let open_beta = state.clone();
+    let reopen = state.clone();
+
+    let mut channel_chips = view().flex_row().items_center().gap(px(6.0));
+    for choice in UpdateChannel::ALL {
+        let pick = state.clone();
+        let label = match choice {
+            UpdateChannel::Stable => t!("updates.channel_stable").to_string(),
+            UpdateChannel::Beta => t!("updates.channel_beta").to_string(),
+        };
+        channel_chips = channel_chips.child(button::chip(label, channel == choice, move || {
+            pick.set_update_channel(choice)
+        }));
+    }
+
+    let mut card = view()
+        .flex_col()
+        .gap(px(space::SM))
+        .p(px(space::LG))
+        .rounded(px(radius::CARD))
+        .bg(palette.card)
+        .shadow(card_shadow())
+        .child(
+            text(move || t!("settings.about_body"))
+                .text_size(px(type_size::BODY))
+                .line_height(px(20.0))
+                .text_color(palette.ink),
+        )
+        .child(surface::hairline_h())
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(space::SM))
+                .child(
+                    view()
+                        .flex_1()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            text(t!("updates.channel").to_string())
+                                .text_size(px(type_size::BODY))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(palette.ink),
+                        )
+                        .child(
+                            text(match channel {
+                                UpdateChannel::Stable => t!("updates.channel_stable_hint"),
+                                UpdateChannel::Beta => t!("updates.channel_beta_hint"),
+                            })
+                            .text_size(px(type_size::CAPTION))
+                            .text_color(palette.muted),
+                        ),
+                )
+                .child(channel_chips),
+        );
+
+    if let Some(msg) = status {
+        let mut status_row = view()
+            .w_full()
+            .px(px(space::MD))
+            .py(px(space::SM))
+            .rounded(px(radius::CONTROL))
+            .bg(palette.well)
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(space::SM))
+            .child(
+                text(msg)
+                    .text_size(px(type_size::CAPTION))
+                    .text_color(palette.accent),
+            );
+        if beta.is_some() {
+            status_row = status_row.child(button::chip(
+                t!("updates.download_beta").to_string(),
+                true,
+                move || open_beta.open_beta_update(),
+            ));
+        }
+        card = card.child(status_row);
+    }
+
+    card = card.child(
+        view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(space::SM))
+            .pt(px(space::XS))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(space::MD))
+                    .child(
+                        text(move || t!("settings.version", version = env!("CARGO_PKG_VERSION")))
+                            .text_size(px(type_size::LABEL))
+                            .text_color(palette.faint),
+                    )
+                    .child(
+                        text(move || t!("settings.license"))
+                            .text_size(px(type_size::LABEL))
+                            .text_color(palette.faint),
+                    ),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(space::XS))
+                    .child(button::ghost(
+                        t!("onboarding.reopen").to_string(),
+                        move || reopen.reopen_onboarding(),
+                    ))
+                    .child(button::chip(
+                        if checking {
+                            t!("updates.checking").to_string()
+                        } else {
+                            t!("settings.check_updates").to_string()
+                        },
+                        checking,
+                        move || check.check_for_updates(false),
+                    )),
+            ),
+    );
+
     view()
         .flex_col()
         .gap(px(space::SM))
         .child(section_label(t!("settings.about").to_string()))
-        .child(
-            view()
-                .flex_col()
-                .gap(px(space::SM))
-                .p(px(space::LG))
-                .rounded(px(radius::CARD))
-                .bg(palette.card)
-                .shadow(card_shadow())
-                .child(
-                    text(move || t!("settings.about_body"))
-                        .text_size(px(type_size::BODY))
-                        .line_height(px(20.0))
-                        .text_color(palette.ink),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(space::SM))
-                        .pt(px(space::XS))
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(space::MD))
-                                .child(
-                                    text(move || {
-                                        t!("settings.version", version = env!("CARGO_PKG_VERSION"))
-                                    })
-                                    .text_size(px(type_size::LABEL))
-                                    .text_color(palette.faint),
-                                )
-                                .child(
-                                    text(move || t!("settings.license"))
-                                        .text_size(px(type_size::LABEL))
-                                        .text_color(palette.faint),
-                                ),
-                        )
-                        .child(button::chip(
-                            t!("settings.check_updates").to_string(),
-                            false,
-                            move || check.check_for_updates(false),
-                        )),
-                ),
-        )
+        .child(card)
 }

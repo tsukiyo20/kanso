@@ -8,6 +8,7 @@ mod archive;
 mod batch;
 mod catalog;
 mod detail;
+mod onboarding;
 #[cfg(test)]
 mod tests;
 
@@ -34,6 +35,7 @@ use catalog::catalog_body;
 #[cfg(test)]
 use catalog::catalog_cover_width;
 use detail::detail_sheet;
+use onboarding::onboarding_banner;
 
 /// The full rail.
 const RAIL: f32 = 204.0;
@@ -729,6 +731,7 @@ fn settings_row(state: AppState, layout: Layout) -> impl IntoElement {
 
 fn main_area(state: AppState, layout: Layout) -> View {
     let head = state.clone();
+    let onboard = state.clone();
     let body = state.clone();
     let overlay = state.clone();
     view()
@@ -740,6 +743,9 @@ fn main_area(state: AppState, layout: Layout) -> View {
         .bg(palette().paper)
         .child(header(head, layout))
         .child(surface::hairline_h())
+        .child(dynamic(move || {
+            onboarding_banner(onboard.clone(), layout.margin)
+        }))
         .child(
             view()
                 .flex_1()

@@ -45,7 +45,7 @@ use crate::comic::{Comic, ComicPages, Drag, Page, PageCache, Sizes};
 use crate::gestures::PageTurns;
 use crate::pagination::Pagination;
 use crate::preferences::{
-    AppearanceMode, FONT_SIZE_DEFAULT, Language, LineSpacing, ReaderPaper, ViewMode,
+    AppearanceMode, FONT_SIZE_DEFAULT, Language, LineSpacing, ReaderPaper, UpdateChannel, ViewMode,
     parse_font_size,
 };
 use crate::script::Script;
@@ -528,6 +528,16 @@ pub struct AppState {
     language: Signal<Language>,
     /// The light the app is drawn in.
     appearance: Signal<AppearanceMode>,
+    /// Selected update channel (Stable formal releases vs Beta prereleases).
+    update_channel: Signal<UpdateChannel>,
+    /// Latest discovered beta/prerelease update, when on the Beta channel.
+    beta_update: Signal<Option<crate::updater::BetaRelease>>,
+    /// Whether an update check is currently running.
+    update_checking: Signal<bool>,
+    /// Status message from the last update check.
+    update_status: Signal<Option<SharedString>>,
+    /// Whether the first-launch quick setup guide is shown (skippable).
+    onboarding_open: Signal<bool>,
     /// How the library is shown: a cover catalogue or a physical shelf.
     view_mode: Signal<ViewMode>,
     /// Whether the settings sheet is open.
@@ -796,6 +806,19 @@ impl AppState {
             .and_then(|store| store.setting("appearance").ok().flatten())
             .and_then(|key| AppearanceMode::from_key(&key))
             .unwrap_or_default();
+        let update_channel = store
+            .as_ref()
+            .and_then(|store| store.setting("update_channel").ok().flatten())
+            .and_then(|key| UpdateChannel::from_key(&key))
+            .unwrap_or_default();
+        let onboarding_open = store.as_ref().is_none_or(|store| {
+            store
+                .setting("onboarding_completed")
+                .ok()
+                .flatten()
+                .as_deref()
+                != Some("1")
+        });
         let view_mode = store
             .as_ref()
             .and_then(|store| store.setting("library_view").ok().flatten())
@@ -992,6 +1015,11 @@ impl AppState {
             watch_scanning: signal(false),
             language: signal(language),
             appearance: signal(appearance),
+            update_channel: signal(update_channel),
+            beta_update: signal(None),
+            update_checking: signal(false),
+            update_status: signal(None),
+            onboarding_open: signal(onboarding_open),
             view_mode: signal(view_mode),
             settings_open: signal(false),
             sync_open: signal(false),

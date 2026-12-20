@@ -1281,25 +1281,126 @@ impl AppState {
         });
     }
 
-    /// Checks GitHub Releases (`tsukiyo20/kanso`) for a newer Kanso release
-    /// using NSH's built-in updater (`nsh/updater`).
-    ///
-    /// When `quiet` is `true` (startup check), nothing is shown if the app is
-    /// already up to date, offline, or running unpackaged in development.
-    pub fn check_for_updates(&self, quiet: bool) {
-        let mut options = nsh_core::runtime::UpdatePromptOptions::default().quiet(quiet);
-        let locale = match self.language.get_untracked() {
-            Language::English => Some("en"),
-            Language::Chinese => Some("zh-CN"),
-            Language::TraditionalChinese => Some("zh-Hant"),
-            Language::System => None,
-        };
-        if let Some(tag) = locale {
-            options = options.locale(tag);
+    /// Active update channel (Stable formal releases vs Beta prereleases).
+    pub fn update_channel(&self) -> crate::preferences::UpdateChannel {
+        self.update_channel.get()
+    }
+
+    /// Switches between Stable and Beta update channels and persists the choice.
+    pub fn set_update_channel(&self, channel: crate::preferences::UpdateChannel) {
+        self.update_channel.set(channel);
+        self.beta_update.set(None);
+        self.update_status.set(None);
+        self.remember("update_channel", channel.key());
+    }
+
+    /// Latest discovered beta release, if any.
+    pub fn beta_update(&self) -> Option<crate::updater::BetaRelease> {
+        self.beta_update.get()
+    }
+
+    /// Whether a manual/beta update check is currently running.
+    pub fn update_checking(&self) -> bool {
+        self.update_checking.get()
+    }
+
+    /// Status message from the last update check.
+    pub fn update_status(&self) -> Option<SharedString> {
+        self.update_status.get()
+    }
+
+    /// Opens the discovered beta release page in the system browser.
+    pub fn open_beta_update(&self) {
+        if let Some(rel) = self.beta_update.get_untracked() {
+            Owner::detached().run(move || {
+                spawn(async move {
+                    let _ = open_url(rel.html_url).await;
+                });
+            });
         }
-        Owner::detached().run(move || {
-            spawn(nsh_core::runtime::prompt_for_update(options));
-        });
+    }
+
+    /// Whether the first-launch quick setup guide is currently visible.
+    pub fn onboarding_open(&self) -> bool {
+        self.onboarding_open.get()
+    }
+
+    /// Dismisses/skips the first-launch setup guide permanently.
+    pub fn dismiss_onboarding(&self) {
+        self.onboarding_open.set(false);
+        self.remember("onboarding_completed", "1");
+    }
+
+    /// Re-opens the quick setup guide from Settings.
+    pub fn reopen_onboarding(&self) {
+        self.settings_open.set(false);
+        self.onboarding_open.set(true);
+    }
+
+    /// Checks GitHub Releases (`tsukiyo20/kanso`) for a newer Kanso release.
+    ///
+    /// - **Stable**: uses NSH's built-in updater (`releases/latest/download/latest.json`,
+    ///   which GitHub automatically restricts to formal non-prerelease builds).
+    /// - **Beta**: queries GitHub Releases for the newest prerelease (or newer
+    ///   formal release) and surfaces it with 1-click download.
+    pub fn check_for_updates(&self, quiet: bool) {
+        match self.update_channel.get_untracked() {
+            crate::preferences::UpdateChannel::Stable => {
+                let mut options = nsh_core::runtime::UpdatePromptOptions::default().quiet(quiet);
+                let locale = match self.language.get_untracked() {
+                    Language::English => Some("en"),
+                    Language::Chinese => Some("zh-CN"),
+                    Language::TraditionalChinese => Some("zh-Hant"),
+                    Language::System => None,
+                };
+                if let Some(tag) = locale {
+                    options = options.locale(tag);
+                }
+                Owner::detached().run(move || {
+                    spawn(nsh_core::runtime::prompt_for_update(options));
+                });
+            }
+            crate::preferences::UpdateChannel::Beta => {
+                if self.update_checking.get_untracked() {
+                    return;
+                }
+                self.update_checking.set(true);
+                if !quiet {
+                    self.update_status
+                        .set(Some(t!("updates.checking").to_string().into()));
+                }
+                let state = self.clone();
+                Owner::detached().run(move || {
+                    spawn(async move {
+                        let res =
+                            crate::updater::fetch_beta_release(env!("CARGO_PKG_VERSION")).await;
+                        state.update_checking.set(false);
+                        match res {
+                            Ok(Some(release)) => {
+                                let tag = release.tag.clone();
+                                state.beta_update.set(Some(release));
+                                state.update_status.set(Some(
+                                    t!("updates.beta_found", version = tag).to_string().into(),
+                                ));
+                            }
+                            Ok(None) => {
+                                state.beta_update.set(None);
+                                if !quiet {
+                                    state
+                                        .update_status
+                                        .set(Some(t!("updates.up_to_date").to_string().into()));
+                                }
+                            }
+                            Err(err) => {
+                                if !quiet {
+                                    state.update_status.set(Some(err.into()));
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+        }
     }
 }
 

@@ -1939,3 +1939,73 @@ settings.check_updates:
   en: "Check for Updates…"
   zh-CN: "检查更新…"
   zh-Hant: "檢查更新…"
+
+updates.channel:
+  en: Update Channel
+  zh-CN: 更新通道
+  zh-Hant: 更新通道
+
+updates.channel_stable:
+  en: Stable
+  zh-CN: 正式版
+  zh-Hant: 正式版
+
+updates.channel_beta:
+  en: Beta
+  zh-CN: 测试版
+  zh-Hant: 測試版
+
+updates.channel_stable_hint:
+  en: Check official GitHub Releases only.
+  zh-CN: 仅检查最新正式版（GitHub Releases）。
+  zh-Hant: 僅檢查最新正式版（GitHub Releases）。
+
+updates.channel_beta_hint:
+  en: Include GitHub pre-releases to try upcoming features early.
+  zh-CN: 检查最新测试版（GitHub Pre-release），抢先体验新功能。
+  zh-Hant: 檢查最新測試版（GitHub Pre-release），搶先體驗新功能。
+
+updates.checking:
+  en: "Checking…"
+  zh-CN: "检查中…"
+  zh-Hant: "檢查中…"
+
+updates.up_to_date:
+  en: You are up to date on the Beta channel.
+  zh-CN: 当前已是最新测试版。
+  zh-Hant: 目前已是最新測試版。
+
+updates.beta_found:
+  en: "New Beta release available: %{version}"
+  zh-CN: "发现新测试版：%{version}"
+  zh-Hant: "發現新測試版：%{version}"
+
+updates.download_beta:
+  en: Open Release
+  zh-CN: 前往下载
+  zh-Hant: 前往下載
+
+onboarding.title:
+  en: Welcome to Kanso
+  zh-CN: 欢迎使用 Kanso
+  zh-Hant: 歡迎使用 Kanso
+
+onboarding.subtitle:
+  en: Set up your language, appearance, and update channel in seconds — or skip anytime.
+  zh-CN: 快速设定界面语言、外观主题与更新通道（正式版 / 测试版），也可以随时跳过。
+  zh-Hant: 快速設定介面語言、外觀主題與更新通道（正式版 / 測試版），也可以隨時略過。
+
+onboarding.skip:
+  en: Skip
+  zh-CN: 跳过
+  zh-Hant: 略過
+
+onboarding.done:
+  en: Get Started
+  zh-CN: 开始使用
+  zh-Hant: 開始使用
+
+onboarding.reopen:
+  en: Quick Setup
+  zh-CN: 快速引导
+  zh-Hant: 快速引導

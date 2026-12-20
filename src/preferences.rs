@@ -99,6 +99,38 @@ impl ViewMode {
 
 /// The light the app is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpdateChannel {
+    /// Stable formal releases only (`releases/latest`).
+    #[default]
+    Stable,
+    /// Pre-release / beta builds (`prerelease: true` or newer).
+    Beta,
+}
+
+impl UpdateChannel {
+    /// Every update channel in settings order.
+    pub const ALL: [Self; 2] = [Self::Stable, Self::Beta];
+
+    /// The key the choice is saved under.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+        }
+    }
+
+    /// The choice saved as `key`, if known.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "stable" => Some(Self::Stable),
+            "beta" => Some(Self::Beta),
+            _ => None,
+        }
+    }
+}
+
+/// The light the app is drawn in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppearanceMode {
     /// Follow the system.
     #[default]

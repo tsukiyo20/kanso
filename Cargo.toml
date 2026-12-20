@@ -63,6 +63,7 @@ nsh-core = { version = "0.8.0", features = ["svg", "updater"] }
 nsh-base = { version = "0.8.0", default-features = false }
 env_logger = "0.11"
 log = { workspace = true }
+serde_json = { workspace = true }
 kanso-ai = { workspace = true }
 kanso-core = { workspace = true }
 kanso-formats = { workspace = true }

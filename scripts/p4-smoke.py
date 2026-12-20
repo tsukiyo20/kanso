@@ -132,15 +132,22 @@ await app.setViewport(1280, 820);
 await app.waitFor("Bridge Novel");
 await app.waitFor("Favorites");
 
+// First-launch skippable onboarding guide & Stable/Beta channel toggle
+await app.waitFor("Welcome to Kanso");
+await app.press("Beta");
+await app.press("Skip");
+
 // P4.2 Batch selection mode
 await app.press("Select");
 await app.waitFor("Select All");
 await app.press("Done >> nth=0");
 
-// P4.6 Offline dictionary stats, Version 0.2.0, and Check for Updates in Settings
+// P4.6 Offline dictionary stats, Version 0.2.0, and Dual-Channel Updater in Settings
 await app.press("Settings");
 await app.waitFor("1 dictionaries · 1 entries loaded");
 await app.waitFor("Version 0.2.0");
+await app.waitFor("Update Channel");
+await app.press("Stable");
 await app.waitFor("Check for Updates…");
 await app.keyboard.press("Escape");
 

@@ -1839,6 +1839,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "opencc-fmmseg",
+ "serde_json",
  "unicode-segmentation",
 ]
 

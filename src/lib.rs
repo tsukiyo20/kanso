@@ -21,6 +21,7 @@ mod speech;
 mod state;
 mod theme;
 mod ui;
+mod updater;
 mod vertical;
 mod widgets;
 
