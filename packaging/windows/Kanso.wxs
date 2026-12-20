@@ -1,0 +1,39 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Kanso"
+    Manufacturer="Kanso contributors"
+    Version="$(var.AppVersion)"
+    UpgradeCode="9f4d7b2a-8c31-4b5e-a12f-6d8e4f9c2a10"
+    Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Kanso is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Kanso" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Kanso" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.SourceDir)\**" />
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="3a7c5e19-4b28-4d61-9c83-2e5f1a7b8c94">
+      <Shortcut
+        Id="KansoStartMenuShortcut"
+        Name="Kanso"
+        Description="A quiet reader for novels and comics"
+        Target="[INSTALLFOLDER]Kanso.exe"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveStartMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\Kanso\Reader" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="Kanso" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>
