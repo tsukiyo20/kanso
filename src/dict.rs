@@ -267,4 +267,32 @@ mod tests {
         assert_eq!(zh[0].reading, "jian3 su4");
         assert_eq!(zh[0].meaning, "simple; plain; unadorned");
     }
+
+    #[test]
+    fn loads_directory_of_multiple_dicts_and_falls_back_to_longest_prefix() {
+        let dir = std::env::temp_dir().join(format!(
+            "kanso-dict-{}-{}",
+            std::process::id(),
+            kanso_core::now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("jp.tsv"), "夜空\tよぞら\tnight sky\n").unwrap();
+        std::fs::write(
+            dir.join("cedict.u8"),
+            "星屑 星屑 [xing1 xie4] /stardust/starlight/\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("ignored.json"), "{}").unwrap();
+
+        let index = OfflineDict::load_dir(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(index.dict_count(), 2);
+        assert!(index.entry_count() >= 2);
+        // Longest prefix fallback when selection includes trailing particles.
+        let hit = index.lookup("夜空に輝く");
+        assert_eq!(hit.len(), 1);
+        assert_eq!(hit[0].headword, "夜空");
+        assert_eq!(hit[0].reading, "よぞら");
+    }
 }

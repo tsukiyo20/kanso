@@ -183,7 +183,7 @@ fn copy_and_reload_dict(src: &PathBuf, dir: &PathBuf) -> std::io::Result<Offline
     Ok(OfflineDict::load_dir(dir))
 }
 
-fn extract_sentence_context(text: &str, utf16_offset: u32) -> String {
+pub(super) fn extract_sentence_context(text: &str, utf16_offset: u32) -> String {
     if text.is_empty() {
         return String::new();
     }

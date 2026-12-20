@@ -1284,7 +1284,7 @@ impl AppState {
 
 /// Scans `root` (top-level files and direct child folders) for supported books
 /// whose canonical path is not yet in `existing`.
-fn discover_watch_books(root: PathBuf, existing: &HashSet<PathBuf>) -> Vec<PathBuf> {
+pub(super) fn discover_watch_books(root: PathBuf, existing: &HashSet<PathBuf>) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(&root) else {
         return Vec::new();
     };

@@ -293,4 +293,13 @@ mod tests {
         assert!(ltr[0].x < ltr[1].x);
         assert!(ltr[2].y > ltr[0].y);
     }
+
+    #[test]
+    fn solid_page_without_gutters_returns_empty_for_full_page_fallback() {
+        let w = 80u32;
+        let h = 100u32;
+        let rgba = vec![40u8; (w * h * 4) as usize];
+        let panels = detect_panels(w, h, &rgba);
+        assert!(panels.is_empty());
+    }
 }

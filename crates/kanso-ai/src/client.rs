@@ -442,4 +442,33 @@ mod protocol_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn extract_cast_request_works_for_both_protocols_and_filters_empty_entries() {
+        let oa = AiConfig::default();
+        let req_oa: Value = serde_json::from_str(&build_extract_cast_request(
+            &oa,
+            "Snow",
+            "Shimamura arrived.",
+        ))
+        .unwrap();
+        assert_eq!(req_oa["messages"][1]["content"], "Shimamura arrived.");
+
+        let an = AiConfig {
+            preset: AiProviderPreset::Anthropic,
+            ..Default::default()
+        };
+        let req_an: Value =
+            serde_json::from_str(&build_extract_cast_request(&an, "Snow", "Komako spoke."))
+                .unwrap();
+        assert!(req_an["system"].as_str().unwrap().contains("Snow"));
+
+        let parsed = parse_cast_extraction(
+            r#"{"glossary":[{"source_term":"島村","target_term":"岛村"},{"source_term":" ","target_term":"x"}],"relations":[{"from":"岛村","to":"驹子","label":"温泉旅馆相识"},{"from":"A","to":"","label":"bad"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.glossary.len(), 1);
+        assert_eq!(parsed.relations.len(), 1);
+        assert!(parse_cast_extraction("not json").is_err());
+    }
 }

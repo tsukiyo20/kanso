@@ -335,3 +335,53 @@ fn decodes_percent_encoded_file_drop_uris() {
     );
     assert_eq!(file_uri_to_path("https://example.com/book.epub"), None);
 }
+
+#[test]
+fn watch_folder_discovers_books_and_comic_dirs_while_skipping_existing_and_nonbooks() {
+    let root = std::env::temp_dir().join(format!(
+        "kanso-watch-{}-{}",
+        std::process::id(),
+        kanso_core::now_ms()
+    ));
+    std::fs::create_dir_all(root.join("Vol1")).unwrap();
+    std::fs::create_dir_all(root.join("Notes")).unwrap();
+
+    let epub = root.join("novel.epub");
+    let txt = root.join("existing.txt");
+    let md = root.join("readme.md");
+    std::fs::write(&epub, b"epub").unwrap();
+    std::fs::write(&txt, b"txt").unwrap();
+    std::fs::write(&md, b"ignore").unwrap();
+    std::fs::write(root.join("Vol1/001.png"), b"png").unwrap();
+    std::fs::write(root.join("Notes/memo.txt"), b"nested").unwrap();
+
+    let epub_canon = std::fs::canonicalize(&epub).unwrap();
+    let vol1_canon = std::fs::canonicalize(root.join("Vol1")).unwrap();
+    let txt_canon = std::fs::canonicalize(&txt).unwrap();
+    let md_canon = std::fs::canonicalize(&md).unwrap();
+
+    let mut existing = std::collections::HashSet::new();
+    existing.insert(txt_canon.clone());
+
+    let found = super::library::discover_watch_books(root.clone(), &existing);
+    std::fs::remove_dir_all(&root).unwrap();
+
+    assert!(found.contains(&epub_canon));
+    assert!(found.contains(&vol1_canon));
+    assert!(
+        !found.contains(&txt_canon),
+        "already imported book must be skipped"
+    );
+    assert!(
+        !found.contains(&md_canon),
+        "unsupported extension must be ignored"
+    );
+}
+
+#[test]
+fn vocab_sentence_context_extracts_bounded_surrounding_sentence() {
+    let text = "第一句结束了。夜空に星屑が降る静かな夜。Third sentence here.";
+    let offset = "第一句结束了。夜空に".encode_utf16().count() as u32;
+    let ctx = super::vocab::extract_sentence_context(text, offset);
+    assert_eq!(ctx, "夜空に星屑が降る静かな夜。");
+}
