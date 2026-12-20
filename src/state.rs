@@ -1117,6 +1117,7 @@ impl AppState {
         effect(move || convert.refresh_script());
         state.init_sync_services();
         state.init_watch_folder();
+        state.check_for_updates(true);
         state
     }
 

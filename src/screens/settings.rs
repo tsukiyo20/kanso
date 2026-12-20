@@ -42,8 +42,8 @@ pub fn settings_sheet(state: AppState) -> AnyElement {
                     .child(language_section(state.clone()))
                     .child(ai_section(state.clone()))
                     .child(watch_folder_section(state.clone()))
-                    .child(dictionary_section(state))
-                    .child(about_section()),
+                    .child(dictionary_section(state.clone()))
+                    .child(about_section(state)),
             ),
         );
     dialog::modal(
@@ -387,9 +387,10 @@ fn language_name(language: Language) -> SharedString {
     }
 }
 
-/// The edition: what this is, and under what license.
-fn about_section() -> View {
+/// The edition: what this is, under what license, and the built-in updater.
+fn about_section(state: AppState) -> View {
     let palette = palette();
+    let check = state;
     view()
         .flex_col()
         .gap(px(space::SM))
@@ -413,19 +414,31 @@ fn about_section() -> View {
                         .flex_row()
                         .items_center()
                         .justify_between()
+                        .gap(px(space::SM))
                         .pt(px(space::XS))
                         .child(
-                            text(move || {
-                                t!("settings.version", version = env!("CARGO_PKG_VERSION"))
-                            })
-                            .text_size(px(type_size::LABEL))
-                            .text_color(palette.faint),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(space::MD))
+                                .child(
+                                    text(move || {
+                                        t!("settings.version", version = env!("CARGO_PKG_VERSION"))
+                                    })
+                                    .text_size(px(type_size::LABEL))
+                                    .text_color(palette.faint),
+                                )
+                                .child(
+                                    text(move || t!("settings.license"))
+                                        .text_size(px(type_size::LABEL))
+                                        .text_color(palette.faint),
+                                ),
                         )
-                        .child(
-                            text(move || t!("settings.license"))
-                                .text_size(px(type_size::LABEL))
-                                .text_color(palette.faint),
-                        ),
+                        .child(button::chip(
+                            t!("settings.check_updates").to_string(),
+                            false,
+                            move || check.check_for_updates(false),
+                        )),
                 ),
         )
 }

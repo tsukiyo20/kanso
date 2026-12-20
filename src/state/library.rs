@@ -1280,6 +1280,27 @@ impl AppState {
             });
         });
     }
+
+    /// Checks GitHub Releases (`tsukiyo20/kanso`) for a newer Kanso release
+    /// using NSH's built-in updater (`nsh/updater`).
+    ///
+    /// When `quiet` is `true` (startup check), nothing is shown if the app is
+    /// already up to date, offline, or running unpackaged in development.
+    pub fn check_for_updates(&self, quiet: bool) {
+        let mut options = nsh_core::runtime::UpdatePromptOptions::default().quiet(quiet);
+        let locale = match self.language.get_untracked() {
+            Language::English => Some("en"),
+            Language::Chinese => Some("zh-CN"),
+            Language::TraditionalChinese => Some("zh-Hant"),
+            Language::System => None,
+        };
+        if let Some(tag) = locale {
+            options = options.locale(tag);
+        }
+        Owner::detached().run(move || {
+            spawn(nsh_core::runtime::prompt_for_update(options));
+        });
+    }
 }
 
 /// Scans `root` (top-level files and direct child folders) for supported books

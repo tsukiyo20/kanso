@@ -1934,3 +1934,8 @@ sync.komga_key_placeholder:
   en: "X-API-Key (optional)"
   zh-CN: "X-API-Key（可选）"
   zh-Hant: "X-API-Key（可選）"
+
+settings.check_updates:
+  en: "Check for Updates…"
+  zh-CN: "检查更新…"
+  zh-Hant: "檢查更新…"

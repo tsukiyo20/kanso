@@ -137,9 +137,11 @@ await app.press("Select");
 await app.waitFor("Select All");
 await app.press("Done >> nth=0");
 
-// P4.6 Offline dictionary stats in Settings
+// P4.6 Offline dictionary stats, Version 0.2.0, and Check for Updates in Settings
 await app.press("Settings");
 await app.waitFor("1 dictionaries · 1 entries loaded");
+await app.waitFor("Version 0.2.0");
+await app.waitFor("Check for Updates…");
 await app.keyboard.press("Escape");
 
 // P4.6 Vocabulary tab & Anki TSV export in Journal
