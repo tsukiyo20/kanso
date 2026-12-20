@@ -44,8 +44,8 @@ jobs:
           ls -la dist
           VERSION=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
           # Updater archive expected by nsh update-manifest
-          if ls dist/*.tar.gz 1>/dev/null 2>&1; then
-            cp dist/*.tar.gz "upload/Kanso-${VERSION}-${{ matrix.plat }}.tar.gz"
+          if [ -f "dist/Kanso-${VERSION}-${{ matrix.plat }}.tar.gz" ]; then
+            cp "dist/Kanso-${VERSION}-${{ matrix.plat }}.tar.gz" upload/
           else
             tar -czf "upload/Kanso-${VERSION}-${{ matrix.plat }}.tar.gz" -C dist Kanso.app
           fi
@@ -119,7 +119,7 @@ jobs:
           mkdir -p dist-deb dist-rpm dist-appimage upload
           VERSION=$(python3 -c 'import json; print(json.load(open("nsh.json"))["version"])')
           nsh package --target linux --format deb --out dist-deb
-          cp dist-deb/*.tar.gz "upload/Kanso-${VERSION}-linux-x86_64.tar.gz"
+          cp "dist-deb/Kanso-${VERSION}-linux-x86_64.tar.gz" upload/
           cp dist-deb/*.deb upload/
           nsh package --target linux --format rpm --out dist-rpm
           cp dist-rpm/*.rpm upload/
