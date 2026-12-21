@@ -1985,6 +1985,21 @@ updates.download_beta:
   zh-CN: 前往下载
   zh-Hant: 前往下載
 
+updates.download_install:
+  en: Download Installer
+  zh-CN: 直接下载安装包
+  zh-Hant: 直接下載安裝包
+
+updates.downloading:
+  en: "Downloading %{name}…"
+  zh-CN: "正在下载 %{name}…"
+  zh-Hant: "正在下載 %{name}…"
+
+updates.downloaded:
+  en: "Downloaded to %{path}"
+  zh-CN: "已下载至 %{path}"
+  zh-Hant: "已下載至 %{path}"
+
 onboarding.title:
   en: Welcome to Kanso
   zh-CN: 欢迎使用 Kanso
@@ -2000,6 +2015,16 @@ onboarding.skip:
   zh-CN: 跳过
   zh-Hant: 略過
 
+onboarding.next:
+  en: Continue
+  zh-CN: 下一步
+  zh-Hant: 下一步
+
+onboarding.back:
+  en: Back
+  zh-CN: 上一步
+  zh-Hant: 上一步
+
 onboarding.done:
   en: Get Started
   zh-CN: 开始使用
@@ -2009,3 +2034,33 @@ onboarding.reopen:
   en: Quick Setup
   zh-CN: 快速引导
   zh-Hant: 快速引導
+
+onboarding.step2_title:
+  en: Updates & Library Folder
+  zh-CN: 更新通道与书库目录
+  zh-Hant: 更新通道與書庫目錄
+
+onboarding.step3_title:
+  en: Ready to Read
+  zh-CN: 一切准备就绪
+  zh-Hant: 一切準備就緒
+
+onboarding.step3_desc:
+  en: Everything stays fast, local-first, and distraction-free.
+  zh-CN: 轻量纯净、本地优先，专注沉浸式阅读体验。
+  zh-Hant: 輕量純淨、本機優先，專注沉浸式閱讀體驗。
+
+onboarding.feature_formats:
+  en: "EPUB · TXT · PDF · CBZ · CB7 · CBR — novels and manga in one quiet reader"
+  zh-CN: "支持 EPUB · TXT · PDF · CBZ · CB7 · CBR，小说与漫画一站式阅读"
+  zh-Hant: "支援 EPUB · TXT · PDF · CBZ · CB7 · CBR，小說與漫畫一站式閱讀"
+
+onboarding.feature_ai:
+  en: "Local & Cloud AI — bilingual translation, comic bubble overlays, and spoiler-free recaps"
+  zh-CN: "本地 / 在线 AI 引擎 — 双语对照、漫画无损气泡翻译与防剧透前情回顾"
+  zh-Hant: "本機 / 線上 AI 引擎 — 雙語對照、漫畫無損氣泡翻譯與防劇透前情回顧"
+
+onboarding.feature_sync:
+  en: "Private Sync — iCloud, WebDAV, Komga, and zero-server LAN pairing"
+  zh-CN: "多端隐私同步 — 支持 iCloud、WebDAV、Komga 回写与局域网去中心化配对"
+  zh-Hant: "多端隱私同步 — 支援 iCloud、WebDAV、Komga 回寫與區域網去中心化配對"

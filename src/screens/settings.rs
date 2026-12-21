@@ -40,10 +40,19 @@ pub fn settings_sheet(state: AppState) -> AnyElement {
                     .gap(px(space::XL))
                     .child(appearance_section(state.clone()))
                     .child(language_section(state.clone()))
-                    .child(ai_section(state.clone()))
-                    .child(watch_folder_section(state.clone()))
-                    .child(dictionary_section(state.clone()))
-                    .child(about_section(state)),
+                    .child(dynamic({
+                        let s = state.clone();
+                        move || ai_section(s.clone())
+                    }))
+                    .child(dynamic({
+                        let s = state.clone();
+                        move || watch_folder_section(s.clone())
+                    }))
+                    .child(dynamic({
+                        let s = state.clone();
+                        move || dictionary_section(s.clone())
+                    }))
+                    .child(dynamic(move || about_section(state.clone()))),
             ),
         );
     dialog::modal(
@@ -392,9 +401,11 @@ fn about_section(state: AppState) -> View {
     let palette = palette();
     let channel = state.update_channel();
     let checking = state.update_checking();
+    let progress = state.update_progress();
     let status = state.update_status();
     let beta = state.beta_update();
     let check = state.clone();
+    let download_beta = state.clone();
     let open_beta = state.clone();
     let reopen = state.clone();
 
@@ -454,30 +465,69 @@ fn about_section(state: AppState) -> View {
                 .child(channel_chips),
         );
 
-    if let Some(msg) = status {
-        let mut status_row = view()
+    if status.is_some() || progress.is_some() {
+        let mut status_box = view()
             .w_full()
             .px(px(space::MD))
             .py(px(space::SM))
             .rounded(px(radius::CONTROL))
             .bg(palette.well)
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(space::SM))
-            .child(
-                text(msg)
-                    .text_size(px(type_size::CAPTION))
-                    .text_color(palette.accent),
-            );
-        if beta.is_some() {
-            status_row = status_row.child(button::chip(
-                t!("updates.download_beta").to_string(),
-                true,
-                move || open_beta.open_beta_update(),
-            ));
+            .flex_col()
+            .gap(px(space::XS));
+
+        if let Some(msg) = status {
+            let mut top_row = view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(space::SM))
+                .child(
+                    text(msg)
+                        .text_size(px(type_size::CAPTION))
+                        .text_color(palette.accent),
+                );
+            if let Some(ref rel) = beta {
+                let mut btns = view().flex_row().items_center().gap(px(space::XS));
+                if rel.asset_url.is_some() {
+                    btns = btns.child(button::chip(
+                        t!("updates.download_install").to_string(),
+                        true,
+                        move || download_beta.download_beta_update(),
+                    ));
+                }
+                btns = btns.child(button::ghost(
+                    t!("updates.download_beta").to_string(),
+                    move || open_beta.open_beta_update(),
+                ));
+                top_row = top_row.child(btns);
+            }
+            status_box = status_box.child(top_row);
         }
-        card = card.child(status_row);
+
+        if let Some(frac) = progress {
+            let percent = if frac < 0.0 {
+                35.0
+            } else {
+                (frac.clamp(0.0, 1.0) * 100.0).max(6.0)
+            };
+            status_box = status_box.child(
+                view()
+                    .w_full()
+                    .h(px(5.0))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .bg(palette.line)
+                    .child(
+                        view()
+                            .h_full()
+                            .w(relative(percent / 100.0))
+                            .rounded_full()
+                            .bg(palette.accent),
+                    ),
+            );
+        }
+        card = card.child(status_box);
     }
 
     card = card.child(

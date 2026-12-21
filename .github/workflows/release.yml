@@ -49,13 +49,32 @@ jobs:
           else
             tar -czf "upload/Kanso-${VERSION}-${{ matrix.plat }}.tar.gz" -C dist Kanso.app
           fi
-          # Drag-to-Applications DMG installer
-          cp -R dist/Kanso.app dmg-stage/Kanso.app
-          ln -s /Applications dmg-stage/Applications
-          hdiutil create -volname "Kanso ${VERSION}" \
-            -srcfolder dmg-stage \
-            -ov -format UDZO \
-            "upload/Kanso-${VERSION}-${{ matrix.plat }}.dmg"
+          # Drag-to-Applications styled DMG installer (custom anime paper-ink background)
+          brew install create-dmg || true
+          if command -v create-dmg >/dev/null 2>&1; then
+            create-dmg \
+              --volname "Kanso ${VERSION}" \
+              --background "packaging/macos/dmg-bg.png" \
+              --window-pos 200 120 \
+              --window-size 660 420 \
+              --icon-size 112 \
+              --icon "Kanso.app" 175 215 \
+              --hide-extension "Kanso.app" \
+              --app-drop-link 485 215 \
+              --no-internet-enable \
+              "upload/Kanso-${VERSION}-${{ matrix.plat }}.dmg" \
+              "dist/Kanso.app" || {
+                cp -R dist/Kanso.app dmg-stage/Kanso.app
+                ln -s /Applications dmg-stage/Applications
+                hdiutil create -volname "Kanso ${VERSION}" -srcfolder dmg-stage -ov -format UDZO \
+                  "upload/Kanso-${VERSION}-${{ matrix.plat }}.dmg"
+              }
+          else
+            cp -R dist/Kanso.app dmg-stage/Kanso.app
+            ln -s /Applications dmg-stage/Applications
+            hdiutil create -volname "Kanso ${VERSION}" -srcfolder dmg-stage -ov -format UDZO \
+              "upload/Kanso-${VERSION}-${{ matrix.plat }}.dmg"
+          fi
           ls -la upload
       - uses: actions/upload-artifact@v4
         with:
@@ -80,16 +99,20 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist, upload | Out-Null
-          $ver = (Get-Content nsh.json | ConvertFrom-Json).version
+          $manifest = Get-Content nsh.json | ConvertFrom-Json
+          $ver = $manifest.version
+          $msiVer = ($ver -split '-')[0] + "." + $manifest.build
           nsh package --target windows --out dist
           Get-ChildItem dist
           $zip = Get-ChildItem dist -Filter "*.zip" | Select-Object -First 1
           Copy-Item $zip.FullName "upload\Kanso-$ver-windows-x86_64.zip"
-          # Build standard MSI installer with WiX Toolset v4
+          # Build custom-UI MSI installer with WiX Toolset v5 (custom install dir + anime artwork)
           dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
           $srcDir = (Get-ChildItem dist -Directory | Select-Object -First 1).FullName
           wix build packaging\windows\Kanso.wxs `
-            -d AppVersion=$ver `
+            -ext WixToolset.UI.wixext `
+            -d AppVersion=$msiVer `
             -d SourceDir=$srcDir `
             -arch x64 `
             -o "upload\Kanso-$ver-windows-x86_64.msi"

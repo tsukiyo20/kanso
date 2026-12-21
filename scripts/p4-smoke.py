@@ -87,8 +87,11 @@ with tempfile.TemporaryDirectory(dir=".nsh") as temp:
         nsh_bin = os.environ.get("NSH_BIN", "/Users/ecluna/.local/bin/nsh")
         subprocess.run([nsh_bin, "test", str(entry)], check=True, text=True, env=env, input=steps)
 
-    # First boot creates schema v12.
-    run('await app.waitFor("Add five offline sample stories");')
+    # First boot creates schema v12 (skip onboarding for initial seed).
+    env_seed = dict(os.environ, KANSO_DATA_DIR=str(root.resolve()), KANSO_SKIP_ONBOARDING="1")
+    nsh_bin = os.environ.get("NSH_BIN", "/Users/ecluna/.local/bin/nsh")
+    subprocess.run([nsh_bin, "test", str(entry)], check=True, text=True, env=env_seed,
+                   input='await app.waitFor("Add five offline sample stories");')
 
     epub_path = (root / "Bridge Novel.epub").resolve()
     cbz_path = (root / "Bridge Comic.cbz").resolve()
@@ -129,13 +132,16 @@ with tempfile.TemporaryDirectory(dir=".nsh") as temp:
 
     run("""
 await app.setViewport(1280, 820);
-await app.waitFor("Bridge Novel");
-await app.waitFor("Favorites");
 
-// First-launch skippable onboarding guide & Stable/Beta channel toggle
+// Full-screen first-launch onboarding wizard: Step 1 -> Step 2 (select Beta) -> Skip
 await app.waitFor("Welcome to Kanso");
+await app.press("Continue");
+await app.waitFor("Updates & Library Folder");
 await app.press("Beta");
 await app.press("Skip");
+
+await app.waitFor("Bridge Novel");
+await app.waitFor("Favorites");
 
 // P4.2 Batch selection mode
 await app.press("Select");
@@ -145,7 +151,7 @@ await app.press("Done >> nth=0");
 // P4.6 Offline dictionary stats, Version 0.2.0, and Dual-Channel Updater in Settings
 await app.press("Settings");
 await app.waitFor("1 dictionaries · 1 entries loaded");
-await app.waitFor("Version 0.2.0");
+await app.waitFor("Version 0.2.1-beta.1");
 await app.waitFor("Update Channel");
 await app.press("Stable");
 await app.waitFor("Check for Updates…");

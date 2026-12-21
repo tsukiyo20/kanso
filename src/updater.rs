@@ -25,6 +25,10 @@ pub struct BetaRelease {
     pub notes: String,
     /// Public GitHub Release page URL.
     pub html_url: String,
+    /// Direct download URL for the current platform's installer asset, if present.
+    pub asset_url: Option<String>,
+    /// Filename of the matched installer asset, if present.
+    pub asset_name: Option<String>,
     /// Whether GitHub flagged this release as a prerelease.
     pub prerelease: bool,
 }
@@ -83,12 +87,15 @@ pub fn parse_latest_beta_release(json: &str, current_version: &str) -> Option<Be
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
+        let (asset_name, asset_url) = pick_platform_asset(item.get("assets"));
         let candidate = BetaRelease {
             tag: tag.to_owned(),
             version: version.to_owned(),
             name,
             notes,
             html_url: html_url.to_owned(),
+            asset_url,
+            asset_name,
             prerelease,
         };
         if best
@@ -121,6 +128,49 @@ pub fn is_newer_version(candidate: &str, current: &str) -> bool {
 
 fn normalize_version(raw: &str) -> &str {
     raw.trim().trim_start_matches(['v', 'V'])
+}
+
+fn pick_platform_asset(assets: Option<&Value>) -> (Option<String>, Option<String>) {
+    let Some(list) = assets.and_then(Value::as_array) else {
+        return (None, None);
+    };
+    let preferred: &[&str] = if cfg!(target_os = "windows") {
+        &[".msi", "windows-x86_64.zip", ".zip"]
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        &[
+            "macos-aarch64.dmg",
+            "arm64.dmg",
+            ".dmg",
+            "macos-aarch64.tar.gz",
+        ]
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        &[
+            "macos-x86_64.dmg",
+            "x86_64.dmg",
+            ".dmg",
+            "macos-x86_64.tar.gz",
+        ]
+    } else {
+        &[".deb", ".AppImage", ".rpm", "linux-x86_64.tar.gz"]
+    };
+    for suffix in preferred {
+        for asset in list {
+            let Some(name) = asset.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(url) = asset
+                .get("browser_download_url")
+                .and_then(Value::as_str)
+                .filter(|u| u.starts_with("https://github.com/"))
+            else {
+                continue;
+            };
+            if name.ends_with(suffix) {
+                return (Some(name.to_owned()), Some(url.to_owned()));
+            }
+        }
+    }
+    (None, None)
 }
 
 fn parse_semver(raw: &str) -> Option<((u64, u64, u64), Option<String>)> {

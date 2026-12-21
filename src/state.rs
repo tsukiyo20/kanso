@@ -18,6 +18,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 mod typography;
+mod updates;
 mod vocab;
 
 use std::cell::{Cell, RefCell};
@@ -534,10 +535,14 @@ pub struct AppState {
     beta_update: Signal<Option<crate::updater::BetaRelease>>,
     /// Whether an update check is currently running.
     update_checking: Signal<bool>,
+    /// Download/check progress (`None` idle, `Some(-1.0)` indeterminate, `Some(0.0..=1.0)`).
+    update_progress: Signal<Option<f32>>,
     /// Status message from the last update check.
     update_status: Signal<Option<SharedString>>,
     /// Whether the first-launch quick setup guide is shown (skippable).
     onboarding_open: Signal<bool>,
+    /// Current step (0..=2) inside the full-screen onboarding wizard.
+    onboarding_step: Signal<usize>,
     /// How the library is shown: a cover catalogue or a physical shelf.
     view_mode: Signal<ViewMode>,
     /// Whether the settings sheet is open.
@@ -811,14 +816,15 @@ impl AppState {
             .and_then(|store| store.setting("update_channel").ok().flatten())
             .and_then(|key| UpdateChannel::from_key(&key))
             .unwrap_or_default();
-        let onboarding_open = store.as_ref().is_none_or(|store| {
-            store
-                .setting("onboarding_completed")
-                .ok()
-                .flatten()
-                .as_deref()
-                != Some("1")
-        });
+        let onboarding_open = std::env::var_os("KANSO_SKIP_ONBOARDING").is_none()
+            && store.as_ref().is_none_or(|store| {
+                store
+                    .setting("onboarding_completed")
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    != Some("1")
+            });
         let view_mode = store
             .as_ref()
             .and_then(|store| store.setting("library_view").ok().flatten())
@@ -1018,8 +1024,10 @@ impl AppState {
             update_channel: signal(update_channel),
             beta_update: signal(None),
             update_checking: signal(false),
+            update_progress: signal(None),
             update_status: signal(None),
             onboarding_open: signal(onboarding_open),
+            onboarding_step: signal(0),
             view_mode: signal(view_mode),
             settings_open: signal(false),
             sync_open: signal(false),

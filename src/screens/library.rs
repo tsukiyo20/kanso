@@ -35,7 +35,7 @@ use catalog::catalog_body;
 #[cfg(test)]
 use catalog::catalog_cover_width;
 use detail::detail_sheet;
-use onboarding::onboarding_banner;
+use onboarding::onboarding_overlay;
 
 /// The full rail.
 const RAIL: f32 = 204.0;
@@ -174,6 +174,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
     let detail = state.clone();
     let journal = state.clone();
     let batch_bar = state.clone();
+    let onboard = state.clone();
     let toast = state;
     let phone = layout.width < 620.;
     let shell = if phone {
@@ -223,6 +224,7 @@ fn library_body(state: AppState, layout: Layout) -> View {
         .child(dynamic(move || journal_sheet(journal.clone())))
         .child(dynamic(move || detail_sheet(detail.clone())))
         .child(dynamic(move || batch_action_bar(batch_bar.clone())))
+        .child(dynamic(move || onboarding_overlay(onboard.clone())))
         .child(dynamic(move || notice_toast(toast.clone())))
 }
 
@@ -731,7 +733,6 @@ fn settings_row(state: AppState, layout: Layout) -> impl IntoElement {
 
 fn main_area(state: AppState, layout: Layout) -> View {
     let head = state.clone();
-    let onboard = state.clone();
     let body = state.clone();
     let overlay = state.clone();
     view()
@@ -743,9 +744,6 @@ fn main_area(state: AppState, layout: Layout) -> View {
         .bg(palette().paper)
         .child(header(head, layout))
         .child(surface::hairline_h())
-        .child(dynamic(move || {
-            onboarding_banner(onboard.clone(), layout.margin)
-        }))
         .child(
             view()
                 .flex_1()

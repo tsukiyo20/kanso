@@ -1,4 +1,5 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package
     Name="Kanso"
     Manufacturer="Kanso contributors"
@@ -8,6 +9,12 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of Kanso is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- Custom anime paper-ink installer branding & customizable install directory wizard -->
+    <WixVariable Id="WixUIDialogBmp" Value="packaging\windows\dialog-bg.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="packaging\windows\banner.bmp" />
+    <WixVariable Id="WixUILicenseRtf" Value="packaging\windows\license.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="Kanso" />
     </StandardDirectory>
@@ -15,6 +22,8 @@
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="ApplicationProgramsFolder" Name="Kanso" />
     </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
 
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Files Include="$(var.SourceDir)\**" />
@@ -31,9 +40,20 @@
       <RegistryValue Root="HKCU" Key="Software\Kanso\Reader" Name="installed" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="7b12e4c8-9a3f-4c72-8e15-4d9a6c3b2f01">
+      <Shortcut
+        Id="KansoDesktopShortcut"
+        Name="Kanso"
+        Description="A quiet reader for novels and comics"
+        Target="[INSTALLFOLDER]Kanso.exe"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\Kanso\Reader" Name="desktop_shortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
     <Feature Id="Main" Title="Kanso" Level="1">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
   </Package>
 </Wix>

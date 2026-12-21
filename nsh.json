@@ -1,8 +1,8 @@
 {
   "name": "Kanso",
   "id": "dev.kanso.reader",
-  "version": "0.2.0",
-  "build": 2,
+  "version": "0.2.1-beta.1",
+  "build": 3,
   "updater": {
     "github": "tsukiyo20/kanso"
   },

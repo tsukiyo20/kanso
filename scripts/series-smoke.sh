@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p .nsh
 KANSO_DATA_DIR="$(mktemp -d)"
 export KANSO_DATA_DIR
+export KANSO_SKIP_ONBOARDING=1
 work="$(mktemp -d .nsh/reader-test.XXXXXX)"
 trap 'rm -rf "$work" "$KANSO_DATA_DIR"' EXIT
 cat > "$work/entry.tsx" <<'TS'

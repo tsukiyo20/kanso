@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(dir=".nsh") as temp:
 
     def run(steps):
         subprocess.run(["nsh", "test", str(entry)], check=True, text=True,
-                       env=dict(os.environ, KANSO_DATA_DIR=str(root.resolve())), input=steps)
+                       env=dict(os.environ, KANSO_DATA_DIR=str(root.resolve()), KANSO_SKIP_ONBOARDING="1"), input=steps)
 
     run('await app.waitFor("Add five offline sample stories");')
     book = (root / "Five pages.cbz").resolve()
