@@ -293,7 +293,7 @@ fn top_bar(state: AppState) -> AnyElement {
                             .text_color(palette.ink),
                         ),
                 )
-                .child(view().flex_1())
+                .child(view().flex_1().h_full().window_drag(true))
                 .child(
                     view()
                         .flex_row()

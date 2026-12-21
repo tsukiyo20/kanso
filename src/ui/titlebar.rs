@@ -10,17 +10,29 @@ use nsh_core::prelude::*;
 
 /// How much room the system's window controls need at the top.
 pub fn inset() -> f32 {
-    title_bar().top.0
+    #[cfg(target_os = "windows")]
+    {
+        title_bar().top.0.max(32.0)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        title_bar().top.0
+    }
 }
 
 /// The transparent strip a press drags the window by.
+///
+/// Height and horizontal bounds are reactive so Windows (where `title_bar()`
+/// updates after `WM_NCCALCSIZE`) never locks the drag strip at `0px`, and
+/// native caption controls (`left` on macOS, `right` on Windows) remain
+/// uncovered.
 pub fn drag_area() -> View {
     view()
         .absolute()
         .top(px(0.0))
-        .left(px(0.0))
-        .right(px(0.0))
-        .h(px(inset()))
+        .left(move || px(title_bar().left.0))
+        .right(move || px(title_bar().right.0))
+        .h(move || px(inset()))
         .z_index(900)
         .window_drag(true)
 }

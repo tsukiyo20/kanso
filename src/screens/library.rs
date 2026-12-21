@@ -830,6 +830,7 @@ fn header(state: AppState, layout: Layout) -> View {
                         .into_element()
                 }),
         )
+        .child(view().flex_1().h(px(40.0)).window_drag(true))
         .child(
             view()
                 .flex_row()
