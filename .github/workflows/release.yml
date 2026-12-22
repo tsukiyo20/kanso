@@ -159,7 +159,7 @@ jobs:
   publish:
     name: publish GitHub Release & latest.json
     needs: [package-macos, package-windows, package-linux]
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install nsh CLI

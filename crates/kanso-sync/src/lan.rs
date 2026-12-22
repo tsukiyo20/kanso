@@ -592,6 +592,8 @@ fn handle_connection(
     remote_addr: SocketAddr,
     state: &NodeState,
 ) -> std::io::Result<()> {
+    // Accepted streams inherit non-blocking mode from the listener on macOS/BSD.
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
 
